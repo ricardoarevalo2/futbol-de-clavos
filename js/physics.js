@@ -1,0 +1,946 @@
+/**
+ * Motor de física propio para "Fútbol de Clavos".
+ * Incluye sub-stepping adaptativo (sin túneles incluso al 100% de potencia),
+ * fricción realista sobre madera, restitución diferenciada (hilo > clavo > poste > red),
+ * vibración física de hilos elásticos, formaciones de clavos y predictor de puntería.
+ */
+
+export const BOARD = {
+  W: 1120,
+  H: 680,
+  FIELD_X: 92,
+  FIELD_Y: 64,
+  FIELD_W: 936,
+  FIELD_H: 552,
+  FIELD_RIGHT: 1028,
+  FIELD_BOTTOM: 616,
+  CENTER_X: 560,
+  CENTER_Y: 340,
+  GOAL_HALF_H: 76,
+  GOAL_TOP: 264,
+  GOAL_BOTTOM: 416,
+  GOAL_DEPTH: 48,
+  BALL_RADIUS: 13,
+  NAIL_RADIUS: 8.5,
+  POST_RADIUS: 9.5,
+  STRING_HALF_THICKNESS: 2.0,
+  NET_HALF_THICKNESS: 2.5,
+
+  MIN_SHOT_SPEED: 95,
+  MAX_SHOT_SPEED: 1480,
+
+  RESTITUTION_STRING: 0.90,
+  RESTITUTION_NAIL: 0.78,
+  RESTITUTION_POST: 0.70,
+  RESTITUTION_NET: 0.28,
+
+  WOOD_DRAG: 0.56,
+  ROLLING_DECEL: 118,
+  STOP_SPEED: 7.5
+};
+
+/**
+ * Formaciones de clavos normalizadas (solo lado izquierdo; el derecho se refleja simétricamente).
+ * nx: fracción del ancho de cancha (0 = línea de gol izquierda, 0.5 = mitad de cancha)
+ * ny: fracción desde el centro vertical (-1 = banda superior, +1 = banda inferior)
+ */
+export const FORMATIONS = {
+  classic: {
+    name: "Clásica (1-4-3-3)",
+    description: "22 clavos en disposición 1-4-3-3 por lado",
+    sideLayout: [
+      // Arquero (1)
+      { nx: 0.055, ny: 0.0, role: "gk" },
+      // Defensores (4)
+      { nx: 0.175, ny: -0.70, role: "def" },
+      { nx: 0.175, ny: -0.24, role: "def" },
+      { nx: 0.175, ny: 0.24, role: "def" },
+      { nx: 0.175, ny: 0.70, role: "def" },
+      // Mediocampistas (3)
+      { nx: 0.305, ny: -0.54, role: "mid" },
+      { nx: 0.305, ny: 0.0, role: "mid" },
+      { nx: 0.305, ny: 0.54, role: "mid" },
+      // Delanteros (3)
+      { nx: 0.42, ny: -0.60, role: "fwd" },
+      { nx: 0.415, ny: 0.0, role: "fwd" },
+      { nx: 0.42, ny: 0.60, role: "fwd" }
+    ]
+  },
+  defensive: {
+    name: "Cerrada / Defensiva",
+    description: "26 clavos con mayor densidad en defensa y mediocampo",
+    sideLayout: [
+      // Arquero (1)
+      { nx: 0.052, ny: 0.0, role: "gk" },
+      // Defensores (5)
+      { nx: 0.16, ny: -0.76, role: "def" },
+      { nx: 0.15, ny: -0.36, role: "def" },
+      { nx: 0.185, ny: 0.0, role: "def" },
+      { nx: 0.15, ny: 0.36, role: "def" },
+      { nx: 0.16, ny: 0.76, role: "def" },
+      // Mediocampistas (4)
+      { nx: 0.295, ny: -0.65, role: "mid" },
+      { nx: 0.295, ny: -0.22, role: "mid" },
+      { nx: 0.295, ny: 0.22, role: "mid" },
+      { nx: 0.295, ny: 0.65, role: "mid" },
+      // Delanteros (3)
+      { nx: 0.418, ny: -0.54, role: "fwd" },
+      { nx: 0.41, ny: 0.0, role: "fwd" },
+      { nx: 0.418, ny: 0.54, role: "fwd" }
+    ]
+  },
+  open: {
+    name: "Abierta / Rápida",
+    description: "14 clavos para un juego más veloz y con más espacios",
+    sideLayout: [
+      // Arquero (1)
+      { nx: 0.058, ny: 0.0, role: "gk" },
+      // Defensores (2)
+      { nx: 0.19, ny: -0.44, role: "def" },
+      { nx: 0.19, ny: 0.44, role: "def" },
+      // Mediocampistas (2)
+      { nx: 0.32, ny: -0.64, role: "mid" },
+      { nx: 0.32, ny: 0.64, role: "mid" },
+      // Delanteros (2)
+      { nx: 0.422, ny: -0.30, role: "fwd" },
+      { nx: 0.422, ny: 0.30, role: "fwd" }
+    ]
+  }
+};
+
+export function powerToSpeed(power) {
+  const clamped = Math.max(0.04, Math.min(1, power));
+  return BOARD.MIN_SHOT_SPEED + (BOARD.MAX_SHOT_SPEED - BOARD.MIN_SHOT_SPEED) * Math.pow(clamped, 1.15);
+}
+
+export function speedToDisplayKmh(speed) {
+  // Escala expresiva de tablero (0 - 65 km/h equivalentes)
+  return Math.round((speed / BOARD.MAX_SHOT_SPEED) * 65);
+}
+
+function clamp(v, min, max) {
+  return Math.max(min, Math.min(max, v));
+}
+
+function buildPerimeterGeometry() {
+  const posts = [];
+  const strings = [];
+  const netSegments = [];
+  const netPosts = [];
+
+  const fx = BOARD.FIELD_X;
+  const fy = BOARD.FIELD_Y;
+  const fr = BOARD.FIELD_RIGHT;
+  const fb = BOARD.FIELD_BOTTOM;
+  const gt = BOARD.GOAL_TOP;
+  const gb = BOARD.GOAL_BOTTOM;
+  const gd = BOARD.GOAL_DEPTH;
+
+  const topXs = [];
+  const topSegments = 6;
+  for (let i = 0; i <= topSegments; i++) {
+    topXs.push(fx + (BOARD.FIELD_W * i) / topSegments);
+  }
+
+  let postId = 0;
+  const addPost = (x, y, isGoalPost = false, goalSide = 0) => {
+    const p = {
+      id: `post-${postId++}`,
+      x,
+      y,
+      r: BOARD.POST_RADIUS,
+      isGoalPost,
+      goalSide
+    };
+    posts.push(p);
+    return p;
+  };
+
+  let segId = 0;
+  const addString = (x1, y1, x2, y2, side) => {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy) || 1;
+    strings.push({
+      id: `str-${segId++}`,
+      x1,
+      y1,
+      x2,
+      y2,
+      len,
+      nx: -dy / len,
+      ny: dx / len,
+      kind: "string",
+      side,
+      vibAmp: 0,
+      vibPhase: 0,
+      vibT: 0.5,
+      vibDir: 1
+    });
+  };
+
+  const addNet = (x1, y1, x2, y2, goalSide) => {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.hypot(dx, dy) || 1;
+    netSegments.push({
+      id: `net-${segId++}`,
+      x1,
+      y1,
+      x2,
+      y2,
+      len,
+      nx: -dy / len,
+      ny: dx / len,
+      kind: "net",
+      goalSide,
+      vibAmp: 0,
+      vibPhase: 0,
+      vibT: 0.5,
+      vibDir: 1
+    });
+  };
+
+  // Postes superiores y sus hilos
+  for (let i = 0; i < topXs.length; i++) {
+    addPost(topXs[i], fy);
+    if (i < topXs.length - 1) {
+      addString(topXs[i], fy, topXs[i + 1], fy, "top");
+    }
+  }
+
+  // Postes inferiores y sus hilos
+  for (let i = 0; i < topXs.length; i++) {
+    addPost(topXs[i], fb);
+    if (i < topXs.length - 1) {
+      addString(topXs[i], fb, topXs[i + 1], fb, "bottom");
+    }
+  }
+
+  // Banda izquierda (arriba y abajo del arco izquierdo)
+  const midLeftTopY = (fy + gt) / 2;
+  const midLeftBotY = (gb + fb) / 2;
+  addPost(fx, midLeftTopY);
+  addPost(fx, gt, true, 1);
+  addPost(fx, gb, true, 1);
+  addPost(fx, midLeftBotY);
+
+  addString(fx, fy, fx, midLeftTopY, "left");
+  addString(fx, midLeftTopY, fx, gt, "left");
+  addString(fx, gb, fx, midLeftBotY, "left");
+  addString(fx, midLeftBotY, fx, fb, "left");
+
+  // Banda derecha (arriba y abajo del arco derecho)
+  addPost(fr, midLeftTopY);
+  addPost(fr, gt, true, 2);
+  addPost(fr, gb, true, 2);
+  addPost(fr, midLeftBotY);
+
+  addString(fr, fy, fr, midLeftTopY, "right");
+  addString(fr, midLeftTopY, fr, gt, "right");
+  addString(fr, gb, fr, midLeftBotY, "right");
+  addString(fr, midLeftBotY, fr, fb, "right");
+
+  // Arcos con malla artesanal (ligeramente ahusados atrás)
+  const backInset = 8;
+  const lxBack = fx - gd;
+  const rxBack = fr + gd;
+
+  // Postes traseros del arco izquierdo
+  netPosts.push(
+    { id: "netpost-l1", x: lxBack, y: gt + backInset, r: 6.5, goalSide: 1 },
+    { id: "netpost-l2", x: lxBack, y: gb - backInset, r: 6.5, goalSide: 1 },
+    { id: "netpost-r1", x: rxBack, y: gt + backInset, r: 6.5, goalSide: 2 },
+    { id: "netpost-r2", x: rxBack, y: gb - backInset, r: 6.5, goalSide: 2 }
+  );
+
+  // Segmentos de red arco izquierdo
+  addNet(fx, gt, lxBack, gt + backInset, 1);
+  addNet(lxBack, gt + backInset, lxBack, gb - backInset, 1);
+  addNet(lxBack, gb - backInset, fx, gb, 1);
+
+  // Segmentos de red arco derecho
+  addNet(fr, gt, rxBack, gt + backInset, 2);
+  addNet(rxBack, gt + backInset, rxBack, gb - backInset, 2);
+  addNet(rxBack, gb - backInset, fr, gb, 2);
+
+  return { posts, strings, netSegments, netPosts };
+}
+
+export function buildFormationNails(formationKey = "classic") {
+  const def = FORMATIONS[formationKey] || FORMATIONS.classic;
+  const nails = [];
+  let idx = 0;
+
+  for (const item of def.sideLayout) {
+    // Equipo 1 (Izquierda)
+    const x1 = BOARD.FIELD_X + item.nx * BOARD.FIELD_W;
+    const y1 = BOARD.CENTER_Y + item.ny * (BOARD.FIELD_H * 0.5);
+    nails.push({
+      id: `nail-${idx++}`,
+      x: x1,
+      y: y1,
+      r: BOARD.NAIL_RADIUS,
+      team: 1,
+      role: item.role
+    });
+
+    // Equipo 2 (Derecha, reflejado simétricamente)
+    const x2 = BOARD.FIELD_RIGHT - item.nx * BOARD.FIELD_W;
+    const y2 = BOARD.CENTER_Y + item.ny * (BOARD.FIELD_H * 0.5);
+    nails.push({
+      id: `nail-${idx++}`,
+      x: x2,
+      y: y2,
+      r: BOARD.NAIL_RADIUS,
+      team: 2,
+      role: item.role
+    });
+  }
+
+  return nails;
+}
+
+export class PhysicsWorld {
+  constructor(formationKey = "classic") {
+    const geom = buildPerimeterGeometry();
+    this.posts = geom.posts;
+    this.strings = geom.strings;
+    this.netSegments = geom.netSegments;
+    this.netPosts = geom.netPosts;
+    this.nails = [];
+    this.formationKey = formationKey;
+
+    this.ball = {
+      x: BOARD.CENTER_X,
+      y: BOARD.CENTER_Y,
+      vx: 0,
+      vy: 0,
+      r: BOARD.BALL_RADIUS,
+      rollX: 0,
+      rollY: 0,
+      spinAngle: 0
+    };
+
+    this.goalScoredBy = 0; // 0 = ninguno, 1 = Jugador 1 (gol en arco derecho), 2 = Jugador 2 (gol en arco izquierdo)
+    this.shotOnGoalRecorded = false;
+    this.activeShooter = 1;
+    this.hitCooldowns = new Map();
+    this.simTime = 0;
+
+    this.setFormation(formationKey);
+  }
+
+  setFormation(formationKey) {
+    this.formationKey = FORMATIONS[formationKey] ? formationKey : "classic";
+    this.nails = buildFormationNails(this.formationKey);
+  }
+
+  resetBall(x = BOARD.CENTER_X, y = BOARD.CENTER_Y) {
+    this.ball.x = x;
+    this.ball.y = y;
+    this.ball.vx = 0;
+    this.ball.vy = 0;
+    this.goalScoredBy = 0;
+    this.shotOnGoalRecorded = false;
+    this.hitCooldowns.clear();
+  }
+
+  resetVibrations() {
+    for (const s of this.strings) {
+      s.vibAmp = 0;
+      s.vibPhase = 0;
+    }
+    for (const n of this.netSegments) {
+      n.vibAmp = 0;
+      n.vibPhase = 0;
+    }
+  }
+
+  isBallMoving() {
+    return Math.hypot(this.ball.vx, this.ball.vy) > BOARD.STOP_SPEED;
+  }
+
+  launchBall(angle, power, shooter = 1) {
+    const speed = powerToSpeed(power);
+    this.ball.vx = Math.cos(angle) * speed;
+    this.ball.vy = Math.sin(angle) * speed;
+    this.goalScoredBy = 0;
+    this.shotOnGoalRecorded = false;
+    this.activeShooter = shooter;
+    this.hitCooldowns.clear();
+    return speed;
+  }
+
+  /**
+   * Avanza la simulación un paso de tiempo dt (en segundos) usando sub-stepping adaptativo.
+   * Devuelve la lista de eventos ocurridos en este frame (rebotes, gol, tiro al arco).
+   */
+  step(dt, options = {}) {
+    const events = [];
+    const silent = Boolean(options.silent);
+    const speed = Math.hypot(this.ball.vx, this.ball.vy);
+
+    this.updateVibrations(dt);
+
+    if (speed <= 0.001) {
+      this.ball.vx = 0;
+      this.ball.vy = 0;
+      return events;
+    }
+
+    // Sub-stepping adaptativo: el desplazamiento por subpaso nunca supera ~2.2px
+    const maxMovePerSub = 2.2;
+    const steps = clamp(Math.ceil((speed * dt) / maxMovePerSub), 12, 36);
+    const subDt = dt / steps;
+
+    for (let s = 0; s < steps; s++) {
+      this.simTime += subDt;
+      const curSpeed = Math.hypot(this.ball.vx, this.ball.vy);
+      if (curSpeed <= BOARD.STOP_SPEED && this.goalScoredBy === 0) {
+        this.ball.vx = 0;
+        this.ball.vy = 0;
+        break;
+      }
+
+      // Fricción realista sobre tablero de madera (arrastre + rodamiento)
+      if (curSpeed > 0.001) {
+        const expFactor = Math.exp(-BOARD.WOOD_DRAG * subDt);
+        const afterDrag = curSpeed * expFactor;
+        const afterRoll = Math.max(0, afterDrag - BOARD.ROLLING_DECEL * subDt);
+        const ratio = afterRoll / curSpeed;
+        this.ball.vx *= ratio;
+        this.ball.vy *= ratio;
+      }
+
+      this.ball.x += this.ball.vx * subDt;
+      this.ball.y += this.ball.vy * subDt;
+
+      // Rotación visual de la polca al rodar
+      this.ball.rollX += (this.ball.vx * subDt) / this.ball.r;
+      this.ball.rollY += (this.ball.vy * subDt) / this.ball.r;
+      this.ball.spinAngle += (Math.hypot(this.ball.vx, this.ball.vy) * subDt) / (this.ball.r * 1.6);
+
+      // 2 pasadas de resolución para evitar encajes entre dos obstáculos simultáneos
+      for (let pass = 0; pass < 2; pass++) {
+        this._resolveCircleList(this.nails, BOARD.RESTITUTION_NAIL, "nail", events, silent);
+        this._resolveCircleList(this.posts, BOARD.RESTITUTION_POST, "post", events, silent);
+        this._resolveCircleList(this.netPosts, BOARD.RESTITUTION_NET, "net", events, silent);
+        this._resolveSegmentList(this.strings, BOARD.STRING_HALF_THICKNESS, BOARD.RESTITUTION_STRING, "string", events, silent);
+        this._resolveSegmentList(this.netSegments, BOARD.NET_HALF_THICKNESS, BOARD.RESTITUTION_NET, "net", events, silent);
+      }
+
+      // Límites absolutos de seguridad dentro del marco exterior
+      const minX = BOARD.FIELD_X - BOARD.GOAL_DEPTH + this.ball.r;
+      const maxX = BOARD.FIELD_RIGHT + BOARD.GOAL_DEPTH - this.ball.r;
+      const minY = BOARD.FIELD_Y + this.ball.r;
+      const maxY = BOARD.FIELD_BOTTOM - this.ball.r;
+      if (this.ball.x < minX) {
+        this.ball.x = minX;
+        this.ball.vx = Math.abs(this.ball.vx) * 0.3;
+      } else if (this.ball.x > maxX) {
+        this.ball.x = maxX;
+        this.ball.vx = -Math.abs(this.ball.vx) * 0.3;
+      }
+      if (this.ball.y < minY && (this.ball.x >= BOARD.FIELD_X && this.ball.x <= BOARD.FIELD_RIGHT)) {
+        this.ball.y = minY;
+        this.ball.vy = Math.abs(this.ball.vy) * BOARD.RESTITUTION_STRING;
+      } else if (this.ball.y > maxY && (this.ball.x >= BOARD.FIELD_X && this.ball.x <= BOARD.FIELD_RIGHT)) {
+        this.ball.y = maxY;
+        this.ball.vy = -Math.abs(this.ball.vy) * BOARD.RESTITUTION_STRING;
+      }
+
+      // Detección de tiro al arco (una vez por jugada)
+      if (!this.shotOnGoalRecorded && this.goalScoredBy === 0) {
+        const inGoalY = this.ball.y > BOARD.GOAL_TOP - 14 && this.ball.y < BOARD.GOAL_BOTTOM + 14;
+        if (this.activeShooter === 1 && inGoalY && this.ball.x > BOARD.FIELD_RIGHT - 78 && this.ball.vx > 80) {
+          this.shotOnGoalRecorded = true;
+          events.push({ type: "shotOnGoal", shooter: 1 });
+        } else if (this.activeShooter === 2 && inGoalY && this.ball.x < BOARD.FIELD_X + 78 && this.ball.vx < -80) {
+          this.shotOnGoalRecorded = true;
+          events.push({ type: "shotOnGoal", shooter: 2 });
+        }
+      }
+
+      // Detección de Gol
+      if (this.goalScoredBy === 0) {
+        const inGoalOpening = this.ball.y > BOARD.GOAL_TOP && this.ball.y < BOARD.GOAL_BOTTOM;
+        if (inGoalOpening && this.ball.x > BOARD.FIELD_RIGHT + this.ball.r * 0.6) {
+          this.goalScoredBy = 1; // Jugador 1 anota en arco derecho
+          if (!this.shotOnGoalRecorded && this.activeShooter === 1) {
+            this.shotOnGoalRecorded = true;
+            events.push({ type: "shotOnGoal", shooter: 1 });
+          }
+          events.push({ type: "goal", scoredBy: 1, x: this.ball.x, y: this.ball.y });
+        } else if (inGoalOpening && this.ball.x < BOARD.FIELD_X - this.ball.r * 0.6) {
+          this.goalScoredBy = 2; // Jugador 2 anota en arco izquierdo
+          if (!this.shotOnGoalRecorded && this.activeShooter === 2) {
+            this.shotOnGoalRecorded = true;
+            events.push({ type: "shotOnGoal", shooter: 2 });
+          }
+          events.push({ type: "goal", scoredBy: 2, x: this.ball.x, y: this.ball.y });
+        }
+      }
+    }
+
+    if (Math.hypot(this.ball.vx, this.ball.vy) <= BOARD.STOP_SPEED) {
+      this.ball.vx = 0;
+      this.ball.vy = 0;
+    }
+
+    return events;
+  }
+
+  _canEmitHit(id, cooldown = 0.035) {
+    const last = this.hitCooldowns.get(id);
+    if (last !== undefined && this.simTime - last < cooldown) {
+      return false;
+    }
+    this.hitCooldowns.set(id, this.simTime);
+    return true;
+  }
+
+  _resolveCircleList(circles, restitution, kind, events, silent) {
+    const ball = this.ball;
+    for (let i = 0; i < circles.length; i++) {
+      const c = circles[i];
+      const dx = ball.x - c.x;
+      const dy = ball.y - c.y;
+      const minDist = ball.r + c.r;
+      const distSq = dx * dx + dy * dy;
+
+      if (distSq < minDist * minDist) {
+        const dist = Math.sqrt(distSq) || 0.0001;
+        const nx = dx / dist;
+        const ny = dy / dist;
+        const overlap = minDist - dist;
+
+        // Corrección posicional exacta
+        ball.x += nx * (overlap + 0.02);
+        ball.y += ny * (overlap + 0.02);
+
+        const vn = ball.vx * nx + ball.vy * ny;
+        if (vn < 0) {
+          const impactSpeed = -vn;
+          const j = -(1 + restitution) * vn;
+          ball.vx += j * nx;
+          ball.vy += j * ny;
+
+          if (!silent && impactSpeed > 18 && this._canEmitHit(c.id)) {
+            events.push({
+              type: kind,
+              id: c.id,
+              x: c.x + nx * c.r,
+              y: c.y + ny * c.r,
+              speed: impactSpeed,
+              isGoalPost: Boolean(c.isGoalPost),
+              goalSide: c.goalSide || 0
+            });
+            // Golpear un palo del arco rival también cuenta como tiro al arco
+            if (c.isGoalPost && !this.shotOnGoalRecorded) {
+              if ((this.activeShooter === 1 && c.goalSide === 2) || (this.activeShooter === 2 && c.goalSide === 1)) {
+                this.shotOnGoalRecorded = true;
+                events.push({ type: "shotOnGoal", shooter: this.activeShooter });
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  _resolveSegmentList(segments, halfThick, restitution, kind, events, silent) {
+    const ball = this.ball;
+    const minDist = ball.r + halfThick;
+    const minDistSq = minDist * minDist;
+
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i];
+      const abx = seg.x2 - seg.x1;
+      const aby = seg.y2 - seg.y1;
+      const lenSq = abx * abx + aby * aby;
+      if (lenSq < 0.0001) continue;
+
+      const t = clamp(((ball.x - seg.x1) * abx + (ball.y - seg.y1) * aby) / lenSq, 0, 1);
+      const cx = seg.x1 + abx * t;
+      const cy = seg.y1 + aby * t;
+
+      const dx = ball.x - cx;
+      const dy = ball.y - cy;
+      const distSq = dx * dx + dy * dy;
+
+      if (distSq < minDistSq) {
+        const dist = Math.sqrt(distSq) || 0.0001;
+        const nx = dx / dist;
+        const ny = dy / dist;
+        const overlap = minDist - dist;
+
+        ball.x += nx * (overlap + 0.02);
+        ball.y += ny * (overlap + 0.02);
+
+        const vn = ball.vx * nx + ball.vy * ny;
+        if (vn < 0) {
+          const impactSpeed = -vn;
+          const j = -(1 + restitution) * vn;
+          ball.vx += j * nx;
+          ball.vy += j * ny;
+
+          // Activar vibración física de cuerda en el punto exacto del impacto
+          if (!silent && impactSpeed > 14) {
+            seg.vibT = clamp(t, 0.08, 0.92);
+            const targetAmp = kind === "string"
+              ? clamp(impactSpeed * 0.017, 2.2, 18)
+              : clamp(impactSpeed * 0.014, 1.8, 12);
+            seg.vibAmp = Math.max(seg.vibAmp, targetAmp);
+            seg.vibPhase = 0;
+            // La cuerda se deflecta en sentido opuesto a la normal de rebote (hacia donde iba la polca)
+            const dotSegN = (-nx) * seg.nx + (-ny) * seg.ny;
+            seg.vibDir = dotSegN >= 0 ? 1 : -1;
+          }
+
+          if (!silent && impactSpeed > 18 && this._canEmitHit(seg.id)) {
+            events.push({
+              type: kind,
+              id: seg.id,
+              x: cx,
+              y: cy,
+              t,
+              speed: impactSpeed
+            });
+          }
+        }
+      }
+    }
+  }
+
+  updateVibrations(dt) {
+    for (let i = 0; i < this.strings.length; i++) {
+      const s = this.strings[i];
+      if (s.vibAmp > 0.05) {
+        s.vibPhase += dt * 52;
+        s.vibAmp *= Math.exp(-5.6 * dt);
+      } else {
+        s.vibAmp = 0;
+      }
+    }
+    for (let i = 0; i < this.netSegments.length; i++) {
+      const n = this.netSegments[i];
+      if (n.vibAmp > 0.05) {
+        n.vibPhase += dt * 28;
+        n.vibAmp *= Math.exp(-4.0 * dt);
+      } else {
+        n.vibAmp = 0;
+      }
+    }
+  }
+
+  /**
+   * Comprueba si la polca quedó encajada o pegada a un clavo, poste o esquina/banda.
+   */
+  isBallWedged() {
+    if (this.isBallMoving() || this.goalScoredBy !== 0) return false;
+
+    const bx = this.ball.x;
+    const by = this.ball.y;
+    const br = this.ball.r;
+
+    let minGap = Infinity;
+    let tightContacts = 0;
+
+    for (const n of this.nails) {
+      const gap = Math.hypot(bx - n.x, by - n.y) - (br + n.r);
+      if (gap < minGap) minGap = gap;
+      if (gap < 14) tightContacts++;
+    }
+    for (const p of this.posts) {
+      const gap = Math.hypot(bx - p.x, by - p.y) - (br + p.r);
+      if (gap < minGap) minGap = gap;
+      if (gap < 14) tightContacts++;
+    }
+    for (const s of this.strings) {
+      const gap = this._pointToSegmentDist(bx, by, s) - (br + BOARD.STRING_HALF_THICKNESS);
+      if (gap < minGap) minGap = gap;
+      if (gap < 12) tightContacts++;
+    }
+
+    return minGap < 6.5 || tightContacts >= 2;
+  }
+
+  /**
+   * Mueve suavemente la polca ~1 mm lógico (9 px) hacia espacio libre si quedó encajada.
+   * Devuelve { moved, x, y }.
+   */
+  nudgeBall() {
+    const bx = this.ball.x;
+    const by = this.ball.y;
+    const br = this.ball.r;
+
+    let rx = 0;
+    let ry = 0;
+
+    const addRepulsion = (ox, oy, dist, range) => {
+      if (dist < range && dist > 0.001) {
+        const weight = (range - dist) / range;
+        rx += ((bx - ox) / dist) * weight;
+        ry += ((by - oy) / dist) * weight;
+      }
+    };
+
+    for (const n of this.nails) {
+      const d = Math.hypot(bx - n.x, by - n.y);
+      addRepulsion(n.x, n.y, d, br + n.r + 32);
+    }
+    for (const p of this.posts) {
+      const d = Math.hypot(bx - p.x, by - p.y);
+      addRepulsion(p.x, p.y, d, br + p.r + 32);
+    }
+    for (const s of this.strings) {
+      const closest = this._closestPointOnSegment(bx, by, s);
+      const d = Math.hypot(bx - closest.x, by - closest.y);
+      addRepulsion(closest.x, closest.y, d, br + 28);
+    }
+
+    // Sesgo suave al centro por si los vectores se cancelan exactamente
+    const toCx = BOARD.CENTER_X - bx;
+    const toCy = BOARD.CENTER_Y - by;
+    const toCLen = Math.hypot(toCx, toCy) || 1;
+    rx += (toCx / toCLen) * 0.25;
+    ry += (toCy / toCLen) * 0.25;
+
+    const baseAngle = Math.atan2(ry, rx);
+    const stepDist = 9.5;
+    let bestPos = null;
+    let bestClearance = this._minClearanceAt(bx, by);
+
+    // Evaluar el ángulo principal y variaciones alrededor para elegir el desatasco más limpio
+    const offsets = [0, 0.3, -0.3, 0.65, -0.65, 1.05, -1.05, 1.5, -1.5, Math.PI];
+    for (const off of offsets) {
+      const ang = baseAngle + off;
+      const tx = clamp(bx + Math.cos(ang) * stepDist, BOARD.FIELD_X + br + 3, BOARD.FIELD_RIGHT - br - 3);
+      const ty = clamp(by + Math.sin(ang) * stepDist, BOARD.FIELD_Y + br + 3, BOARD.FIELD_BOTTOM - br - 3);
+      const clearance = this._minClearanceAt(tx, ty);
+      if (clearance > bestClearance + 0.5) {
+        bestClearance = clearance;
+        bestPos = { x: tx, y: ty };
+      }
+    }
+
+    if (!bestPos) {
+      return { moved: false, x: bx, y: by };
+    }
+
+    this.ball.x = bestPos.x;
+    this.ball.y = bestPos.y;
+    this.ball.vx = 0;
+    this.ball.vy = 0;
+    return { moved: true, x: bestPos.x, y: bestPos.y };
+  }
+
+  _minClearanceAt(x, y) {
+    const br = this.ball.r;
+    let minGap = Infinity;
+    for (const n of this.nails) {
+      const g = Math.hypot(x - n.x, y - n.y) - (br + n.r);
+      if (g < minGap) minGap = g;
+    }
+    for (const p of this.posts) {
+      const g = Math.hypot(x - p.x, y - p.y) - (br + p.r);
+      if (g < minGap) minGap = g;
+    }
+    for (const s of this.strings) {
+      const g = this._pointToSegmentDist(x, y, s) - (br + BOARD.STRING_HALF_THICKNESS);
+      if (g < minGap) minGap = g;
+    }
+    return minGap;
+  }
+
+  _closestPointOnSegment(px, py, seg) {
+    const abx = seg.x2 - seg.x1;
+    const aby = seg.y2 - seg.y1;
+    const lenSq = abx * abx + aby * aby || 1;
+    const t = clamp(((px - seg.x1) * abx + (py - seg.y1) * aby) / lenSq, 0, 1);
+    return { x: seg.x1 + abx * t, y: seg.y1 + aby * t, t };
+  }
+
+  _pointToSegmentDist(px, py, seg) {
+    const c = this._closestPointOnSegment(px, py, seg);
+    return Math.hypot(px - c.x, py - c.y);
+  }
+
+  /**
+   * Predicción geométrica exacta de la guía de puntería ("full" o "short").
+   * Usa avance fino con esfera del radio de la polca para predecir el primer rebote.
+   */
+  predictAimPath(angle, power, mode = "short") {
+    if (mode === "none") return null;
+
+    const dirX = Math.cos(angle);
+    const dirY = Math.sin(angle);
+    const maxFirstDist = mode === "short" ? 55 + power * 115 : 140 + power * 520;
+
+    const first = this._castBallRay(this.ball.x, this.ball.y, dirX, dirY, maxFirstDist);
+    const segments = [{ x1: this.ball.x, y1: this.ball.y, x2: first.x, y2: first.y }];
+
+    if (mode === "full" && first.hit) {
+      const bounceLen = 70 + power * 125;
+      const second = this._castBallRay(
+        first.x + first.nx * 0.5,
+        first.y + first.ny * 0.5,
+        first.rx,
+        first.ry,
+        bounceLen
+      );
+      segments.push({
+        x1: first.x,
+        y1: first.y,
+        x2: second.x,
+        y2: second.y,
+        isBounce: true
+      });
+    }
+
+    return {
+      segments,
+      hitPoint: first.hit ? { x: first.x, y: first.y, kind: first.kind } : null
+    };
+  }
+
+  _castBallRay(startX, startY, dirX, dirY, maxDist) {
+    const step = 3.0;
+    const br = this.ball.r;
+    let x = startX;
+    let y = startY;
+    let traveled = 0;
+
+    while (traveled < maxDist) {
+      const nextStep = Math.min(step, maxDist - traveled);
+      x += dirX * nextStep;
+      y += dirY * nextStep;
+      traveled += nextStep;
+
+      // Verificar clavos
+      for (let i = 0; i < this.nails.length; i++) {
+        const n = this.nails[i];
+        const dx = x - n.x;
+        const dy = y - n.y;
+        const minD = br + n.r;
+        if (dx * dx + dy * dy <= minD * minD) {
+          const d = Math.hypot(dx, dy) || 1;
+          const nx = dx / d;
+          const ny = dy / d;
+          const dot = dirX * nx + dirY * ny;
+          if (dot < 0) {
+            return {
+              hit: true,
+              kind: "nail",
+              x: n.x + nx * minD,
+              y: n.y + ny * minD,
+              nx,
+              ny,
+              rx: dirX - 2 * dot * nx,
+              ry: dirY - 2 * dot * ny
+            };
+          }
+        }
+      }
+
+      // Verificar postes
+      for (let i = 0; i < this.posts.length; i++) {
+        const p = this.posts[i];
+        const dx = x - p.x;
+        const dy = y - p.y;
+        const minD = br + p.r;
+        if (dx * dx + dy * dy <= minD * minD) {
+          const d = Math.hypot(dx, dy) || 1;
+          const nx = dx / d;
+          const ny = dy / d;
+          const dot = dirX * nx + dirY * ny;
+          if (dot < 0) {
+            return {
+              hit: true,
+              kind: "post",
+              x: p.x + nx * minD,
+              y: p.y + ny * minD,
+              nx,
+              ny,
+              rx: dirX - 2 * dot * nx,
+              ry: dirY - 2 * dot * ny
+            };
+          }
+        }
+      }
+
+      // Verificar hilos elásticos
+      for (let i = 0; i < this.strings.length; i++) {
+        const s = this.strings[i];
+        const c = this._closestPointOnSegment(x, y, s);
+        const dx = x - c.x;
+        const dy = y - c.y;
+        const minD = br + BOARD.STRING_HALF_THICKNESS;
+        if (dx * dx + dy * dy <= minD * minD) {
+          const d = Math.hypot(dx, dy) || 1;
+          const nx = dx / d;
+          const ny = dy / d;
+          const dot = dirX * nx + dirY * ny;
+          if (dot < 0) {
+            return {
+              hit: true,
+              kind: "string",
+              x: c.x + nx * minD,
+              y: c.y + ny * minD,
+              nx,
+              ny,
+              rx: dirX - 2 * dot * nx,
+              ry: dirY - 2 * dot * ny
+            };
+          }
+        }
+      }
+
+      // Si entra al arco, detener la guía en el fondo del arco
+      if (x < BOARD.FIELD_X - BOARD.GOAL_DEPTH + br || x > BOARD.FIELD_RIGHT + BOARD.GOAL_DEPTH - br) {
+        return { hit: false, x, y };
+      }
+    }
+
+    return { hit: false, x, y };
+  }
+
+  /**
+   * Clona el mundo físico de forma ligera para las evaluaciones tácticas de la IA.
+   */
+  cloneForSimulation() {
+    const copy = new PhysicsWorld(this.formationKey);
+    copy.ball.x = this.ball.x;
+    copy.ball.y = this.ball.y;
+    copy.ball.vx = 0;
+    copy.ball.vy = 0;
+    return copy;
+  }
+
+  /**
+   * Captura una instantánea ligera del estado visual para el sistema de Replay.
+   */
+  captureSnapshot(paddleState = null) {
+    return {
+      bx: this.ball.x,
+      by: this.ball.y,
+      rollX: this.ball.rollX,
+      rollY: this.ball.rollY,
+      spinAngle: this.ball.spinAngle,
+      strings: this.strings.map((s) => ({
+        vibAmp: s.vibAmp,
+        vibPhase: s.vibPhase,
+        vibT: s.vibT,
+        vibDir: s.vibDir
+      })),
+      nets: this.netSegments.map((n) => ({
+        vibAmp: n.vibAmp,
+        vibPhase: n.vibPhase,
+        vibT: n.vibT,
+        vibDir: n.vibDir
+      })),
+      paddle: paddleState ? { ...paddleState } : null
+    };
+  }
+}
