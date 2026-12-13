@@ -3,239 +3,244 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#231d18" />
+  <meta name="theme-color" content="#cbb187" />
   <title>Fútbol de Clavos — Juego de Mesa Artesanal</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%234d5e3c' stroke='%238c5e35' stroke-width='6'/%3E%3Ccircle cx='32' cy='32' r='16' fill='none' stroke='%23f3efe6' stroke-width='2.5' stroke-dasharray='4 2'/%3E%3Ccircle cx='32' cy='32' r='7' fill='%233d7fc4'/%3E%3Ccircle cx='29.5' cy='29.5' r='2.3' fill='%23ffffff' opacity='0.85'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./styles.css?v=3" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%235c7740' stroke='%239b6a38' stroke-width='6'/%3E%3Ccircle cx='32' cy='32' r='16' fill='none' stroke='%23f7f3ea' stroke-width='2.5' stroke-dasharray='4 2'/%3E%3Ccircle cx='32' cy='32' r='7' fill='%232971b8'/%3E%3Ccircle cx='29.5' cy='29.5' r='2.3' fill='%23ffffff' opacity='0.88'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles.css?v=4" />
 </head>
 <body>
-  <div id="app" class="app-shell">
-    <!-- ==================== MENÚ PRINCIPAL ==================== -->
-    <section id="menu-screen" class="screen screen--menu active" aria-label="Menú principal">
-      <div class="menu-card">
-        <header class="menu-header">
-          <div class="brand-emblem" aria-hidden="true">
-            <span class="emblem-nail"></span>
-            <span class="emblem-marble"></span>
-            <span class="emblem-nail"></span>
+  <div id="app" class="app-shell is-menu-open">
+    <!-- ==================== ESCENARIO DE CANCHA (SIEMPRE PROTAGONISTA) ==================== -->
+    <div id="game-layer" class="game-layer">
+      <!-- Barra superior con marcador de tablillas abatibles -->
+      <header id="game-hud" class="hud-bar hidden" aria-label="Marcador y controles">
+        <div class="hud-left">
+          <button type="button" id="btn-back-menu" class="chip-btn" title="Volver al menú" aria-label="Volver al menú">
+            <span aria-hidden="true">←</span>
+            <span class="chip-btn__label">Menú</span>
+          </button>
+          <span id="hud-room-badge" class="room-badge hidden"></span>
+        </div>
+
+        <!-- Marcador físico de tablillas abatibles (Azul vs Rojo) -->
+        <div class="flip-scoreboard" aria-live="polite">
+          <div class="flip-team flip-team--blue" id="score-side-blue">
+            <span id="label-blue" class="flip-team__name">Azul (Tú)</span>
+            <div id="tile-score-blue" class="flip-tile flip-tile--blue">
+              <span class="flip-tile__hinge" aria-hidden="true"></span>
+              <strong id="score-blue" class="flip-tile__num">0</strong>
+            </div>
           </div>
-          <h1 class="brand-title">Fútbol de Clavos</h1>
-          <p class="brand-subtitle">Tablero artesanal de madera, clavos e hilos elásticos</p>
+
+          <div class="flip-center">
+            <span id="hud-timer" class="flip-meta">A 5 goles</span>
+            <span id="hud-turn-pill" class="flip-turn">Tu turno</span>
+          </div>
+
+          <div class="flip-team flip-team--red" id="score-side-red">
+            <div id="tile-score-red" class="flip-tile flip-tile--red">
+              <span class="flip-tile__hinge" aria-hidden="true"></span>
+              <strong id="score-red" class="flip-tile__num">0</strong>
+            </div>
+            <span id="label-red" class="flip-team__name">Rojo (Máquina)</span>
+          </div>
+        </div>
+
+        <div class="hud-right">
+          <button type="button" id="btn-nudge" class="chip-btn chip-btn--nudge hidden" title="Acomodar la polca 1 mm si quedó encajada">
+            Acomodar 1 mm
+          </button>
+          <button type="button" id="btn-settings-ingame" class="chip-btn chip-btn--icon" title="Ajustes" aria-label="Ajustes">
+            <span aria-hidden="true">⚙</span>
+          </button>
+          <button type="button" id="btn-game-mute" class="chip-btn chip-btn--icon" title="Silenciar sonido" aria-label="Silenciar sonido" aria-pressed="false">
+            <span id="mute-icon" aria-hidden="true">🔊</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Contenedor del tablero en Canvas -->
+      <main id="canvas-stage" class="canvas-stage">
+        <canvas id="game-canvas"></canvas>
+
+        <!-- Transición breve hacia la repetición -->
+        <div id="replay-flash" class="replay-flash hidden" aria-hidden="true"></div>
+
+        <!-- Cartel de Gol -->
+        <div id="goal-banner" class="goal-banner hidden" aria-live="assertive">
+          <span id="goal-banner-kicker" class="goal-banner__kicker">¡GOL DEL AZUL!</span>
+          <span id="goal-banner-sub" class="goal-banner__sub"></span>
+        </div>
+
+        <!-- Indicador de Repetición en cámara lenta -->
+        <div id="replay-hud" class="replay-hud hidden">
+          <span class="replay-badge"><span class="replay-dot"></span> REPETICIÓN</span>
+          <span class="replay-skip-hint">Toca para saltar</span>
+        </div>
+
+        <!-- Aviso flotante discreto -->
+        <div id="game-toast" class="game-toast hidden" aria-live="polite"></div>
+      </main>
+    </div>
+
+    <!-- ==================== MENÚ MINIMALISTA SOBRE LA CANCHA ==================== -->
+    <section id="menu-screen" class="menu-overlay" aria-label="Menú principal">
+      <div class="menu-topbar">
+        <button type="button" id="btn-menu-howto" class="chip-btn chip-btn--menu" title="Cómo jugar" aria-label="Cómo jugar">?</button>
+        <button type="button" id="btn-menu-settings" class="chip-btn chip-btn--menu" title="Ajustes" aria-label="Ajustes">
+          <span aria-hidden="true">⚙</span>
+          <span>Ajustes</span>
+        </button>
+      </div>
+
+      <div class="menu-center">
+        <header class="hero-header">
+          <div class="hero-badge" aria-hidden="true">
+            <span class="hero-nail hero-nail--blue"></span>
+            <span class="hero-marble"></span>
+            <span class="hero-nail hero-nail--red"></span>
+          </div>
+          <h1 class="hero-title">Fútbol de Clavos</h1>
         </header>
 
-        <!-- Selector de Modo de Juego -->
-        <div class="mode-grid" role="group" aria-label="Modos de juego">
-          <button type="button" class="mode-btn is-selected" data-mode="ai">
-            <span class="mode-btn__title">Contra la Máquina</span>
-            <span class="mode-btn__desc">IA humana por niveles</span>
+        <!-- 3 Modos de Juego -->
+        <div class="mode-stack" role="group" aria-label="Modos de juego">
+          <button type="button" class="wood-tile is-selected" data-mode="ai">
+            <span class="wood-tile__title">Contra la Máquina</span>
+            <span class="wood-tile__sub">Azul (Tú) vs Rojo</span>
           </button>
-          <button type="button" class="mode-btn" data-mode="local">
-            <span class="mode-btn__title">2 Jugadores Local</span>
-            <span class="mode-btn__desc">Turnos en este dispositivo</span>
+          <button type="button" class="wood-tile" data-mode="local">
+            <span class="wood-tile__title">2 Jugadores Local</span>
+            <span class="wood-tile__sub">Turnos en este dispositivo</span>
           </button>
-          <button type="button" class="mode-btn" data-mode="online">
-            <span class="mode-btn__title">2 Jugadores en Línea</span>
-            <span class="mode-btn__desc">Sala privada + WhatsApp</span>
+          <button type="button" class="wood-tile" data-mode="online">
+            <span class="wood-tile__title">2 Jugadores en Línea</span>
+            <span class="wood-tile__sub">Sala privada + WhatsApp</span>
           </button>
         </div>
 
-        <!-- Opciones específicas de IA -->
-        <div id="ai-options" class="config-group">
-          <label class="config-label">Dificultad de la IA</label>
-          <div class="segmented" data-setting="aiDifficulty">
+        <!-- Selector compacto de dificultad (solo en Contra la Máquina) -->
+        <div id="ai-options" class="difficulty-strip" role="group" aria-label="Dificultad">
+          <div class="segmented segmented--wood" data-setting="aiDifficulty">
             <button type="button" class="seg-btn" data-value="easy">Fácil</button>
             <button type="button" class="seg-btn is-active" data-value="normal">Normal</button>
             <button type="button" class="seg-btn" data-value="hard">Difícil</button>
           </div>
         </div>
 
-        <!-- Panel Online (oculto hasta elegir Online) -->
-        <div id="online-panel" class="online-panel hidden">
+        <!-- Panel Online compacto (solo al elegir En Línea) -->
+        <div id="online-panel" class="online-box hidden">
           <div id="online-not-configured" class="notice notice--warn hidden">
             <strong>Firebase no configurado.</strong>
-            <p>Para jugar en línea debes completar tus credenciales en <code>firebase-config.js</code>. Los modos <em>Contra la Máquina</em> y <em>2 Jugadores Local</em> funcionan sin configuración.</p>
-            <p class="notice__hint">Consulta <code>README.md</code> para el paso a paso gratuito con Firebase Realtime Database.</p>
+            <p>Completa tus credenciales en <code>firebase-config.js</code> para habilitar las salas en línea.</p>
           </div>
 
           <div id="online-ready" class="online-ready hidden">
-            <div class="online-actions">
-              <button type="button" id="btn-create-room" class="btn btn--primary">Crear sala privada</button>
-              <div class="online-join-row">
-                <input id="input-room-code" type="text" maxlength="12" placeholder="Ej. CLAVO-4821" autocomplete="off" spellcheck="false" aria-label="Código de sala" />
-                <button type="button" id="btn-join-room" class="btn btn--secondary">Unirse</button>
-              </div>
+            <button type="button" id="btn-create-room" class="wood-btn wood-btn--primary wood-btn--full">
+              Crear sala privada
+            </button>
+            <div class="online-join-row">
+              <input id="input-room-code" type="text" maxlength="12" placeholder="Código (ej. CLAVO-4821)" autocomplete="off" spellcheck="false" aria-label="Código de sala" />
+              <button type="button" id="btn-join-room" class="wood-btn wood-btn--neutral">Unirse</button>
             </div>
             <p id="online-status-msg" class="online-status" aria-live="polite"></p>
           </div>
 
-          <!-- Sala creada / esperando Jugador 2 -->
+          <!-- Sala creada / esperando rival -->
           <div id="online-lobby" class="online-lobby hidden">
-            <div class="room-code-box">
-              <span class="room-code-label">Código de tu sala</span>
+            <div class="room-code-plaque">
+              <span class="room-code-label">Sala privada</span>
               <strong id="lobby-room-code" class="room-code-value">CLAVO-0000</strong>
             </div>
-            <p id="lobby-wait-msg" class="lobby-wait-msg">Esperando a que el Jugador 2 abra el enlace...</p>
-            <div class="lobby-share-actions">
-              <button type="button" id="btn-copy-link" class="btn btn--secondary">Copiar enlace</button>
-              <a id="btn-whatsapp-invite" class="btn btn--whatsapp" href="#" target="_blank" rel="noopener noreferrer">Invitar por WhatsApp</a>
+            <p id="lobby-wait-msg" class="lobby-wait-msg">Esperando a que tu rival abra el enlace...</p>
+            <div class="lobby-share-row">
+              <button type="button" id="btn-copy-link" class="wood-btn wood-btn--neutral">Copiar enlace</button>
+              <a id="btn-whatsapp-invite" class="wood-btn wood-btn--whatsapp" href="#" target="_blank" rel="noopener noreferrer">WhatsApp</a>
             </div>
-            <button type="button" id="btn-cancel-room" class="btn btn--ghost btn--sm">Cancelar sala</button>
+            <button type="button" id="btn-cancel-room" class="text-link-btn">Cancelar sala</button>
           </div>
         </div>
 
-        <!-- Reglas del Partido -->
-        <div id="match-rules-section" class="config-sections">
-          <div class="config-row">
-            <div class="config-group">
-              <label class="config-label">Tipo de partido</label>
-              <div class="segmented" data-setting="matchType">
-                <button type="button" class="seg-btn is-active" data-value="goals">Meta de goles</button>
-                <button type="button" class="seg-btn" data-value="time">Por tiempo (3 min)</button>
-              </div>
-            </div>
+        <!-- Botón principal grande de Jugar -->
+        <button type="button" id="btn-start-match" class="wood-btn wood-btn--play">
+          Jugar
+        </button>
+      </div>
+    </section>
 
-            <div id="goal-limit-group" class="config-group">
-              <label class="config-label">Goles para ganar</label>
-              <div class="segmented" data-setting="goalLimit">
-                <button type="button" class="seg-btn" data-value="3">3</button>
-                <button type="button" class="seg-btn is-active" data-value="5">5</button>
-                <button type="button" class="seg-btn" data-value="7">7</button>
-              </div>
+    <!-- ==================== OVERLAY DE CONEXIÓN DIRECTA (?sala=CODIGO) ==================== -->
+    <div id="joining-overlay" class="joining-overlay hidden" role="status" aria-live="polite">
+      <div class="joining-card">
+        <span class="joining-kicker">Partida en línea</span>
+        <strong id="joining-title" class="joining-title">Conectando a la sala...</strong>
+        <p id="joining-sub" class="joining-sub">Aplicando las reglas del anfitrión</p>
+        <button type="button" id="btn-joining-back" class="wood-btn wood-btn--neutral hidden">Ir al menú principal</button>
+      </div>
+    </div>
+
+    <!-- ==================== MODAL AJUSTES (MENÚ Y EN PARTIDA) ==================== -->
+    <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
+      <div class="modal-card">
+        <div class="modal-header">
+          <h2 id="settings-modal-title">Ajustes</h2>
+          <button type="button" class="chip-btn chip-btn--icon chip-btn--modal" data-close-modal="settings-modal" aria-label="Cerrar">✕</button>
+        </div>
+
+        <div class="modal-body">
+          <div class="setting-block" id="setting-rules-block">
+            <label class="setting-label">Tipo de partido</label>
+            <div class="segmented" data-setting="matchType">
+              <button type="button" class="seg-btn is-active" data-value="goals">Meta de goles</button>
+              <button type="button" class="seg-btn" data-value="time">Por tiempo (3 min)</button>
             </div>
           </div>
 
-          <div class="config-group">
-            <label class="config-label">Formación de clavos</label>
+          <div class="setting-block" id="goal-limit-group">
+            <label class="setting-label">Goles para ganar</label>
+            <div class="segmented" data-setting="goalLimit">
+              <button type="button" class="seg-btn" data-value="3">3</button>
+              <button type="button" class="seg-btn is-active" data-value="5">5</button>
+              <button type="button" class="seg-btn" data-value="7">7</button>
+            </div>
+          </div>
+
+          <div class="setting-block" id="setting-formation-block">
+            <label class="setting-label">Formación de clavos</label>
             <div class="segmented" data-setting="formation">
-              <button type="button" class="seg-btn is-active" data-value="classic">Clásica (1-4-3-3)</button>
+              <button type="button" class="seg-btn is-active" data-value="classic">Clásica</button>
               <button type="button" class="seg-btn" data-value="defensive">Cerrada</button>
               <button type="button" class="seg-btn" data-value="open">Abierta</button>
             </div>
           </div>
 
-          <div class="config-row">
-            <div class="config-group">
-              <label class="config-label">Estilo de polca</label>
-              <div class="segmented" data-setting="marbleStyle">
-                <button type="button" class="seg-btn is-active" data-value="glass-blue">Vidrio azul</button>
-                <button type="button" class="seg-btn" data-value="chrome-steel">Acero</button>
-                <button type="button" class="seg-btn" data-value="classic-marble">Canica</button>
-              </div>
-            </div>
-
-            <div class="config-group">
-              <label class="config-label">Guía de puntería</label>
-              <div class="segmented" data-setting="aimGuide">
-                <button type="button" class="seg-btn" data-value="full">Completa</button>
-                <button type="button" class="seg-btn is-active" data-value="short">Corta</button>
-                <button type="button" class="seg-btn" data-value="none">Realista</button>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <footer class="menu-footer">
-          <button type="button" id="btn-start-match" class="btn btn--primary btn--lg">Comenzar partido</button>
-          <div class="menu-utility-row">
-            <button type="button" id="btn-menu-mute" class="btn btn--ghost btn--sm" aria-pressed="false">Sonido: Activado</button>
-            <button type="button" id="btn-how-to" class="btn btn--ghost btn--sm">Cómo jugar</button>
-          </div>
-        </footer>
-      </div>
-    </section>
-
-    <!-- ==================== PANTALLA DE JUEGO ==================== -->
-    <section id="game-screen" class="screen screen--game" aria-label="Cancha de juego">
-      <!-- Barra superior sobria -->
-      <header class="hud-bar">
-        <div class="hud-left">
-          <button type="button" id="btn-back-menu" class="icon-btn" title="Volver al menú" aria-label="Volver al menú">
-            <span aria-hidden="true">←</span>
-            <span class="icon-btn__label">Menú</span>
-          </button>
-          <span id="hud-room-badge" class="room-badge hidden"></span>
-        </div>
-
-        <div class="scoreboard" aria-live="polite">
-          <div class="score-side score-side--p1" id="score-side-p1">
-            <span class="team-dot team-dot--p1"></span>
-            <span id="label-p1" class="team-name">Jugador 1</span>
-            <strong id="score-p1" class="score-num">0</strong>
-          </div>
-
-          <div class="score-center">
-            <span id="hud-timer" class="match-meta">A 5 goles</span>
-            <span id="hud-turn-pill" class="turn-pill">Turno: J1</span>
-          </div>
-
-          <div class="score-side score-side--p2" id="score-side-p2">
-            <strong id="score-p2" class="score-num">0</strong>
-            <span id="label-p2" class="team-name">Máquina</span>
-            <span class="team-dot team-dot--p2"></span>
-          </div>
-        </div>
-
-        <div class="hud-right">
-          <button type="button" id="btn-nudge" class="nudge-btn hidden" title="Acomodar la polca 1 mm si quedó encajada">
-            Acomodar 1 mm
-          </button>
-          <button type="button" id="btn-settings-ingame" class="icon-btn" title="Ajustes visuales" aria-label="Ajustes">
-            <span aria-hidden="true">⚙</span>
-          </button>
-          <button type="button" id="btn-game-mute" class="icon-btn" title="Silenciar sonido" aria-label="Silenciar sonido" aria-pressed="false">
-            <span id="mute-icon" aria-hidden="true">🔊</span>
-          </button>
-        </div>
-      </header>
-
-      <!-- Contenedor responsive del Canvas -->
-      <main id="canvas-stage" class="canvas-stage">
-        <canvas id="game-canvas"></canvas>
-
-        <!-- Banner de Gol / Gol de Oro -->
-        <div id="goal-banner" class="goal-banner hidden" aria-live="assertive">
-          <span id="goal-banner-kicker" class="goal-banner__kicker">¡GOL!</span>
-          <strong id="goal-banner-title" class="goal-banner__title">Jugador 1 anota</strong>
-        </div>
-
-        <!-- Indicador de Replay -->
-        <div id="replay-hud" class="replay-hud hidden">
-          <span class="replay-badge"><span class="replay-dot"></span> REPLAY</span>
-          <button type="button" id="btn-skip-replay" class="btn btn--ghost btn--xs">Saltar</button>
-        </div>
-
-        <!-- Mensaje de ayuda / estado flotante sutil -->
-        <div id="game-toast" class="game-toast hidden" aria-live="polite"></div>
-      </main>
-    </section>
-
-    <!-- ==================== MODAL AJUSTES EN PARTIDA ==================== -->
-    <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
-      <div class="modal-card modal-card--sm">
-        <div class="modal-header">
-          <h2 id="settings-modal-title">Ajustes en partida</h2>
-          <button type="button" class="icon-btn" data-close-modal="settings-modal" aria-label="Cerrar">✕</button>
-        </div>
-        <div class="modal-body">
-          <div class="config-group">
-            <label class="config-label">Estilo de polca</label>
+          <div class="setting-block">
+            <label class="setting-label">Estilo de polca</label>
             <div class="segmented" data-setting="marbleStyle">
               <button type="button" class="seg-btn is-active" data-value="glass-blue">Vidrio azul</button>
               <button type="button" class="seg-btn" data-value="chrome-steel">Acero</button>
               <button type="button" class="seg-btn" data-value="classic-marble">Canica</button>
             </div>
           </div>
-          <div class="config-group">
-            <label class="config-label">Guía de puntería</label>
+
+          <div class="setting-block">
+            <label class="setting-label">Guía de puntería</label>
             <div class="segmented" data-setting="aimGuide">
               <button type="button" class="seg-btn" data-value="full">Completa</button>
               <button type="button" class="seg-btn is-active" data-value="short">Corta</button>
               <button type="button" class="seg-btn" data-value="none">Realista</button>
             </div>
           </div>
+
+          <div class="setting-block setting-block--row">
+            <label class="setting-label">Sonido del tablero</label>
+            <button type="button" id="btn-settings-mute" class="wood-btn wood-btn--neutral wood-btn--sm" aria-pressed="false">
+              Activado 🔊
+            </button>
+          </div>
+
           <div class="modal-footer-actions">
-            <button type="button" id="btn-restart-match" class="btn btn--secondary">Reiniciar partido</button>
-            <button type="button" class="btn btn--primary" data-close-modal="settings-modal">Seguir jugando</button>
+            <button type="button" id="btn-restart-match" class="wood-btn wood-btn--neutral hidden">Reiniciar partido</button>
+            <button type="button" class="wood-btn wood-btn--primary" data-close-modal="settings-modal">Listo</button>
           </div>
         </div>
       </div>
@@ -246,14 +251,14 @@
       <div class="modal-card modal-card--sm">
         <div class="modal-header">
           <h2 id="howto-modal-title">Cómo jugar</h2>
-          <button type="button" class="icon-btn" data-close-modal="howto-modal" aria-label="Cerrar">✕</button>
+          <button type="button" class="chip-btn chip-btn--icon chip-btn--modal" data-close-modal="howto-modal" aria-label="Cerrar">✕</button>
         </div>
         <div class="modal-body howto-list">
-          <p><strong>1. Apunta con la paletita:</strong> Haz clic o toca sobre la polca (o cerca de ella) y arrastra hacia atrás para tensar la paletita de madera.</p>
-          <p><strong>2. Golpea:</strong> Suelta para lanzar la polca. Cuanto más atrás estires la paletita, más potente será el remate.</p>
-          <p><strong>3. Cancela si dudas:</strong> Vuelve el puntero cerca de la polca (o pulsa <kbd>Esc</kbd> / clic derecho) para cancelar sin perder el turno.</p>
-          <p><strong>4. Desatasco limpio:</strong> Si la polca queda encajada contra un clavo o esquina, aparecerá el botón <em>Acomodar 1 mm</em> para separarla ligeramente.</p>
-          <p><strong>5. Hilos elásticos:</strong> Aprovecha las bandas de hilo tensado: devuelven más energía que los clavos y permiten ángulos limpios al arco rival.</p>
+          <p><strong>1. Apunta con la paletita:</strong> Toca o haz clic cerca de la polca y arrastra hacia atrás para tensar la paletita de madera.</p>
+          <p><strong>2. Golpea:</strong> Suelta para disparar. Cuanto más estires hacia atrás, mayor será la potencia.</p>
+          <p><strong>3. Cancela si dudas:</strong> Vuelve el dedo o puntero hacia el centro de la polca para cancelar sin perder el turno.</p>
+          <p><strong>4. Acomodar 1 mm:</strong> Si la polca queda encajada contra un clavo o esquina, aparecerá el botón para despegarla suavemente.</p>
+          <p><strong>5. Hilos elásticos:</strong> Aprovecha las bandas de hilo: devuelven más energía que los clavos.</p>
         </div>
       </div>
     </div>
@@ -263,26 +268,24 @@
       <div class="modal-card">
         <div class="summary-header">
           <span id="summary-kicker" class="summary-kicker">Final del partido</span>
-          <h2 id="summary-title" class="summary-title">¡Victoria de Jugador 1!</h2>
+          <h2 id="summary-title" class="summary-title">¡Victoria del Azul!</h2>
           <div class="summary-final-score">
-            <span id="summary-p1-name">Jugador 1</span>
+            <span id="summary-blue-name" class="summary-team--blue">Azul (Tú)</span>
             <strong id="summary-score-val">5 - 3</strong>
-            <span id="summary-p2-name">Máquina</span>
+            <span id="summary-red-name" class="summary-team--red">Rojo (Máquina)</span>
           </div>
         </div>
 
-        <div class="stats-table" id="summary-stats">
-          <!-- Rellenado dinámicamente desde js/main.js -->
-        </div>
+        <div class="stats-table" id="summary-stats"></div>
 
         <div class="summary-actions">
-          <button type="button" id="btn-rematch" class="btn btn--primary">Revancha</button>
-          <button type="button" id="btn-summary-menu" class="btn btn--secondary">Menú principal</button>
+          <button type="button" id="btn-rematch" class="wood-btn wood-btn--play wood-btn--md">Revancha</button>
+          <button type="button" id="btn-summary-menu" class="wood-btn wood-btn--neutral wood-btn--md">Menú</button>
         </div>
       </div>
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=3"></script>
+  <script type="module" src="./js/main.js?v=4"></script>
 </body>
 </html>

@@ -28,7 +28,8 @@ export class BoardRenderer {
     this.ctx = canvas.getContext("2d");
     this.world = world;
 
-    this.orientation = "landscape"; // 'landscape' | 'portrait-p1' | 'portrait-p2'
+    this.orientation = "landscape"; // 'landscape' | 'landscape-flipped' | 'portrait-p1' | 'portrait-p2'
+    this.flipPerspective = false;
     this.displayW = BOARD.W;
     this.displayH = BOARD.H;
     this.cssWidth = BOARD.W;
@@ -51,21 +52,39 @@ export class BoardRenderer {
     this.cachedFormation = null;
   }
 
+  setPerspectiveFlip(flipped) {
+    this.flipPerspective = Boolean(flipped);
+  }
+
   /**
-   * Ajusta el tamaño del canvas al contenedor respetando proporción y orientación.
-   * @param {HTMLElement} container
-   * @param {'auto'|'landscape'|'portrait-p1'|'portrait-p2'} preferredPortraitMode
+   * Ajusta el tamaño del canvas al contenedor:
+   * - En celulares (pantallas angostas / táctiles): fijo en orientación vertical (arco propio abajo).
+   * - En computador (pantallas anchas): fijo en orientación horizontal (atacando de izquierda a derecha).
+   * - En modo online Jugador 2 (flipPerspective = true): invierte visualmente el eje para que ambos
+   *   ataquen siempre hacia adelante como equipo Azul.
    */
-  resize(container, portraitVariant = "portrait-p1") {
+  resize(container, flipPerspective = false) {
+    this.flipPerspective = Boolean(flipPerspective);
     const rect = container.getBoundingClientRect();
-    const availW = Math.max(240, rect.width - 12);
-    const availH = Math.max(240, rect.height - 12);
+    const availW = Math.max(240, rect.width - 8);
+    const availH = Math.max(240, rect.height - 8);
 
-    const isPortrait = availH > availW * 1.06;
-    this.orientation = isPortrait ? portraitVariant : "landscape";
+    const isCoarsePhone =
+      typeof window !== "undefined" &&
+      window.matchMedia &&
+      window.matchMedia("(pointer: coarse)").matches &&
+      Math.min(window.screen.width, window.screen.height) <= 560;
 
-    this.displayW = isPortrait ? BOARD.H : BOARD.W;
-    this.displayH = isPortrait ? BOARD.W : BOARD.H;
+    const useVertical = isCoarsePhone || availW < 720 || availH > availW * 1.12;
+
+    if (useVertical) {
+      this.orientation = this.flipPerspective ? "portrait-p2" : "portrait-p1";
+    } else {
+      this.orientation = this.flipPerspective ? "landscape-flipped" : "landscape";
+    }
+
+    this.displayW = useVertical ? BOARD.H : BOARD.W;
+    this.displayH = useVertical ? BOARD.W : BOARD.H;
 
     const scale = Math.min(availW / this.displayW, availH / this.displayH);
     this.cssWidth = Math.floor(this.displayW * scale);
@@ -96,6 +115,10 @@ export class BoardRenderer {
     if (this.orientation === "portrait-p2") {
       // Rotación +90°: screenX = BOARD.H - ly, screenY = lx
       return { x: dy, y: BOARD.H - dx };
+    }
+    if (this.orientation === "landscape-flipped") {
+      // Rotación 180°: screenX = BOARD.W - lx, screenY = BOARD.H - ly
+      return { x: BOARD.W - dx, y: BOARD.H - dy };
     }
     return { x: dx, y: dy };
   }
@@ -149,12 +172,12 @@ export class BoardRenderer {
     const ctx = cache.getContext("2d");
     const rand = mulberry32(19780421);
 
-    // 1. Marco exterior de madera natural artesanal (pino/roble cálido)
+    // 1. Marco exterior de madera natural cálida y luminosa (pino/roble miel)
     const frameGrad = ctx.createLinearGradient(0, 0, BOARD.W, BOARD.H);
-    frameGrad.addColorStop(0, "#8f6139");
-    frameGrad.addColorStop(0.35, "#7c502c");
-    frameGrad.addColorStop(0.7, "#6d4423");
-    frameGrad.addColorStop(1, "#5c381c");
+    frameGrad.addColorStop(0, "#ad7b48");
+    frameGrad.addColorStop(0.35, "#986737");
+    frameGrad.addColorStop(0.7, "#85572c");
+    frameGrad.addColorStop(1, "#724923");
     ctx.fillStyle = frameGrad;
     ctx.fillRect(0, 0, BOARD.W, BOARD.H);
 
@@ -236,7 +259,7 @@ export class BoardRenderer {
     ctx.rect(boardX, boardY, boardW, boardH);
     ctx.clip();
 
-    // Base verde oliva pintado a mano
+    // Base verde artesanal más luminosa y fresca (pintura mate sobre madera)
     const oliveGrad = ctx.createRadialGradient(
       BOARD.CENTER_X - 110,
       BOARD.CENTER_Y - 90,
@@ -245,9 +268,9 @@ export class BoardRenderer {
       BOARD.CENTER_Y,
       680
     );
-    oliveGrad.addColorStop(0, "#596c45");
-    oliveGrad.addColorStop(0.55, "#4c5d3a");
-    oliveGrad.addColorStop(1, "#3c4b2e");
+    oliveGrad.addColorStop(0, "#70904e");
+    oliveGrad.addColorStop(0.55, "#5f7e41");
+    oliveGrad.addColorStop(1, "#4d6933");
     ctx.fillStyle = oliveGrad;
     ctx.fillRect(boardX, boardY, boardW, boardH);
 
@@ -259,8 +282,8 @@ export class BoardRenderer {
       const h = 4 + rand() * 14;
       ctx.fillStyle =
         rand() > 0.5
-          ? `rgba(116, 134, 88, ${0.025 + rand() * 0.03})`
-          : `rgba(34, 43, 25, ${0.025 + rand() * 0.035})`;
+          ? `rgba(156, 186, 114, ${0.03 + rand() * 0.035})`
+          : `rgba(42, 60, 26, ${0.022 + rand() * 0.03})`;
       ctx.fillRect(x, y, w, h);
     }
 
@@ -405,7 +428,7 @@ export class BoardRenderer {
     // Dos pasadas suaves para efecto de pincel seco / tiza sobre madera
     for (let pass = 0; pass < 2; pass++) {
       ctx.beginPath();
-      ctx.strokeStyle = pass === 0 ? "rgba(243, 238, 226, 0.62)" : "rgba(250, 246, 236, 0.34)";
+      ctx.strokeStyle = pass === 0 ? "rgba(250, 247, 238, 0.72)" : "rgba(255, 253, 246, 0.4)";
       ctx.lineWidth = pass === 0 ? baseWidth : baseWidth * 0.58;
       ctx.lineCap = "round";
       ctx.lineJoin = "round";
@@ -439,7 +462,7 @@ export class BoardRenderer {
 
     for (let pass = 0; pass < 2; pass++) {
       ctx.beginPath();
-      ctx.strokeStyle = pass === 0 ? "rgba(243, 238, 226, 0.6)" : "rgba(250, 246, 236, 0.3)";
+      ctx.strokeStyle = pass === 0 ? "rgba(250, 247, 238, 0.7)" : "rgba(255, 253, 246, 0.36)";
       ctx.lineWidth = pass === 0 ? baseWidth : baseWidth * 0.55;
       ctx.lineCap = "round";
 
@@ -487,13 +510,16 @@ export class BoardRenderer {
     const scaleY = this.canvas.height / this.displayH;
     ctx.scale(scaleX, scaleY);
 
-    // Aplicar rotación si estamos en móvil vertical
+    // Aplicar rotación según dispositivo y perspectiva unificada
     if (this.orientation === "portrait-p1") {
       ctx.translate(0, BOARD.W);
       ctx.rotate(-Math.PI / 2);
     } else if (this.orientation === "portrait-p2") {
       ctx.translate(BOARD.H, 0);
       ctx.rotate(Math.PI / 2);
+    } else if (this.orientation === "landscape-flipped") {
+      ctx.translate(BOARD.W, BOARD.H);
+      ctx.rotate(Math.PI);
     }
 
     // 1. Tablero artesanal cacheado
@@ -716,7 +742,7 @@ export class BoardRenderer {
       ctx.arc(p.x, p.y, p.r + 0.6, 0, Math.PI * 2);
       ctx.stroke();
 
-      this._drawMetalNailHead(ctx, p.x, p.y, p.r, 0, p.isGoalPost);
+      this._drawMetalNailHead(ctx, p.x, p.y, p.r, 0, p.isGoalPost, p.goalSide);
     }
 
     // 4. Postes traseros de los arcos
@@ -736,17 +762,19 @@ export class BoardRenderer {
     ctx.fill();
   }
 
-  _drawMetalNailHead(ctx, x, y, r, team = 0, isGoalPost = false) {
-    // Arandela/collar sutil de color artesanal para distinguir equipos sin perder realismo metálico
+  _drawMetalNailHead(ctx, x, y, r, team = 0, isGoalPost = false, goalSide = 0) {
+    // Arandela de color Azul (equipo local) vs Rojo (equipo rival), invertida en perspectiva J2 online
     if (team === 1 || team === 2) {
-      ctx.fillStyle = team === 1 ? "#b54837" : "#2d5c88";
+      const isBlue = this.flipPerspective ? team === 2 : team === 1;
+      ctx.fillStyle = isBlue ? "#2368b0" : "#c93d30";
       ctx.beginPath();
-      ctx.arc(x, y, r + 1.4, 0, Math.PI * 2);
+      ctx.arc(x, y, r + 1.8, 0, Math.PI * 2);
       ctx.fill();
     } else if (isGoalPost) {
-      ctx.fillStyle = "#c8a35a";
+      const isBlueGoal = this.flipPerspective ? goalSide === 2 : goalSide === 1;
+      ctx.fillStyle = goalSide ? (isBlueGoal ? "#2368b0" : "#c93d30") : "#d1aa5c";
       ctx.beginPath();
-      ctx.arc(x, y, r + 1.5, 0, Math.PI * 2);
+      ctx.arc(x, y, r + 2.0, 0, Math.PI * 2);
       ctx.fill();
     }
 
@@ -785,10 +813,11 @@ export class BoardRenderer {
 
   _drawReadyRing(ctx, ball, currentTurn, timeSec) {
     const pulse = 0.5 + 0.5 * Math.sin(timeSec * 4.2);
-    const color = currentTurn === 1 ? "rgba(214, 114, 96," : "rgba(104, 162, 214,";
+    const isBlueTurn = this.flipPerspective ? currentTurn === 2 : currentTurn === 1;
+    const color = isBlueTurn ? "rgba(44, 128, 214," : "rgba(218, 72, 58,";
     ctx.save();
-    ctx.strokeStyle = `${color} ${0.28 + pulse * 0.28})`;
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = `${color} ${0.36 + pulse * 0.34})`;
+    ctx.lineWidth = 2.2;
     ctx.setLineDash([5, 5]);
     ctx.beginPath();
     ctx.arc(ball.x, ball.y, ball.r + 7 + pulse * 3, 0, Math.PI * 2);

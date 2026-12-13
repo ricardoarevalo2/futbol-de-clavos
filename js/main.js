@@ -1,22 +1,27 @@
 /**
  * Controlador principal de "Fútbol de Clavos".
- * Coordina el ciclo de juego, controles mouse/touch (horizontal y vertical),
- * física, renderizado, audio, IA humana, multijugador online, replay en cámara lenta
- * y estadísticas finales.
+ * Coordina el menú minimalista sobre cancha viva, marcador de tablillas abatibles (Azul vs Rojo),
+ * perspectiva unificada en línea estilo "Clash Royale", ritmo de gol (1.5 s celebración ->
+ * 0.3 s transición -> 2.5 s repetición en cámara lenta con toque para saltar -> reinicio),
+ * IA humana y estadísticas finales.
  */
 
-import { BOARD, FORMATIONS, PhysicsWorld, speedToDisplayKmh } from "./physics.js";
-import { BoardRenderer } from "./renderer.js";
-import { SoundEngine } from "./audio.js?v=3";
-import { HumanAI } from "./ai.js";
-import { OnlineMultiplayer } from "./multiplayer.js";
+import { BOARD, FORMATIONS, PhysicsWorld, speedToDisplayKmh } from "./physics.js?v=4";
+import { BoardRenderer } from "./renderer.js?v=4";
+import { SoundEngine } from "./audio.js?v=4";
+import { HumanAI } from "./ai.js?v=4";
+import { OnlineMultiplayer } from "./multiplayer.js?v=4";
 
-const PREFS_KEY = "futbol_clavos_prefs_v1";
+const PREFS_KEY = "futbol_clavos_prefs_v2";
 const TIMED_MATCH_SECONDS = 180; // 3 minutos
 const FIXED_DT = 1 / 60;
+
+const GOAL_CELEBRATION_SECONDS = 1.5;
+const GOAL_POST_RECORD_SECONDS = 0.55;
+const REPLAY_TRANSITION_SECONDS = 0.3;
 const REPLAY_SECONDS = 2.5;
-const REPLAY_MAX_FRAMES = Math.round(REPLAY_SECONDS * 60) + 18; // ~2.8s de margen
-const REPLAY_SPEED = 0.34; // Cámara lenta suave
+const REPLAY_MAX_FRAMES = Math.round(REPLAY_SECONDS * 60) + 24;
+const REPLAY_SPEED = 0.34;
 
 const DEFAULT_PREFS = {
   mode: "ai", // 'ai' | 'local' | 'online'
@@ -67,12 +72,15 @@ class GameApp {
 
     // Referencias DOM
     this.el = {
+      app: document.getElementById("app"),
       menuScreen: document.getElementById("menu-screen"),
-      gameScreen: document.getElementById("game-screen"),
+      gameHud: document.getElementById("game-hud"),
       canvasStage: document.getElementById("canvas-stage"),
       canvas: document.getElementById("game-canvas"),
 
-      modeBtns: Array.from(document.querySelectorAll(".mode-btn")),
+      btnMenuHowTo: document.getElementById("btn-menu-howto"),
+      btnMenuSettings: document.getElementById("btn-menu-settings"),
+      modeTiles: Array.from(document.querySelectorAll(".wood-tile[data-mode]")),
       aiOptions: document.getElementById("ai-options"),
       onlinePanel: document.getElementById("online-panel"),
       onlineNotConfigured: document.getElementById("online-not-configured"),
@@ -87,21 +95,23 @@ class GameApp {
       btnCopyLink: document.getElementById("btn-copy-link"),
       btnWhatsappInvite: document.getElementById("btn-whatsapp-invite"),
       btnCancelRoom: document.getElementById("btn-cancel-room"),
-
-      goalLimitGroup: document.getElementById("goal-limit-group"),
-      matchRulesSection: document.getElementById("match-rules-section"),
       btnStartMatch: document.getElementById("btn-start-match"),
-      btnMenuMute: document.getElementById("btn-menu-mute"),
-      btnHowTo: document.getElementById("btn-how-to"),
+
+      joiningOverlay: document.getElementById("joining-overlay"),
+      joiningTitle: document.getElementById("joining-title"),
+      joiningSub: document.getElementById("joining-sub"),
+      btnJoiningBack: document.getElementById("btn-joining-back"),
 
       btnBackMenu: document.getElementById("btn-back-menu"),
       hudRoomBadge: document.getElementById("hud-room-badge"),
-      scoreSideP1: document.getElementById("score-side-p1"),
-      scoreSideP2: document.getElementById("score-side-p2"),
-      labelP1: document.getElementById("label-p1"),
-      labelP2: document.getElementById("label-p2"),
-      scoreP1: document.getElementById("score-p1"),
-      scoreP2: document.getElementById("score-p2"),
+      scoreSideBlue: document.getElementById("score-side-blue"),
+      scoreSideRed: document.getElementById("score-side-red"),
+      labelBlue: document.getElementById("label-blue"),
+      labelRed: document.getElementById("label-red"),
+      tileScoreBlue: document.getElementById("tile-score-blue"),
+      tileScoreRed: document.getElementById("tile-score-red"),
+      scoreBlue: document.getElementById("score-blue"),
+      scoreRed: document.getElementById("score-red"),
       hudTimer: document.getElementById("hud-timer"),
       hudTurnPill: document.getElementById("hud-turn-pill"),
       btnNudge: document.getElementById("btn-nudge"),
@@ -109,21 +119,26 @@ class GameApp {
       btnGameMute: document.getElementById("btn-game-mute"),
       muteIcon: document.getElementById("mute-icon"),
 
+      replayFlash: document.getElementById("replay-flash"),
       goalBanner: document.getElementById("goal-banner"),
       goalBannerKicker: document.getElementById("goal-banner-kicker"),
-      goalBannerTitle: document.getElementById("goal-banner-title"),
+      goalBannerSub: document.getElementById("goal-banner-sub"),
       replayHud: document.getElementById("replay-hud"),
-      btnSkipReplay: document.getElementById("btn-skip-replay"),
       gameToast: document.getElementById("game-toast"),
 
       settingsModal: document.getElementById("settings-modal"),
       howtoModal: document.getElementById("howto-modal"),
       summaryModal: document.getElementById("summary-modal"),
+      goalLimitGroup: document.getElementById("goal-limit-group"),
+      settingRulesBlock: document.getElementById("setting-rules-block"),
+      settingFormationBlock: document.getElementById("setting-formation-block"),
+      btnSettingsMute: document.getElementById("btn-settings-mute"),
       btnRestartMatch: document.getElementById("btn-restart-match"),
+
       summaryKicker: document.getElementById("summary-kicker"),
       summaryTitle: document.getElementById("summary-title"),
-      summaryP1Name: document.getElementById("summary-p1-name"),
-      summaryP2Name: document.getElementById("summary-p2-name"),
+      summaryBlueName: document.getElementById("summary-blue-name"),
+      summaryRedName: document.getElementById("summary-red-name"),
       summaryScoreVal: document.getElementById("summary-score-val"),
       summaryStats: document.getElementById("summary-stats"),
       btnRematch: document.getElementById("btn-rematch"),
@@ -133,8 +148,10 @@ class GameApp {
     this.renderer = new BoardRenderer(this.el.canvas, this.world);
 
     // Estado de la partida
-    this.phase = "menu"; // 'menu' | 'ready' | 'ai_thinking' | 'striking' | 'simulating' | 'replay' | 'finished'
+    // 'menu' | 'ready' | 'ai_thinking' | 'striking' | 'simulating' | 'goal_celebration' | 'replay_transition' | 'replay' | 'finished'
+    this.phase = "menu";
     this.mode = this.prefs.mode;
+    this.isAutoJoining = false;
     this.matchConfig = {
       formation: this.prefs.formation,
       matchType: this.prefs.matchType,
@@ -162,7 +179,7 @@ class GameApp {
     this.strike = {
       active: false,
       elapsed: 0,
-      duration: 0.16,
+      duration: 0.165,
       launched: false,
       bx: BOARD.CENTER_X,
       by: BOARD.CENTER_Y,
@@ -176,12 +193,14 @@ class GameApp {
     this.aiPlan = null;
     this.aiDelayTimer = 0;
 
-    // Replay en cámara lenta
+    // Ritmo de gol y repetición
     this.replayBuffer = [];
     this.replayFrames = [];
     this.replayCursor = 0;
     this.pendingGoalBy = 0;
-    this.goalSettleTimer = 0;
+    this.goalCelebrationTimer = 0;
+    this.goalPostRecordTimer = 0;
+    this.replayTransitionTimer = 0;
 
     // Sincronización Online
     this.onlineSeq = 0;
@@ -197,25 +216,53 @@ class GameApp {
     this._bindCanvasInput();
     this._syncMenuUIFromPrefs();
     this._syncMuteUI();
+    this._resizeBoard();
     this._handleInitialUrlRoom();
 
     requestAnimationFrame((ts) => this._loop(ts));
   }
 
+  /* ==================== PERSPECTIVA UNIFICADA (SIEMPRE AZUL VS ROJO) ==================== */
+  _isFlipped() {
+    return this.mode === "online" && this.multiplayer.playerNum === 2;
+  }
+
+  _bluePlayer() {
+    return this._isFlipped() ? 2 : 1;
+  }
+
+  _redPlayer() {
+    return this._isFlipped() ? 1 : 2;
+  }
+
+  _scoreForPlayer(pNum) {
+    return pNum === 1 ? this.scores.p1 : this.scores.p2;
+  }
+
+  _teamLabels() {
+    if (this.mode === "ai") {
+      return { blue: "Azul (Tú)", red: "Rojo (Máquina)" };
+    }
+    if (this.mode === "online") {
+      return { blue: "Azul (Tú)", red: "Rojo (Rival)" };
+    }
+    return { blue: "Azul", red: "Rojo" };
+  }
+
   /* ==================== CONFIGURACIÓN Y EVENTOS DE UI ==================== */
   _bindUI() {
     // Selección de modo en menú
-    for (const btn of this.el.modeBtns) {
-      btn.addEventListener("click", () => {
+    for (const tile of this.el.modeTiles) {
+      tile.addEventListener("click", () => {
         this.audio.unlock();
-        const mode = btn.dataset.mode;
+        const mode = tile.dataset.mode;
         this.prefs.mode = mode;
         savePrefs(this.prefs);
         this._syncMenuUIFromPrefs();
       });
     }
 
-    // Controles segmentados (tanto en menú como en ajustes en partida)
+    // Controles segmentados (dificultad en menú + opciones en modal Ajustes)
     document.querySelectorAll(".segmented").forEach((group) => {
       const setting = group.dataset.setting;
       group.querySelectorAll(".seg-btn").forEach((btn) => {
@@ -230,7 +277,7 @@ class GameApp {
       });
     });
 
-    // Comenzar partido offline
+    // Botón principal Jugar
     this.el.btnStartMatch.addEventListener("click", () => {
       this.audio.unlock();
       if (this.prefs.mode === "online") return;
@@ -242,6 +289,26 @@ class GameApp {
       });
     });
 
+    // Botones de Ajustes y Cómo jugar
+    const openSettings = () => {
+      this.audio.unlock();
+      const inMatch = this.phase !== "menu";
+      // Ocultar reglas/formación en línea cuando eres invitado (el anfitrión manda)
+      const isOnlineGuest = inMatch && this.mode === "online" && this.multiplayer.playerNum === 2;
+      this.el.settingRulesBlock.classList.toggle("hidden", isOnlineGuest);
+      this.el.goalLimitGroup.classList.toggle("hidden", isOnlineGuest || this.prefs.matchType !== "goals");
+      this.el.settingFormationBlock.classList.toggle("hidden", isOnlineGuest);
+      this.el.btnRestartMatch.classList.toggle("hidden", !inMatch);
+      this.el.settingsModal.classList.remove("hidden");
+    };
+
+    this.el.btnMenuSettings.addEventListener("click", openSettings);
+    this.el.btnSettingsIngame.addEventListener("click", openSettings);
+    this.el.btnMenuHowTo.addEventListener("click", () => {
+      this.audio.unlock();
+      this.el.howtoModal.classList.remove("hidden");
+    });
+
     // Botones Online
     this.el.btnCreateRoom.addEventListener("click", () => {
       this.audio.unlock();
@@ -250,13 +317,13 @@ class GameApp {
 
     this.el.btnJoinRoom.addEventListener("click", () => {
       this.audio.unlock();
-      this._joinOnlineRoom(this.el.inputRoomCode.value);
+      this._joinOnlineRoom(this.el.inputRoomCode.value, false);
     });
 
     this.el.inputRoomCode.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         this.audio.unlock();
-        this._joinOnlineRoom(this.el.inputRoomCode.value);
+        this._joinOnlineRoom(this.el.inputRoomCode.value, false);
       }
     });
 
@@ -264,7 +331,7 @@ class GameApp {
       const url = this.multiplayer.getShareUrl();
       try {
         await navigator.clipboard.writeText(url);
-        this.el.btnCopyLink.textContent = "¡Enlace copiado!";
+        this.el.btnCopyLink.textContent = "¡Copiado!";
         setTimeout(() => {
           this.el.btnCopyLink.textContent = "Copiar enlace";
         }, 2000);
@@ -279,24 +346,23 @@ class GameApp {
       this._updateOnlinePanel();
     });
 
-    // Audio mute
+    this.el.btnJoiningBack.addEventListener("click", () => {
+      this.isAutoJoining = false;
+      this.el.joiningOverlay.classList.add("hidden");
+      this.el.app.classList.remove("is-joining");
+      this._clearRoomQueryParam();
+      this.returnToMenu();
+    });
+
+    // Audio mute (en HUD y en modal Ajustes)
     const toggleMute = () => {
-      this.audio.unlock();
       this.audio.toggleMute();
       this._syncMuteUI();
     };
-    this.el.btnMenuMute.addEventListener("click", toggleMute);
     this.el.btnGameMute.addEventListener("click", toggleMute);
+    this.el.btnSettingsMute.addEventListener("click", toggleMute);
 
-    // Modales
-    this.el.btnHowTo.addEventListener("click", () => {
-      this.el.howtoModal.classList.remove("hidden");
-    });
-
-    this.el.btnSettingsIngame.addEventListener("click", () => {
-      this.el.settingsModal.classList.remove("hidden");
-    });
-
+    // Cierre de modales
     document.querySelectorAll("[data-close-modal]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const id = btn.dataset.closeModal;
@@ -317,20 +383,22 @@ class GameApp {
 
     this.el.btnRestartMatch.addEventListener("click", () => {
       this.el.settingsModal.classList.add("hidden");
+      const nextCfg = {
+        formation: this.prefs.formation,
+        matchType: this.prefs.matchType,
+        goalLimit: Number(this.prefs.goalLimit),
+        aiDifficulty: this.prefs.aiDifficulty
+      };
       if (this.mode === "online") {
         this.multiplayer.sendRematch().catch(() => {});
+        this.startMatch(this.mode, this.matchConfig);
+      } else {
+        this.startMatch(this.mode, nextCfg);
       }
-      this.startMatch(this.mode, this.matchConfig);
     });
 
     this.el.btnNudge.addEventListener("click", () => {
       this._handlePlayerNudge();
-    });
-
-    this.el.btnSkipReplay.addEventListener("click", () => {
-      if (this.phase === "replay") {
-        this._finishReplay();
-      }
     });
 
     this.el.btnRematch.addEventListener("click", () => {
@@ -346,17 +414,20 @@ class GameApp {
       this.returnToMenu();
     });
 
-    // Redimensionado y cambio de orientación en móvil
+    // Redimensionado responsive
     const onResize = () => {
-      if (this.phase !== "menu") {
-        this._resizeBoard();
-      }
+      this._resizeBoard();
     };
     window.addEventListener("resize", onResize);
     window.addEventListener("orientationchange", () => setTimeout(onResize, 120));
 
-    // Tecla Escape para cancelar puntería o cerrar modales
+    // Teclado: Escape cancela puntería / cierra modales; Espacio o Escape salta repetición
     window.addEventListener("keydown", (e) => {
+      if (this.phase === "replay" && (e.key === " " || e.key === "Escape" || e.key === "Enter")) {
+        e.preventDefault();
+        this._finishReplay();
+        return;
+      }
       if (e.key === "Escape") {
         if (this.aim.active) {
           this._cancelAim();
@@ -369,8 +440,8 @@ class GameApp {
   }
 
   _syncMenuUIFromPrefs() {
-    for (const btn of this.el.modeBtns) {
-      btn.classList.toggle("is-selected", btn.dataset.mode === this.prefs.mode);
+    for (const tile of this.el.modeTiles) {
+      tile.classList.toggle("is-selected", tile.dataset.mode === this.prefs.mode);
     }
 
     this._syncSegmentedButtons("aiDifficulty", this.prefs.aiDifficulty);
@@ -401,13 +472,17 @@ class GameApp {
       this.el.goalLimitGroup.classList.toggle("hidden", val !== "goals");
     } else if (setting === "aiDifficulty") {
       this.ai.setDifficulty(val);
+    } else if (setting === "formation" && this.phase === "menu") {
+      // Actualizar vista previa de la cancha desenfocada en el menú
+      this.world.setFormation(val);
+      this.renderer.invalidateBoardCache();
     }
   }
 
   _syncMuteUI() {
     const muted = this.audio.isMuted();
-    this.el.btnMenuMute.textContent = muted ? "Sonido: Silenciado" : "Sonido: Activado";
-    this.el.btnMenuMute.setAttribute("aria-pressed", String(muted));
+    this.el.btnSettingsMute.textContent = muted ? "Silenciado 🔇" : "Activado 🔊";
+    this.el.btnSettingsMute.setAttribute("aria-pressed", String(muted));
     this.el.btnGameMute.setAttribute("aria-pressed", String(muted));
     this.el.muteIcon.textContent = muted ? "🔇" : "🔊";
   }
@@ -429,6 +504,10 @@ class GameApp {
     this.el.onlineStatusMsg.classList.remove("is-error");
   }
 
+  /**
+   * Flujo estilo Clash Royale: si el amigo abre ?sala=CODIGO, salta el menú principal
+   * y entra directo a la partida con las reglas del anfitrión.
+   */
   _handleInitialUrlRoom() {
     const params = new URLSearchParams(window.location.search);
     const sala = params.get("sala");
@@ -437,13 +516,23 @@ class GameApp {
     const code = this.multiplayer.normalizeRoomCode(sala);
     if (!code) return;
 
-    this.prefs.mode = "online";
-    this._syncMenuUIFromPrefs();
-    this.el.inputRoomCode.value = code;
-
-    if (this.multiplayer.isConfigured()) {
-      this._joinOnlineRoom(code);
+    if (!this.multiplayer.isConfigured()) {
+      this.prefs.mode = "online";
+      this._syncMenuUIFromPrefs();
+      this.el.inputRoomCode.value = code;
+      return;
     }
+
+    this.isAutoJoining = true;
+    this.el.app.classList.add("is-joining");
+    this.el.app.classList.remove("is-menu-open");
+    this.el.menuScreen.classList.add("hidden");
+    this.el.joiningOverlay.classList.remove("hidden");
+    this.el.joiningTitle.textContent = `Entrando a ${code}...`;
+    this.el.joiningSub.textContent = "Aplicando las reglas del anfitrión";
+    this.el.btnJoiningBack.classList.add("hidden");
+
+    this._joinOnlineRoom(code, true);
   }
 
   _clearRoomQueryParam() {
@@ -461,6 +550,7 @@ class GameApp {
     this.el.btnCreateRoom.disabled = true;
 
     try {
+      // El anfitrión define y guarda las reglas actuales de sus Ajustes
       const cfg = {
         formation: this.prefs.formation,
         matchType: this.prefs.matchType,
@@ -469,7 +559,7 @@ class GameApp {
 
       const code = await this.multiplayer.createRoom(cfg, this._buildOnlineCallbacks());
       this.el.lobbyRoomCode.textContent = code;
-      this.el.lobbyWaitMsg.textContent = "Esperando a que el Jugador 2 abra el enlace...";
+      this.el.lobbyWaitMsg.textContent = "Esperando a que tu rival abra el enlace...";
       this.el.btnWhatsappInvite.href = this.multiplayer.getWhatsAppInviteUrl(code);
 
       const url = new URL(window.location.href);
@@ -485,22 +575,35 @@ class GameApp {
     }
   }
 
-  async _joinOnlineRoom(rawCode) {
-    this.el.onlineStatusMsg.textContent = "Conectando a la sala...";
-    this.el.onlineStatusMsg.classList.remove("is-error");
-    this.el.btnJoinRoom.disabled = true;
+  async _joinOnlineRoom(rawCode, directFromUrl = false) {
+    if (!directFromUrl) {
+      this.el.onlineStatusMsg.textContent = "Conectando a la sala...";
+      this.el.onlineStatusMsg.classList.remove("is-error");
+      this.el.btnJoinRoom.disabled = true;
+    }
 
     try {
       const { code, config } = await this.multiplayer.joinRoom(rawCode, this._buildOnlineCallbacks());
-      this.el.onlineStatusMsg.textContent = `Conectado a ${code}. Iniciando partido...`;
+      this.isAutoJoining = false;
+      this.el.app.classList.remove("is-joining");
+      this.el.joiningOverlay.classList.add("hidden");
+
       this.startMatch("online", {
         formation: config?.formation || "classic",
         matchType: config?.matchType || "goals",
         goalLimit: Number(config?.goalLimit || 5)
       });
+      this.showToast(`Conectado a ${code}. ¡Buen partido!`, 2400);
     } catch (err) {
-      this.el.onlineStatusMsg.textContent = err?.message || "No se pudo unir a la sala.";
-      this.el.onlineStatusMsg.classList.add("is-error");
+      const msg = err?.message || "No se pudo unir a la sala.";
+      if (directFromUrl) {
+        this.el.joiningTitle.textContent = "No se pudo entrar a la sala";
+        this.el.joiningSub.textContent = msg;
+        this.el.btnJoiningBack.classList.remove("hidden");
+      } else {
+        this.el.onlineStatusMsg.textContent = msg;
+        this.el.onlineStatusMsg.classList.add("is-error");
+      }
     } finally {
       this.el.btnJoinRoom.disabled = false;
     }
@@ -515,13 +618,13 @@ class GameApp {
             matchType: roomData.config?.matchType || this.prefs.matchType,
             goalLimit: Number(roomData.config?.goalLimit || this.prefs.goalLimit)
           });
-          this.showToast("¡Jugador 2 conectado! Comienza el partido.");
+          this.showToast("¡Rival conectado! Comienza el partido.", 2400);
         }
       },
       onOpponentStatus: (connected) => {
         if (this.phase !== "menu" && this.phase !== "finished") {
           if (!connected) {
-            this.showToast("El otro jugador se desconectó temporalmente...", 4000);
+            this.showToast("Tu rival se desconectó temporalmente...", 4000);
           } else {
             this.showToast("Rival reconectado.", 2000);
           }
@@ -536,7 +639,7 @@ class GameApp {
       onRemoteRematch: () => {
         this.el.summaryModal.classList.add("hidden");
         this.startMatch("online", this.matchConfig);
-        this.showToast("¡Revancha iniciada!");
+        this.showToast("¡Revancha iniciada!", 2200);
       },
       onRoomClosed: () => {
         if (this.mode === "online" && this.phase !== "menu") {
@@ -557,13 +660,12 @@ class GameApp {
       this.world.ball.vx = 0;
       this.world.ball.vy = 0;
       this.audio.playNudge();
-      this.showToast(`Jugador ${action.player} acomodó la polca 1 mm`, 1800);
+      this.showToast("El rival acomodó la polca 1 mm", 1800);
       return;
     }
 
     if (action.type === "shot") {
-      // Sincronizar posición inicial exacta antes de reproducir el disparo remoto
-      if (this.phase === "replay") {
+      if (this.phase === "replay" || this.phase === "replay_transition" || this.phase === "goal_celebration") {
         this._finishReplay(true);
       }
       this.world.resetBall(action.startX, action.startY);
@@ -574,8 +676,13 @@ class GameApp {
 
   _handleRemoteFinalState(finalState) {
     if (this.mode !== "online") return;
-    // Si aún estamos simulando el tiro remoto o viendo replay, guardar para reconciliar al terminar
-    if (this.phase === "striking" || this.phase === "simulating" || this.phase === "replay") {
+    if (
+      this.phase === "striking" ||
+      this.phase === "simulating" ||
+      this.phase === "goal_celebration" ||
+      this.phase === "replay_transition" ||
+      this.phase === "replay"
+    ) {
       this.pendingRemoteFinalState = finalState;
       return;
     }
@@ -607,6 +714,7 @@ class GameApp {
   /* ==================== INICIO / REINICIO DE PARTIDO ==================== */
   startMatch(mode, config) {
     this.mode = mode;
+    this.isAutoJoining = false;
     this.matchConfig = {
       formation: FORMATIONS[config.formation] ? config.formation : "classic",
       matchType: config.matchType === "time" ? "time" : "goals",
@@ -618,6 +726,7 @@ class GameApp {
     this.world.setFormation(this.matchConfig.formation);
     this.world.resetBall(BOARD.CENTER_X, BOARD.CENTER_Y);
     this.world.resetVibrations();
+    this.renderer.setPerspectiveFlip(this._isFlipped());
     this.renderer.invalidateBoardCache();
 
     this.scores = { p1: 0, p2: 0 };
@@ -636,30 +745,27 @@ class GameApp {
     this.replayBuffer = [];
     this.replayFrames = [];
     this.pendingGoalBy = 0;
-    this.goalSettleTimer = 0;
+    this.goalCelebrationTimer = 0;
+    this.goalPostRecordTimer = 0;
+    this.replayTransitionTimer = 0;
     this.pendingRemoteFinalState = null;
 
-    // Mostrar pantalla de juego
-    this.el.menuScreen.classList.remove("active");
-    this.el.gameScreen.classList.add("active");
+    // Transición limpia de menú a juego (quita desenfoque de la cancha)
+    this.el.app.classList.remove("is-menu-open", "is-joining");
+    this.el.menuScreen.classList.add("hidden");
+    this.el.joiningOverlay.classList.add("hidden");
+    this.el.gameHud.classList.remove("hidden");
     this.el.goalBanner.classList.add("hidden");
+    this.el.replayFlash.classList.add("hidden");
     this.el.replayHud.classList.add("hidden");
     this.el.summaryModal.classList.add("hidden");
 
-    // Etiquetas de jugadores
-    if (this.mode === "ai") {
-      const diffNames = { easy: "IA Fácil", normal: "IA Normal", hard: "IA Difícil" };
-      this.el.labelP1.textContent = "Tú";
-      this.el.labelP2.textContent = diffNames[this.matchConfig.aiDifficulty] || "Máquina";
-    } else if (this.mode === "online") {
-      this.el.labelP1.textContent = this.multiplayer.playerNum === 1 ? "Tú (J1)" : "Jugador 1";
-      this.el.labelP2.textContent = this.multiplayer.playerNum === 2 ? "Tú (J2)" : "Jugador 2";
-    } else {
-      this.el.labelP1.textContent = "Jugador 1";
-      this.el.labelP2.textContent = "Jugador 2";
-    }
+    // Etiquetas naturales Azul vs Rojo
+    const labels = this._teamLabels();
+    this.el.labelBlue.textContent = labels.blue;
+    this.el.labelRed.textContent = labels.red;
 
-    // Insignia de sala online
+    // Insignia de código de sala
     if (this.mode === "online" && this.multiplayer.roomCode) {
       this.el.hudRoomBadge.textContent = this.multiplayer.roomCode;
       this.el.hudRoomBadge.classList.remove("hidden");
@@ -679,19 +785,30 @@ class GameApp {
       this._clearRoomQueryParam();
     }
     this.phase = "menu";
-    this.el.gameScreen.classList.remove("active");
-    this.el.menuScreen.classList.add("active");
+    this.mode = this.prefs.mode;
+    this.renderer.setPerspectiveFlip(false);
+    this.world.setFormation(this.prefs.formation);
+    this.world.resetBall(BOARD.CENTER_X, BOARD.CENTER_Y);
+    this.world.resetVibrations();
+    this.renderer.invalidateBoardCache();
+
+    this.el.app.classList.add("is-menu-open");
+    this.el.app.classList.remove("is-joining");
+    this.el.menuScreen.classList.remove("hidden");
+    this.el.joiningOverlay.classList.add("hidden");
+    this.el.gameHud.classList.add("hidden");
     this.el.goalBanner.classList.add("hidden");
+    this.el.replayFlash.classList.add("hidden");
     this.el.replayHud.classList.add("hidden");
     this.el.summaryModal.classList.add("hidden");
     this.el.settingsModal.classList.add("hidden");
+
     this._syncMenuUIFromPrefs();
+    this._resizeBoard();
   }
 
   _resizeBoard() {
-    const portraitVariant =
-      this.mode === "online" && this.multiplayer.playerNum === 2 ? "portrait-p2" : "portrait-p1";
-    this.renderer.resize(this.el.canvasStage, portraitVariant);
+    this.renderer.resize(this.el.canvasStage, this._isFlipped());
   }
 
   /* ==================== CONTROLES MOUSE & TOUCH ==================== */
@@ -711,17 +828,26 @@ class GameApp {
       if (this.aim.active) this._cancelAim();
     });
 
+    // Tocar en cualquier parte de la cancha durante la repetición permite saltarla
+    this.el.canvasStage.addEventListener("pointerdown", (e) => {
+      if (this.phase === "replay") {
+        e.preventDefault();
+        this._finishReplay();
+      }
+    });
+
     canvas.addEventListener("pointerdown", (e) => {
       if (e.button === 2) {
         if (this.aim.active) this._cancelAim();
         return;
       }
+      if (this.phase === "replay") return;
       this.audio.unlock();
       if (!this._canLocalPlayerAct()) return;
 
       const pt = this.renderer.clientToLogical(e.clientX, e.clientY);
       const distToBall = Math.hypot(pt.x - this.world.ball.x, pt.y - this.world.ball.y);
-      const grabRadius = e.pointerType === "touch" ? 105 : 84;
+      const grabRadius = e.pointerType === "touch" ? 108 : 84;
 
       if (distToBall <= grabRadius) {
         this.aim.active = true;
@@ -732,7 +858,7 @@ class GameApp {
         try {
           canvas.setPointerCapture(e.pointerId);
         } catch {
-          // Ignorar si el navegador no soporta capture
+          // Ignorar
         }
         this._updateAimFromPointer(e.clientX, e.clientY);
       }
@@ -763,7 +889,6 @@ class GameApp {
 
   _updateAimFromPointer(clientX, clientY) {
     const pt = this.renderer.clientToLogical(clientX, clientY);
-    // Arrastrar hacia atrás desde la polca (resorte / paletita hacia atrás)
     const dx = this.world.ball.x - pt.x;
     const dy = this.world.ball.y - pt.y;
     const dist = Math.hypot(dx, dy);
@@ -852,7 +977,11 @@ class GameApp {
     this.lastFrameTs = ts;
     this.elapsedTime += rawDt;
 
-    if (this.phase !== "menu") {
+    if (this.phase === "menu") {
+      // Mantener la cancha viva de fondo (desenfocada) en el menú
+      this.world.updateVibrations(rawDt);
+      this._renderFrame();
+    } else {
       this._update(rawDt);
       this._renderFrame();
     }
@@ -863,14 +992,14 @@ class GameApp {
   _update(dt) {
     this.renderer.updateParticles(dt);
 
-    // Temporizador del modo "Por tiempo" (corre mientras se juega, pausa en replay y fin)
-    if (
-      this.matchConfig.matchType === "time" &&
-      !this.goldenGoal &&
-      this.phase !== "replay" &&
-      this.phase !== "finished" &&
-      this.pendingGoalBy === 0
-    ) {
+    // Temporizador del modo "Por tiempo" (pausa durante celebración, transición, repetición y fin)
+    const isGoalSequence =
+      this.phase === "goal_celebration" ||
+      this.phase === "replay_transition" ||
+      this.phase === "replay" ||
+      this.phase === "finished";
+
+    if (this.matchConfig.matchType === "time" && !this.goldenGoal && !isGoalSequence) {
       this.timeLeft = Math.max(0, this.timeLeft - dt);
       if (this.timeLeft <= 0 && this.phase === "ready") {
         this._handleTimeExpired();
@@ -886,7 +1015,6 @@ class GameApp {
         this.aiDelayTimer += dt;
         if (this.aiDelayTimer >= 0.28) {
           this.aiDelayTimer = 0;
-          // Si la IA quedó encajada contra un clavo, también puede acomodar 1 mm
           if (this.world.isBallWedged() && !this.nudgeUsedThisTurn) {
             const nudged = this.world.nudgeBall();
             if (nudged.moved) {
@@ -901,7 +1029,7 @@ class GameApp {
       return;
     }
 
-    // Estado: IA pensando y corrigiendo la paletita (~1s)
+    // Estado: IA pensando y corrigiendo la paletita (~1 s)
     if (this.phase === "ai_thinking" && this.aiPlan) {
       this.world.updateVibrations(dt);
       const done = this.ai.updateThinking(this.aiPlan, dt);
@@ -919,7 +1047,6 @@ class GameApp {
       this.strike.elapsed += dt;
       const progress = Math.min(1, this.strike.elapsed / this.strike.duration);
 
-      // Registrar frames previos al golpe para que el Replay muestre el paletazo inicial
       this.replayBuffer.push(
         this.world.captureSnapshot({
           visible: true,
@@ -933,7 +1060,6 @@ class GameApp {
         })
       );
 
-      // En progress >= 0.55 la paletita hace contacto con la polca
       if (!this.strike.launched && progress >= 0.55) {
         this.strike.launched = true;
         const speed = this.world.launchBall(this.strike.angle, this.strike.power, this.strike.shooter);
@@ -945,7 +1071,6 @@ class GameApp {
           0.4 + this.strike.power * 0.6
         );
 
-        // Registrar estadística de tiro más fuerte
         const st = this.stats[this.strike.shooter];
         if (st && speed > st.maxSpeed) {
           st.maxSpeed = speed;
@@ -960,7 +1085,6 @@ class GameApp {
 
     // Estado: Simulación física de la polca en movimiento
     if (this.phase === "simulating") {
-      // Continuar breve fade-out de la paletita tras el impacto
       if (this.strike.active) {
         this.strike.elapsed += dt;
         if (this.strike.elapsed >= this.strike.duration + 0.12) {
@@ -974,20 +1098,17 @@ class GameApp {
         const events = this.world.step(FIXED_DT);
         this._handlePhysicsEvents(events);
 
-        // Grabar instantánea para Replay en cámara lenta
         const paddleSnap = this.strike.active ? this._getActivePaddleState() : null;
         this.replayBuffer.push(this.world.captureSnapshot(paddleSnap));
         if (this.replayBuffer.length > REPLAY_MAX_FRAMES) {
           this.replayBuffer.shift();
         }
 
-        if (this.pendingGoalBy !== 0) {
-          this.goalSettleTimer -= FIXED_DT;
-          if (this.goalSettleTimer <= 0) {
-            this._startReplay();
-            return;
-          }
-        } else if (!this.world.isBallMoving()) {
+        if (this.phase !== "simulating") {
+          return;
+        }
+
+        if (!this.world.isBallMoving()) {
           this._onShotSettled();
           return;
         }
@@ -995,7 +1116,42 @@ class GameApp {
       return;
     }
 
-    // Estado: Replay automático en cámara lenta tras gol
+    // Fase 1 de gol: Celebración (1.5 s) mientras vibra la red y luce el cartel ¡GOL!
+    if (this.phase === "goal_celebration") {
+      this.accumulator += dt;
+      while (this.accumulator >= FIXED_DT) {
+        this.accumulator -= FIXED_DT;
+        const events = this.world.step(FIXED_DT);
+        this._handlePhysicsEvents(events);
+
+        if (this.goalPostRecordTimer > 0) {
+          this.goalPostRecordTimer -= FIXED_DT;
+          this.replayBuffer.push(this.world.captureSnapshot(null));
+          if (this.replayBuffer.length > REPLAY_MAX_FRAMES) {
+            this.replayBuffer.shift();
+          }
+        }
+      }
+
+      this.goalCelebrationTimer -= dt;
+      if (this.goalCelebrationTimer <= 0) {
+        this._beginReplayTransition();
+      }
+      return;
+    }
+
+    // Fase 2 de gol: Transición breve (0.3 s) hacia la repetición
+    if (this.phase === "replay_transition") {
+      this.world.updateVibrations(dt);
+      this.replayTransitionTimer -= dt;
+      if (this.replayTransitionTimer <= 0) {
+        this.el.replayFlash.classList.add("hidden");
+        this._startReplay();
+      }
+      return;
+    }
+
+    // Fase 3 de gol: Repetición en cámara lenta (últimos 2.5 s)
     if (this.phase === "replay") {
       this.replayCursor += dt * 60 * REPLAY_SPEED;
       if (this.replayCursor >= this.replayFrames.length - 1) {
@@ -1032,7 +1188,9 @@ class GameApp {
 
   _onGoalScored(scoredBy) {
     this.pendingGoalBy = scoredBy;
-    this.goalSettleTimer = 0.62;
+    this.goalCelebrationTimer = GOAL_CELEBRATION_SECONDS;
+    this.goalPostRecordTimer = GOAL_POST_RECORD_SECONDS;
+    this.phase = "goal_celebration";
     this.audio.playGoalSound();
 
     if (scoredBy === 1) {
@@ -1043,16 +1201,45 @@ class GameApp {
       this.stats[2].goals += 1;
     }
 
-    const scorerName = scoredBy === 1 ? this.el.labelP1.textContent : this.el.labelP2.textContent;
-    this.el.goalBannerKicker.textContent = this.goldenGoal ? "¡GOL DE ORO!" : "¡GOL!";
-    this.el.goalBannerTitle.textContent = `${scorerName} anota`;
+    const scoredIsBlue = scoredBy === this._bluePlayer();
+    const blueScore = this._scoreForPlayer(this._bluePlayer());
+    const redScore = this._scoreForPlayer(this._redPlayer());
+
+    // Animar la tablilla abatible del equipo que anotó
+    this._triggerScoreTileFlip(scoredIsBlue ? this.el.tileScoreBlue : this.el.tileScoreRed);
+
+    this.el.goalBanner.classList.toggle("is-blue", scoredIsBlue);
+    this.el.goalBanner.classList.toggle("is-red", !scoredIsBlue);
+    if (this.goldenGoal) {
+      this.el.goalBannerKicker.textContent = scoredIsBlue ? "¡GOL DE ORO DEL AZUL!" : "¡GOL DE ORO DEL ROJO!";
+    } else {
+      this.el.goalBannerKicker.textContent = scoredIsBlue ? "¡GOL DEL AZUL!" : "¡GOL DEL ROJO!";
+    }
+    this.el.goalBannerSub.textContent = `${blueScore} - ${redScore}`;
     this.el.goalBanner.classList.remove("hidden");
 
     this._updateHUD();
   }
 
-  _startReplay() {
+  _triggerScoreTileFlip(tileEl) {
+    if (!tileEl) return;
+    tileEl.classList.remove("is-flipping");
+    void tileEl.offsetWidth;
+    tileEl.classList.add("is-flipping");
+  }
+
+  _beginReplayTransition() {
     this.el.goalBanner.classList.add("hidden");
+    this.phase = "replay_transition";
+    this.replayTransitionTimer = REPLAY_TRANSITION_SECONDS;
+
+    // Reiniciar destello suave de 0.3 s
+    this.el.replayFlash.classList.add("hidden");
+    void this.el.replayFlash.offsetWidth;
+    this.el.replayFlash.classList.remove("hidden");
+  }
+
+  _startReplay() {
     const targetCount = Math.round(REPLAY_SECONDS * 60);
     const startIdx = Math.max(0, this.replayBuffer.length - targetCount);
     this.replayFrames = this.replayBuffer.slice(startIdx);
@@ -1069,12 +1256,12 @@ class GameApp {
 
   _finishReplay(silentSkip = false) {
     this.el.replayHud.classList.add("hidden");
+    this.el.replayFlash.classList.add("hidden");
     this.el.goalBanner.classList.add("hidden");
 
     const scoredBy = this.pendingGoalBy;
     this.pendingGoalBy = 0;
 
-    // Verificar si el gol decidió el partido
     const winner = this._checkWinnerAfterGoal(scoredBy);
     if (winner !== 0) {
       this.winner = winner;
@@ -1085,7 +1272,7 @@ class GameApp {
       return;
     }
 
-    // Reanudar desde el centro; saca quien recibió el gol
+    // Reinicio limpio al centro; saca quien recibió el gol
     const nextTurn = scoredBy === 1 ? 2 : 1;
     this.currentTurn = nextTurn;
     this.nudgeUsedThisTurn = false;
@@ -1106,7 +1293,6 @@ class GameApp {
   }
 
   _onShotSettled() {
-    // ¿Expiró el tiempo durante el disparo?
     if (this.matchConfig.matchType === "time" && !this.goldenGoal && this.timeLeft <= 0) {
       if (this.scores.p1 !== this.scores.p2) {
         this.winner = this.scores.p1 > this.scores.p2 ? 1 : 2;
@@ -1152,7 +1338,7 @@ class GameApp {
   _activateGoldenGoal() {
     if (this.goldenGoal) return;
     this.goldenGoal = true;
-    this.showToast("¡Empate! Definición por Gol de Oro — el próximo gol gana.", 3600);
+    this.showToast("¡Empate! Gol de Oro: el próximo gol gana.", 3600);
     this._updateHUD();
   }
 
@@ -1189,36 +1375,37 @@ class GameApp {
     this._cancelAim();
     this._updateHUD();
 
-    const p1Name = this.el.labelP1.textContent;
-    const p2Name = this.el.labelP2.textContent;
-    const winnerName = this.winner === 1 ? p1Name : p2Name;
+    const labels = this._teamLabels();
+    const blueP = this._bluePlayer();
+    const redP = this._redPlayer();
+    const blueWon = this.winner === blueP;
 
     this.el.summaryKicker.textContent = this.goldenGoal ? "Definición por Gol de Oro" : "Final del partido";
-    this.el.summaryTitle.textContent = `¡Victoria de ${winnerName}!`;
-    this.el.summaryP1Name.textContent = p1Name;
-    this.el.summaryP2Name.textContent = p2Name;
-    this.el.summaryScoreVal.textContent = `${this.scores.p1} - ${this.scores.p2}`;
+    this.el.summaryTitle.textContent = blueWon ? "¡Victoria del Azul!" : "¡Victoria del Rojo!";
+    this.el.summaryBlueName.textContent = labels.blue;
+    this.el.summaryRedName.textContent = labels.red;
+    this.el.summaryScoreVal.textContent = `${this._scoreForPlayer(blueP)} - ${this._scoreForPlayer(redP)}`;
 
-    const s1 = this.stats[1];
-    const s2 = this.stats[2];
+    const sBlue = this.stats[blueP];
+    const sRed = this.stats[redP];
     const fmtPower = (s) =>
       s.maxSpeed > 0 ? `${s.maxPower}% (${speedToDisplayKmh(s.maxSpeed)} km/h)` : "—";
 
     const rows = [
-      { label: "Goles", v1: s1.goals, v2: s2.goals },
-      { label: "Tiros al arco", v1: s1.shotsOnGoal, v2: s2.shotsOnGoal },
-      { label: "Rebotes en clavos", v1: s1.nailBounces, v2: s2.nailBounces },
-      { label: "Rebotes en hilos", v1: s1.stringBounces, v2: s2.stringBounces },
-      { label: "Tiro más potente", v1: fmtPower(s1), v2: fmtPower(s2) }
+      { label: "Goles", v1: sBlue.goals, v2: sRed.goals },
+      { label: "Tiros al arco", v1: sBlue.shotsOnGoal, v2: sRed.shotsOnGoal },
+      { label: "Rebotes en clavos", v1: sBlue.nailBounces, v2: sRed.nailBounces },
+      { label: "Rebotes en hilos", v1: sBlue.stringBounces, v2: sRed.stringBounces },
+      { label: "Tiro más potente", v1: fmtPower(sBlue), v2: fmtPower(sRed) }
     ];
 
     this.el.summaryStats.innerHTML = rows
       .map(
         (r) => `
         <div class="stat-row">
-          <span class="stat-row__p1">${r.v1}</span>
+          <span class="stat-row__blue">${r.v1}</span>
           <span class="stat-row__label">${r.label}</span>
-          <span class="stat-row__p2">${r.v2}</span>
+          <span class="stat-row__red">${r.v2}</span>
         </div>`
       )
       .join("");
@@ -1318,37 +1505,39 @@ class GameApp {
     this.renderer.render({
       marbleStyle: this.prefs.marbleStyle,
       aimGuideMode: this.prefs.aimGuide,
-      aim: this.aim,
-      paddle: this._getActivePaddleState(),
+      aim: this.phase === "menu" ? null : this.aim,
+      paddle: this.phase === "menu" ? null : this._getActivePaddleState(),
       currentTurn: this.currentTurn,
-      showReadyRing: this._canLocalPlayerAct(),
+      showReadyRing: this.phase !== "menu" && this._canLocalPlayerAct(),
       replaySnapshot,
       timeSec: this.elapsedTime
     });
   }
 
   _updateHUD() {
-    this.el.scoreP1.textContent = String(this.scores.p1);
-    this.el.scoreP2.textContent = String(this.scores.p2);
+    const blueP = this._bluePlayer();
+    const redP = this._redPlayer();
 
-    this.el.scoreSideP1.classList.toggle("is-turn", this.currentTurn === 1);
-    this.el.scoreSideP2.classList.toggle("is-turn", this.currentTurn === 2);
+    this.el.scoreBlue.textContent = String(this._scoreForPlayer(blueP));
+    this.el.scoreRed.textContent = String(this._scoreForPlayer(redP));
+
+    this.el.scoreSideBlue.classList.toggle("is-turn", this.currentTurn === blueP);
+    this.el.scoreSideRed.classList.toggle("is-turn", this.currentTurn === redP);
 
     this._updateTimerDisplay();
 
-    // Indicador de turno
+    // Textos naturales de turno
     if (this.phase === "finished") {
       this.el.hudTurnPill.textContent = "Finalizado";
     } else if (this.mode === "ai") {
-      this.el.hudTurnPill.textContent = this.currentTurn === 1 ? "Tu turno" : "Turno: Máquina";
+      this.el.hudTurnPill.textContent = this.currentTurn === 1 ? "Tu turno" : "Turno del rival";
     } else if (this.mode === "online") {
       const myTurn = this.currentTurn === this.multiplayer.playerNum;
-      this.el.hudTurnPill.textContent = myTurn ? "Tu turno" : "Turno rival";
+      this.el.hudTurnPill.textContent = myTurn ? "Tu turno" : "Turno del rival";
     } else {
-      this.el.hudTurnPill.textContent = this.currentTurn === 1 ? "Turno: J1" : "Turno: J2";
+      this.el.hudTurnPill.textContent = this.currentTurn === 1 ? "Turno del Azul" : "Turno del Rojo";
     }
 
-    // Mostrar botón "Acomodar 1 mm" solo si es turno del jugador local y la polca está encajada
     const showNudge =
       this._canLocalPlayerAct() && !this.nudgeUsedThisTurn && this.world.isBallWedged();
     this.el.btnNudge.classList.toggle("hidden", !showNudge);

@@ -304,37 +304,52 @@ export class SoundEngine {
   }
 
   /**
-   * Golpe seco de paletita de madera contra la polca.
+   * Golpe seco de paletita de madera contra la polca:
+   * Capa 1: golpe grave seco filtrado ("thump") + Capa 2: chasquido corto de madera,
+   * con leve variación aleatoria de tono y escalado por potencia.
    * @param {number} power 0..1
    */
   playPaddleHit(power = 0.6) {
     this._withRunningContext((t) => {
       const p = Math.max(0.14, Math.min(1, power));
+      const pitchVar = 0.93 + Math.random() * 0.14;
 
-      const osc1 = this.ctx.createOscillator();
-      const osc2 = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
+      // Capa 1: Thump grave filtrado de madera
+      const thumpOsc = this.ctx.createOscillator();
+      const thumpFilter = this.ctx.createBiquadFilter();
+      const thumpGain = this.ctx.createGain();
 
-      osc1.type = "triangle";
-      osc1.frequency.setValueAtTime(290 + p * 115, t);
-      osc1.frequency.exponentialRampToValueAtTime(118, t + 0.058);
+      thumpOsc.type = "triangle";
+      thumpOsc.frequency.setValueAtTime((185 + p * 75) * pitchVar, t);
+      thumpOsc.frequency.exponentialRampToValueAtTime(68 * pitchVar, t + 0.068);
 
-      osc2.type = "sine";
-      osc2.frequency.setValueAtTime(660 + p * 165, t);
-      osc2.frequency.exponentialRampToValueAtTime(260, t + 0.04);
+      thumpFilter.type = "lowpass";
+      thumpFilter.frequency.setValueAtTime(420 + p * 260, t);
+      thumpFilter.Q.value = 1.4;
 
-      gain.gain.setValueAtTime(0.001, t);
-      gain.gain.linearRampToValueAtTime(0.4 + p * 0.45, t + 0.003);
-      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.072);
+      thumpGain.gain.setValueAtTime(0.001, t);
+      thumpGain.gain.linearRampToValueAtTime(0.42 + p * 0.44, t + 0.003);
+      thumpGain.gain.exponentialRampToValueAtTime(0.0008, t + 0.078);
 
-      osc1.connect(gain);
-      osc2.connect(gain);
-      gain.connect(this.masterGain);
+      thumpOsc.connect(thumpFilter);
+      thumpFilter.connect(thumpGain);
+      thumpGain.connect(this.masterGain);
+      thumpOsc.start(t);
+      thumpOsc.stop(t + 0.085);
 
-      osc1.start(t);
-      osc2.start(t);
-      osc1.stop(t + 0.08);
-      osc2.stop(t + 0.08);
+      // Capa 2: Resonancia media de tabla + chasquido corto de madera seca
+      const knockOsc = this.ctx.createOscillator();
+      const knockGain = this.ctx.createGain();
+      knockOsc.type = "sine";
+      knockOsc.frequency.setValueAtTime((540 + p * 150) * pitchVar, t);
+      knockOsc.frequency.exponentialRampToValueAtTime(240 * pitchVar, t + 0.032);
+      knockGain.gain.setValueAtTime(0.001, t);
+      knockGain.gain.linearRampToValueAtTime(0.18 + p * 0.22, t + 0.002);
+      knockGain.gain.exponentialRampToValueAtTime(0.0008, t + 0.036);
+      knockOsc.connect(knockGain);
+      knockGain.connect(this.masterGain);
+      knockOsc.start(t);
+      knockOsc.stop(t + 0.042);
 
       if (this.noiseBuffer) {
         const noise = this.ctx.createBufferSource();
@@ -342,52 +357,54 @@ export class SoundEngine {
 
         const filter = this.ctx.createBiquadFilter();
         filter.type = "bandpass";
-        filter.frequency.setValueAtTime(1180 + p * 450, t);
-        filter.Q.value = 2.0;
+        filter.frequency.setValueAtTime((1250 + p * 480) * pitchVar, t);
+        filter.Q.value = 2.4;
 
         const nGain = this.ctx.createGain();
-        nGain.gain.setValueAtTime(0.26 + p * 0.32, t);
-        nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.03);
+        nGain.gain.setValueAtTime(0.28 + p * 0.34, t);
+        nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.024);
 
         noise.connect(filter);
         filter.connect(nGain);
         nGain.connect(this.masterGain);
 
         noise.start(t);
-        noise.stop(t + 0.036);
+        noise.stop(t + 0.03);
       }
     });
   }
 
   /**
-   * Tintineo metálico agudo al rebotar la polca contra un clavo.
+   * Tintineo metálico corto al rebotar en un clavo:
+   * Dos armónicos metálicos muy cortos con micro-variación aleatoria de pitch.
    * @param {number} speed velocidad de impacto
    */
   playNailHit(speed = 400) {
     this._withRunningContext((t) => {
       const intensity = Math.max(0.12, Math.min(1, speed / 850));
-      const baseFreq = 2050 + Math.random() * 480;
+      const baseFreq = 2280 + (Math.random() - 0.5) * 380;
+      const harmonicRatio = 1.54 + (Math.random() - 0.5) * 0.08;
+
       const partials = [
-        { mult: 1.0, amp: 0.34, decay: 0.1 },
-        { mult: 1.47, amp: 0.22, decay: 0.076 },
-        { mult: 2.29, amp: 0.14, decay: 0.052 }
+        { freq: baseFreq, amp: 0.3, decay: 0.068 },
+        { freq: baseFreq * harmonicRatio, amp: 0.19, decay: 0.044 }
       ];
 
       for (const part of partials) {
         const osc = this.ctx.createOscillator();
         const gain = this.ctx.createGain();
         osc.type = "sine";
-        osc.frequency.setValueAtTime(baseFreq * part.mult, t);
+        osc.frequency.setValueAtTime(part.freq, t);
 
         const peak = part.amp * (0.35 + intensity * 0.85);
         gain.gain.setValueAtTime(0.0005, t);
-        gain.gain.linearRampToValueAtTime(peak, t + 0.0015);
+        gain.gain.linearRampToValueAtTime(peak, t + 0.0012);
         gain.gain.exponentialRampToValueAtTime(0.0006, t + part.decay);
 
         osc.connect(gain);
         gain.connect(this.masterGain);
         osc.start(t);
-        osc.stop(t + part.decay + 0.01);
+        osc.stop(t + part.decay + 0.008);
       }
 
       if (this.noiseBuffer) {
@@ -395,95 +412,101 @@ export class SoundEngine {
         noise.buffer = this.noiseBuffer;
         const hp = this.ctx.createBiquadFilter();
         hp.type = "highpass";
-        hp.frequency.value = 3200;
+        hp.frequency.value = 3600;
         const ng = this.ctx.createGain();
-        ng.gain.setValueAtTime(0.13 * intensity, t);
-        ng.gain.exponentialRampToValueAtTime(0.001, t + 0.014);
+        ng.gain.setValueAtTime(0.11 * intensity, t);
+        ng.gain.exponentialRampToValueAtTime(0.001, t + 0.009);
 
         noise.connect(hp);
         hp.connect(ng);
         ng.connect(this.masterGain);
         noise.start(t);
-        noise.stop(t + 0.018);
+        noise.stop(t + 0.012);
       }
     });
   }
 
   /**
-   * Golpe en poste perimetral (metal más grueso + madera).
+   * Golpe en poste perimetral (metal más grave + cuerpo de madera).
    */
   playPostHit(speed = 400) {
     this._withRunningContext((t) => {
       const intensity = Math.max(0.14, Math.min(1, speed / 850));
+      const pitchVar = 0.94 + Math.random() * 0.12;
 
       const wood = this.ctx.createOscillator();
       const wGain = this.ctx.createGain();
       wood.type = "triangle";
-      wood.frequency.setValueAtTime(215, t);
-      wood.frequency.exponentialRampToValueAtTime(95, t + 0.068);
+      wood.frequency.setValueAtTime(165 * pitchVar, t);
+      wood.frequency.exponentialRampToValueAtTime(78 * pitchVar, t + 0.062);
       wGain.gain.setValueAtTime(0.34 * intensity, t);
-      wGain.gain.exponentialRampToValueAtTime(0.001, t + 0.078);
+      wGain.gain.exponentialRampToValueAtTime(0.001, t + 0.072);
       wood.connect(wGain);
       wGain.connect(this.masterGain);
       wood.start(t);
-      wood.stop(t + 0.082);
+      wood.stop(t + 0.078);
 
       const metal = this.ctx.createOscillator();
       const mGain = this.ctx.createGain();
       metal.type = "sine";
-      metal.frequency.setValueAtTime(1320 + Math.random() * 140, t);
-      mGain.gain.setValueAtTime(0.22 * intensity, t);
-      mGain.gain.exponentialRampToValueAtTime(0.0008, t + 0.088);
+      metal.frequency.setValueAtTime(1420 * pitchVar, t);
+      mGain.gain.setValueAtTime(0.2 * intensity, t);
+      mGain.gain.exponentialRampToValueAtTime(0.0008, t + 0.064);
       metal.connect(mGain);
       mGain.connect(this.masterGain);
       metal.start(t);
-      metal.stop(t + 0.095);
+      metal.stop(t + 0.072);
     });
   }
 
   /**
-   * Vibración de cuerda / hilo elástico al rebotar en una banda.
+   * Hilo elástico: sonido elástico corto y tenso de cuerda grave con variación orgánica.
    * @param {number} speed velocidad de impacto
    */
   playStringHit(speed = 450) {
     this._withRunningContext((t) => {
-      const intensity = Math.max(0.14, Math.min(1, speed / 900));
-      const baseFreq = 182 + Math.random() * 44;
+      const intensity = Math.max(0.15, Math.min(1, speed / 900));
+      const baseFreq = 132 + Math.random() * 28;
 
-      const osc1 = this.ctx.createOscillator();
-      const osc2 = this.ctx.createOscillator();
+      const bodyOsc = this.ctx.createOscillator();
+      const pluckOsc = this.ctx.createOscillator();
       const filter = this.ctx.createBiquadFilter();
       const gain = this.ctx.createGain();
 
-      osc1.type = "sawtooth";
-      osc2.type = "triangle";
+      bodyOsc.type = "triangle";
+      pluckOsc.type = "sawtooth";
 
-      osc1.frequency.setValueAtTime(baseFreq * 1.14, t);
-      osc1.frequency.exponentialRampToValueAtTime(baseFreq, t + 0.055);
-      osc1.frequency.exponentialRampToValueAtTime(baseFreq * 0.94, t + 0.26);
+      // Flexión elástica corta y tensa (sube un instante al tensar y asienta grave)
+      bodyOsc.frequency.setValueAtTime(baseFreq * 1.18, t);
+      bodyOsc.frequency.exponentialRampToValueAtTime(baseFreq, t + 0.042);
+      bodyOsc.frequency.exponentialRampToValueAtTime(baseFreq * 0.93, t + 0.175);
 
-      osc2.frequency.setValueAtTime(baseFreq * 2.02, t);
-      osc2.frequency.exponentialRampToValueAtTime(baseFreq * 1.98, t + 0.16);
+      pluckOsc.frequency.setValueAtTime(baseFreq * 2.01, t);
+      pluckOsc.frequency.exponentialRampToValueAtTime(baseFreq * 1.96, t + 0.11);
+
+      const pluckGain = this.ctx.createGain();
+      pluckGain.gain.value = 0.28;
 
       filter.type = "lowpass";
-      filter.frequency.setValueAtTime(1020 + intensity * 680, t);
-      filter.frequency.exponentialRampToValueAtTime(240, t + 0.25);
-      filter.Q.value = 3.0;
+      filter.frequency.setValueAtTime(760 + intensity * 480, t);
+      filter.frequency.exponentialRampToValueAtTime(185, t + 0.165);
+      filter.Q.value = 2.6;
 
-      const peak = 0.24 + intensity * 0.34;
+      const peak = 0.28 + intensity * 0.36;
       gain.gain.setValueAtTime(0.001, t);
-      gain.gain.linearRampToValueAtTime(peak, t + 0.004);
-      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.28);
+      gain.gain.linearRampToValueAtTime(peak, t + 0.003);
+      gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.185);
 
-      osc1.connect(filter);
-      osc2.connect(filter);
+      bodyOsc.connect(filter);
+      pluckOsc.connect(pluckGain);
+      pluckGain.connect(filter);
       filter.connect(gain);
       gain.connect(this.masterGain);
 
-      osc1.start(t);
-      osc2.start(t);
-      osc1.stop(t + 0.29);
-      osc2.stop(t + 0.29);
+      bodyOsc.start(t);
+      pluckOsc.start(t);
+      bodyOsc.stop(t + 0.195);
+      pluckOsc.stop(t + 0.195);
     });
   }
 
@@ -500,32 +523,86 @@ export class SoundEngine {
 
       const bp = this.ctx.createBiquadFilter();
       bp.type = "bandpass";
-      bp.frequency.setValueAtTime(920, t);
-      bp.frequency.exponentialRampToValueAtTime(420, t + 0.14);
-      bp.Q.value = 1.1;
+      bp.frequency.setValueAtTime(860, t);
+      bp.frequency.exponentialRampToValueAtTime(380, t + 0.16);
+      bp.Q.value = 1.0;
 
       const gain = this.ctx.createGain();
       gain.gain.setValueAtTime(0.001, t);
-      gain.gain.linearRampToValueAtTime(0.28 * intensity, t + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.16);
+      gain.gain.linearRampToValueAtTime(0.3 * intensity, t + 0.014);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
 
       noise.connect(bp);
       bp.connect(gain);
       gain.connect(this.masterGain);
       noise.start(t);
-      noise.stop(t + 0.18);
+      noise.stop(t + 0.2);
     });
   }
 
   /**
-   * Sonido de gol: roce de malla + breve acorde acústico artesanal.
+   * Gol: silbato corto de árbitro seguido de sonido cálido de red y celebración acústica.
    */
   playGoalSound() {
-    this.playNetHit(520);
+    this.playNetHit(540);
     this._withRunningContext((t) => {
+      // 1. Silbato corto de árbitro con trino suave de bolita (~0.25s)
+      const whistleFreq = 2780 + (Math.random() - 0.5) * 90;
+      const whistle = this.ctx.createOscillator();
+      const lfo = this.ctx.createOscillator();
+      const lfoDepth = this.ctx.createGain();
+      const wGain = this.ctx.createGain();
+
+      whistle.type = "sine";
+      whistle.frequency.setValueAtTime(whistleFreq * 0.96, t);
+      whistle.frequency.linearRampToValueAtTime(whistleFreq, t + 0.025);
+      whistle.frequency.setValueAtTime(whistleFreq, t + 0.2);
+      whistle.frequency.linearRampToValueAtTime(whistleFreq * 0.94, t + 0.26);
+
+      // Trino característico de silbato de árbitro (~32 Hz)
+      lfo.type = "sine";
+      lfo.frequency.value = 32;
+      lfoDepth.gain.value = 78;
+      lfo.connect(lfoDepth);
+      lfoDepth.connect(whistle.frequency);
+
+      wGain.gain.setValueAtTime(0.001, t);
+      wGain.gain.linearRampToValueAtTime(0.22, t + 0.018);
+      wGain.gain.setValueAtTime(0.21, t + 0.2);
+      wGain.gain.exponentialRampToValueAtTime(0.0008, t + 0.27);
+
+      whistle.connect(wGain);
+      wGain.connect(this.masterGain);
+
+      whistle.start(t);
+      lfo.start(t);
+      whistle.stop(t + 0.28);
+      lfo.stop(t + 0.28);
+
+      // Aire sutil del silbato
+      if (this.noiseBuffer) {
+        const air = this.ctx.createBufferSource();
+        air.buffer = this.noiseBuffer;
+        const airBp = this.ctx.createBiquadFilter();
+        airBp.type = "bandpass";
+        airBp.frequency.value = whistleFreq;
+        airBp.Q.value = 7.5;
+        const airGain = this.ctx.createGain();
+        airGain.gain.setValueAtTime(0.001, t);
+        airGain.gain.linearRampToValueAtTime(0.09, t + 0.02);
+        airGain.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+
+        air.connect(airBp);
+        airBp.connect(airGain);
+        airGain.connect(this.masterGain);
+        air.start(t);
+        air.stop(t + 0.26);
+      }
+
+      // 2. Celebración cálida acústica (acorde de madera afinada tras el silbato)
       const notes = [523.25, 659.25, 783.99, 1046.5];
       notes.forEach((freq, idx) => {
-        const start = t + 0.04 + idx * 0.068;
+        const start = t + 0.24 + idx * 0.065;
         const osc = this.ctx.createOscillator();
         const overtone = this.ctx.createOscillator();
         const gain = this.ctx.createGain();
@@ -537,11 +614,11 @@ export class SoundEngine {
         overtone.frequency.setValueAtTime(freq * 2, start);
 
         const overGain = this.ctx.createGain();
-        overGain.gain.value = 0.24;
+        overGain.gain.value = 0.2;
 
         gain.gain.setValueAtTime(0.001, start);
-        gain.gain.linearRampToValueAtTime(0.3, start + 0.012);
-        gain.gain.exponentialRampToValueAtTime(0.0008, start + 0.48);
+        gain.gain.linearRampToValueAtTime(0.28, start + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0008, start + 0.46);
 
         osc.connect(gain);
         overtone.connect(overGain);
@@ -550,8 +627,8 @@ export class SoundEngine {
 
         osc.start(start);
         overtone.start(start);
-        osc.stop(start + 0.52);
-        overtone.stop(start + 0.52);
+        osc.stop(start + 0.5);
+        overtone.stop(start + 0.5);
       });
     });
   }
