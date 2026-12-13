@@ -7,7 +7,7 @@
 
 import { BOARD, FORMATIONS, PhysicsWorld, speedToDisplayKmh } from "./physics.js";
 import { BoardRenderer } from "./renderer.js";
-import { SoundEngine } from "./audio.js";
+import { SoundEngine } from "./audio.js?v=3";
 import { HumanAI } from "./ai.js";
 import { OnlineMultiplayer } from "./multiplayer.js";
 
@@ -745,6 +745,7 @@ class GameApp {
 
     const releasePointer = (e) => {
       if (!this.aim.active || e.pointerId !== this.aim.pointerId) return;
+      this.audio.unlock();
       this._updateAimFromPointer(e.clientX, e.clientY);
 
       const power = this.aim.power;
