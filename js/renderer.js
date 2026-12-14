@@ -304,42 +304,34 @@ export class BoardRenderer {
     this.texNet.wrapS = THREE.RepeatWrapping;
     this.texNet.wrapT = THREE.RepeatWrapping;
 
-    // Mapa vertical 1x64 de desvanecimiento suave para el reflejo real invertido sobre el Parquet
-    this.texMirrorFade = this._createMirrorFadeAlphaMap();
-
-    // Materiales 3D livianos (MeshBasicMaterial) para reflejo invertido real sobre Parquet:
-    // reflejan el objeto iluminado (no en sombra invertida) con desvanecimiento suave y mínimo costo GPU
-    this.matMirrorShaft = new THREE.MeshBasicMaterial({
-      color: 0xdce2e8,
-      alphaMap: this.texMirrorFade,
-      transparent: true,
-      opacity: 0.28,
-      depthWrite: true
-    });
-    this.matMirrorNeck = new THREE.MeshBasicMaterial({
-      color: 0xd2d8de,
-      transparent: true,
-      opacity: 0.18,
-      depthWrite: true
-    });
-    this.matMirrorHead = new THREE.MeshBasicMaterial({
-      color: 0xe4e9ee,
-      transparent: true,
-      opacity: 0.14,
-      depthWrite: true
-    });
-    this.matMirrorBlue = new THREE.MeshBasicMaterial({
-      color: 0x358ee8,
-      transparent: true,
-      opacity: 0.28,
-      depthWrite: true
-    });
-    this.matMirrorRed = new THREE.MeshBasicMaterial({
-      color: 0xeb4e3e,
-      transparent: true,
-      opacity: 0.28,
-      depthWrite: true
-    });
+    // Materiales 3D livianos para reflejo ceroso suave sobre Parquet (desvanecimiento vertical continuo por altura)
+    this.matMirrorShaft = this._applyMirrorHeightFade(
+      new THREE.MeshBasicMaterial({
+        color: 0xd8cbb9,
+        transparent: true,
+        opacity: 0.18,
+        depthWrite: false
+      }),
+      0.24
+    );
+    this.matMirrorBlue = this._applyMirrorHeightFade(
+      new THREE.MeshBasicMaterial({
+        color: 0x3e82c4,
+        transparent: true,
+        opacity: 0.16,
+        depthWrite: false
+      }),
+      0.12
+    );
+    this.matMirrorRed = this._applyMirrorHeightFade(
+      new THREE.MeshBasicMaterial({
+        color: 0xd45b4a,
+        transparent: true,
+        opacity: 0.16,
+        depthWrite: false
+      }),
+      0.12
+    );
 
     // Textura de desgaste y sombreado sutil alrededor de la base de cada clavo
     this.texNailWear = this._createNailWearTexture();
@@ -505,34 +497,51 @@ export class BoardRenderer {
       "ivory-white": matSoccer
     };
 
-    // Materiales livianos de reflejo real invertido de la pelota sobre Parquet (conservan diseño y rotación)
-    const matMirrorSoccer = new THREE.MeshBasicMaterial({
-      map: soccerBundle.map,
-      color: 0xf4f0e8,
-      transparent: true,
-      opacity: 0.25,
-      depthWrite: true
-    });
-    const matMirrorCatEye = new THREE.MeshBasicMaterial({
-      color: 0xffdf8e,
-      map: texCatEyeSwirl,
-      transparent: true,
-      opacity: 0.25,
-      depthWrite: true
-    });
-    const matMirrorChrome = new THREE.MeshBasicMaterial({
-      color: 0xe8f0f8,
-      transparent: true,
-      opacity: 0.26,
-      depthWrite: true
-    });
-    const matMirrorGlassBlue = new THREE.MeshBasicMaterial({
-      color: 0x4ca2f8,
-      map: texBlueSwirl,
-      transparent: true,
-      opacity: 0.25,
-      depthWrite: true
-    });
+    // Materiales livianos de reflejo ceroso de la pelota sobre Parquet:
+    // textura suavizada pre-calculada + desvanecimiento progresivo desde el contacto (sin borde cortado)
+    const texMirrorSoccer = this._createSoftReflTexture(soccerBundle.map);
+    const texMirrorCatEye = this._createSoftReflTexture(texCatEyeSwirl);
+    const texMirrorBlue = this._createSoftReflTexture(texBlueSwirl);
+
+    const matMirrorSoccer = this._applyMirrorHeightFade(
+      new THREE.MeshBasicMaterial({
+        map: texMirrorSoccer,
+        color: 0xe6d6c2,
+        transparent: true,
+        opacity: 0.21,
+        depthWrite: false
+      }),
+      0.19
+    );
+    const matMirrorCatEye = this._applyMirrorHeightFade(
+      new THREE.MeshBasicMaterial({
+        color: 0xefd08d,
+        map: texMirrorCatEye,
+        transparent: true,
+        opacity: 0.2,
+        depthWrite: false
+      }),
+      0.19
+    );
+    const matMirrorChrome = this._applyMirrorHeightFade(
+      new THREE.MeshBasicMaterial({
+        color: 0xdcd4c8,
+        transparent: true,
+        opacity: 0.21,
+        depthWrite: false
+      }),
+      0.19
+    );
+    const matMirrorGlassBlue = this._applyMirrorHeightFade(
+      new THREE.MeshBasicMaterial({
+        color: 0x5c9ad6,
+        map: texMirrorBlue,
+        transparent: true,
+        opacity: 0.2,
+        depthWrite: false
+      }),
+      0.19
+    );
     this.mirrorBallMaterials = {
       "classic-soccer": matMirrorSoccer,
       "cat-eye": matMirrorCatEye,
@@ -869,22 +878,67 @@ export class BoardRenderer {
   }
 
   /**
-   * Mapa vertical 1x64 de desvanecimiento suave (alphaMap) para el reflejo invertido de los clavos:
-   * nítido en la base de contacto con el parquet (v = 0, abajo del canvas con flipY=true) y
-   * difuminándose suavemente hacia la cabeza reflejada (v = 1, arriba del canvas).
+   * Aplica un desvanecimiento vertical continuo (cuadrático) en función de la profundidad bajo y = 0,
+   * logrando que el reflejo sobre Parquet se funda orgánicamente en la madera sin bordes cortados
+   * ni depender de la rotación UV (ideal para la pelota girando y los vástagos de clavos).
    */
-  _createMirrorFadeAlphaMap() {
+  _applyMirrorHeightFade(mat, fadeDepth = 0.22) {
+    const depthStr = Number(fadeDepth).toFixed(4);
+    mat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying float vMirrorWorldY;")
+        .replace(
+          "#include <project_vertex>",
+          "#include <project_vertex>\nvMirrorWorldY = (modelMatrix * vec4(transformed, 1.0)).y;"
+        );
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying float vMirrorWorldY;")
+        .replace(
+          "#include <dithering_fragment>",
+          `float _mFade = clamp(1.0 + vMirrorWorldY / ${depthStr}, 0.0, 1.0);\ngl_FragColor.a *= _mFade * _mFade;\n#include <dithering_fragment>`
+        );
+    };
+    mat.customProgramCacheKey = () => `parquet-mirror-fade-${depthStr}`;
+    return mat;
+  }
+
+  /**
+   * Pre-suaviza una textura de pelota a baja resolución (128x64) con velo cálido de madera encerada
+   * para que su reflejo sobre el Parquet se vea difuso, integrado y libre de contraste duro (costo cero por frame).
+   */
+  _createSoftReflTexture(sourceTex) {
+    const small = document.createElement("canvas");
+    small.width = 48;
+    small.height = 24;
+    const sctx = small.getContext("2d");
+    sctx.imageSmoothingEnabled = true;
+    sctx.imageSmoothingQuality = "high";
+    if (sourceTex && sourceTex.image) {
+      sctx.drawImage(sourceTex.image, 0, 0, small.width, small.height);
+    }
+
     const c = document.createElement("canvas");
-    c.width = 2;
+    c.width = 128;
     c.height = 64;
     const ctx = c.getContext("2d");
-    const g = ctx.createLinearGradient(0, 0, 0, 64);
-    g.addColorStop(0, "rgb(52, 52, 52)"); // v = 1 (extremo profundo del vástago reflejado)
-    g.addColorStop(0.45, "rgb(142, 142, 142)");
-    g.addColorStop(1, "rgb(255, 255, 255)"); // v = 0 (contacto con el suelo barnizado)
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 2, 64);
-    return new THREE.CanvasTexture(c);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.save();
+    try {
+      ctx.filter = "blur(1.6px)";
+    } catch {
+      // Fallback limpio: el downscale 48x24 ya entrega el difuminado suave
+    }
+    ctx.drawImage(small, 0, 0, c.width, c.height);
+    ctx.restore();
+
+    // Suavizar contraste duro (negros/blancos) con un velo cálido acorde al roble encerado
+    ctx.fillStyle = "rgba(186, 134, 82, 0.28)";
+    ctx.fillRect(0, 0, c.width, c.height);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
   }
 
   /**
@@ -2701,7 +2755,7 @@ export class BoardRenderer {
 
       this.scene.add(grp);
 
-      // Reflejo 3D invertido real de cada clavo del perímetro (solo visible en Parquet)
+      // Reflejo 3D invertido suave del clavo del perímetro (se desvanece limpiamente sin cabeza/aro suelto al final)
       const mGrp = new THREE.Group();
       mGrp.position.set(wx, 0, wz);
 
@@ -2716,17 +2770,6 @@ export class BoardRenderer {
       mShaft.position.y = POST_HEIGHT * 0.5;
       mShaft.renderOrder = -1;
       mGrp.add(mShaft);
-
-      const mNeck = new THREE.Mesh(neckGeo, this.matMirrorNeck);
-      mNeck.position.y = POST_HEIGHT - 0.014;
-      mNeck.renderOrder = -1;
-      mGrp.add(mNeck);
-
-      const mHead = new THREE.Mesh(headGeo, this.matMirrorHead);
-      mHead.position.y = POST_HEIGHT;
-      mHead.rotation.set(headTiltX, headRotY, headTiltZ);
-      mHead.renderOrder = -1;
-      mGrp.add(mHead);
 
       this.mirrorPostsGroup.add(mGrp);
     }
@@ -2982,7 +3025,7 @@ export class BoardRenderer {
       grp.add(stem);
       this.nailsGroup.add(grp);
 
-      // Reflejo 3D invertido real del clavo (arandela, vástago con fade vertical, cuello y cabeza)
+      // Reflejo 3D invertido suave del clavo (arandela + vástago con fade continuo hasta 0, sin anillos sueltos)
       const mirrorGrp = new THREE.Group();
       mirrorGrp.position.set(wx, 0, wz);
 
@@ -2999,17 +3042,6 @@ export class BoardRenderer {
       mShaft.position.y = NAIL_HEIGHT * 0.5;
       mShaft.renderOrder = -1;
       mirrorStem.add(mShaft);
-
-      const mNeck = new THREE.Mesh(neckGeo, this.matMirrorNeck);
-      mNeck.position.y = NAIL_HEIGHT - 0.014;
-      mNeck.renderOrder = -1;
-      mirrorStem.add(mNeck);
-
-      const mHead = new THREE.Mesh(headGeo, this.matMirrorHead);
-      mHead.position.y = NAIL_HEIGHT;
-      mHead.rotation.set(headTiltX, headRotY, headTiltZ);
-      mHead.renderOrder = -1;
-      mirrorStem.add(mHead);
 
       mirrorGrp.add(mirrorStem);
       this.mirrorNailsGroup.add(mirrorGrp);
