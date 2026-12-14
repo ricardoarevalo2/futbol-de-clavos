@@ -5,6 +5,9 @@
  * vibración física de hilos elásticos, formaciones de clavos y predictor de puntería.
  */
 
+export const FIXED_DT = 1 / 120;
+const SUBSTEPS_PER_FIXED_STEP = 8; // 960 Hz interno -> máx ~1.54 px por subpaso al 100% de potencia
+
 export const BOARD = {
   W: 1120,
   H: 680,
@@ -368,15 +371,17 @@ export class PhysicsWorld {
     this.goalScoredBy = 0;
     this.shotOnGoalRecorded = false;
     this.activeShooter = shooter;
+    this.simTime = 0;
     this.hitCooldowns.clear();
     return speed;
   }
 
   /**
-   * Avanza la simulación un paso de tiempo dt (en segundos) usando sub-stepping adaptativo.
-   * Devuelve la lista de eventos ocurridos en este frame (rebotes, gol, tiro al arco).
+   * Avanza la simulación un paso de tiempo fijo determinista dt (por defecto FIXED_DT = 1/120 s)
+   * usando sub-stepping fijo para trayectorias idénticas en pantallas de 60Hz y 120Hz.
+   * Devuelve la lista de eventos ocurridos en este paso (rebotes, gol, tiro al arco).
    */
-  step(dt, options = {}) {
+  step(dt = FIXED_DT, options = {}) {
     const events = [];
     const silent = Boolean(options.silent);
     const speed = Math.hypot(this.ball.vx, this.ball.vy);
@@ -389,9 +394,12 @@ export class PhysicsWorld {
       return events;
     }
 
-    // Sub-stepping adaptativo: el desplazamiento por subpaso nunca supera ~2.2px
-    const maxMovePerSub = 2.2;
-    const steps = clamp(Math.ceil((speed * dt) / maxMovePerSub), 12, 36);
+    // Sub-stepping determinista: 8 subpasos fijos cuando dt == FIXED_DT (1/120s),
+    // o escalado determinista si se invoca con otro dt (p. ej. IA).
+    const steps =
+      Math.abs(dt - FIXED_DT) < 1e-6
+        ? SUBSTEPS_PER_FIXED_STEP
+        : clamp(Math.ceil((speed * dt) / 1.8), 8, 36);
     const subDt = dt / steps;
 
     for (let s = 0; s < steps; s++) {

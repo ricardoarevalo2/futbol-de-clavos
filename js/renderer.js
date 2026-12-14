@@ -15,7 +15,7 @@
 
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { BOARD } from "./physics.js?v=8";
+import { BOARD } from "./physics.js?v=9";
 
 const S = 0.01; // Escala de mundo: 100 px lógicos = 1 unidad Three.js (tablero = 11.2 x 6.8)
 const BOARD_W_3D = BOARD.W * S;
@@ -1213,29 +1213,31 @@ export class BoardRenderer {
     // Acostar la paletita horizontalmente (plano XZ)
     extrudeGeo.rotateX(Math.PI / 2);
 
-    const paddleMat = new THREE.MeshStandardMaterial({
+    this.paddleMat = new THREE.MeshStandardMaterial({
       map: this.paddleWoodBundle.map,
       bumpMap: this.paddleWoodBundle.bumpMap,
       bumpScale: 0.012,
       roughnessMap: this.paddleWoodBundle.roughnessMap,
       roughness: 0.56,
       metalness: 0.05,
-      envMapIntensity: 0.9
+      envMapIntensity: 0.9,
+      transparent: true,
+      opacity: 1
     });
 
     this.paddleGroup = new THREE.Group();
-    this.paddleMesh = new THREE.Mesh(extrudeGeo, paddleMat);
+    this.paddleMesh = new THREE.Mesh(extrudeGeo, this.paddleMat);
     this.paddleMesh.castShadow = true;
     this.paddleMesh.receiveShadow = true;
     this.paddleGroup.add(this.paddleMesh);
 
-    // Banda decorativa azul en el mango
-    const band = new THREE.Mesh(
+    // Banda decorativa en el mango (Azul para jugador local, Rojo para rival/IA)
+    this.paddleBandMesh = new THREE.Mesh(
       new THREE.BoxGeometry(0.055, 0.052, handleHW * 2 + 0.012),
       this.matTeamBlue
     );
-    band.position.set(-len + 0.17, -0.017, 0);
-    this.paddleGroup.add(band);
+    this.paddleBandMesh.position.set(-len + 0.17, -0.017, 0);
+    this.paddleGroup.add(this.paddleBandMesh);
 
     this.paddleGroup.visible = false;
     this.scene.add(this.paddleGroup);
@@ -1917,7 +1919,16 @@ export class BoardRenderer {
       return;
     }
 
-    const { bx, by, angle, power, strikeProgress = 0, isStriking = false } = paddle;
+    const {
+      bx,
+      by,
+      angle,
+      power,
+      strikeProgress = 0,
+      isStriking = false,
+      alpha = 1,
+      isOpponent = false
+    } = paddle;
     const visBall = physicsToVisual(bx, by, this.flipPerspective);
     const visAngle = physicsAngleToVisual(angle, this.flipPerspective);
     const clampedP = Math.max(0, Math.min(1, power));
@@ -1958,8 +1969,16 @@ export class BoardRenderer {
     // En XZ de Three.js, rotation.y = -visAngle alinea +X local con (cos(visAngle), 0, sin(visAngle))
     this.paddleGroup.rotation.y = -visAngle;
 
-    // Arco indicador de potencia detrás de la polca (en espacio visual)
-    if (!isStriking && clampedP > 0.04) {
+    // Color del mango (Azul = propio, Rojo = rival/IA) y opacidad suave
+    if (this.paddleBandMesh) {
+      this.paddleBandMesh.material = isOpponent ? this.matTeamRed : this.matTeamBlue;
+    }
+    if (this.paddleMat) {
+      this.paddleMat.opacity = Math.max(0.05, Math.min(1, alpha));
+    }
+
+    // Arco indicador de potencia detrás de la polca (solo para el jugador local, nunca para el rival)
+    if (!isStriking && !isOpponent && clampedP > 0.04) {
       this.powerArcGroup.visible = true;
       const arcR = BALL_R + 0.12;
       const halfSweep = 0.68;

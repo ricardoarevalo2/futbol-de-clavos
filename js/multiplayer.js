@@ -27,6 +27,13 @@ export class OnlineMultiplayer {
     this.lastProcessedFinalSeq = 0;
     this.lastRematchSeq = 0;
     this.callbacks = {};
+
+    // Control de throttling (máximo cada 80 ms) para el apuntado en vivo del rival
+    this._aimThrottleMs = 80;
+    this._lastAimSentAt = 0;
+    this._pendingAimPayload = null;
+    this._aimTimer = null;
+    this._lastRemoteAimKey = "";
   }
 
   isConfigured() {
@@ -128,12 +135,14 @@ export class OnlineMultiplayer {
       scores: { p1: 0, p2: 0 },
       actionSeq: 0,
       rematchSeq: 0,
+      aim: { active: false, player: 0, angle: 0, power: 0 },
       lastAction: null,
       finalState: null
     };
 
     await set(this.roomRef, initialData);
     onDisconnect(ref(this.db, `salas/${code}/players/p1/connected`)).set(false);
+    onDisconnect(ref(this.db, `salas/${code}/aim`)).set({ active: false, player: 0, angle: 0, power: 0 });
     this._subscribe();
 
     return code;
@@ -178,6 +187,7 @@ export class OnlineMultiplayer {
     });
 
     onDisconnect(ref(this.db, `salas/${code}/players/p2/connected`)).set(false);
+    onDisconnect(ref(this.db, `salas/${code}/aim`)).set({ active: false, player: 0, angle: 0, power: 0 });
     this._subscribe();
 
     return { code, config: data.config, roomData: data };
@@ -213,6 +223,16 @@ export class OnlineMultiplayer {
         }
       }
 
+      // Apuntado en tiempo real del rival (nodo ligero `aim`)
+      if (this.callbacks.onRemoteAim) {
+        const aim = data.aim || { active: false, player: 0, angle: 0, power: 0 };
+        const aimKey = `${aim.active ? 1 : 0}|${aim.player || 0}|${aim.angle || 0}|${aim.power || 0}`;
+        if (aimKey !== this._lastRemoteAimKey) {
+          this._lastRemoteAimKey = aimKey;
+          this.callbacks.onRemoteAim(aim);
+        }
+      }
+
       // Nueva acción del rival (disparo o acomodar 1 mm)
       if (data.lastAction && data.lastAction.seq > this.lastProcessedSeq) {
         this.lastProcessedSeq = data.lastAction.seq;
@@ -242,6 +262,61 @@ export class OnlineMultiplayer {
   }
 
   /**
+   * Publica el estado de apuntado en vivo del jugador activo en el nodo ligero `aim`
+   * con throttling de máximo 1 actualización cada 80 ms mientras arrastra.
+   * Al soltar o cancelar (active: false), envía de inmediato para ocultar la paletita.
+   */
+  sendAim({ active, angle = 0, power = 0 }) {
+    if (!this.roomRef || !this.fbDb || !this.roomCode) return;
+    const { ref, set } = this.fbDb;
+    const aimRef = ref(this.db, `salas/${this.roomCode}/aim`);
+
+    if (!active) {
+      if (this._aimTimer) {
+        clearTimeout(this._aimTimer);
+        this._aimTimer = null;
+      }
+      this._pendingAimPayload = null;
+      this._lastAimSentAt = Date.now();
+      set(aimRef, { active: false, player: this.playerNum, angle: 0, power: 0 }).catch(() => {});
+      return;
+    }
+
+    const normalizedAngle = Math.atan2(Math.sin(angle), Math.cos(angle));
+    const payload = {
+      active: true,
+      player: this.playerNum,
+      angle: Number(normalizedAngle.toFixed(4)),
+      power: Number(Math.max(0, Math.min(1, power)).toFixed(3))
+    };
+
+    const now = Date.now();
+    const elapsed = now - this._lastAimSentAt;
+    if (elapsed >= this._aimThrottleMs) {
+      if (this._aimTimer) {
+        clearTimeout(this._aimTimer);
+        this._aimTimer = null;
+      }
+      this._pendingAimPayload = null;
+      this._lastAimSentAt = now;
+      set(aimRef, payload).catch(() => {});
+    } else {
+      this._pendingAimPayload = payload;
+      if (!this._aimTimer) {
+        const waitMs = Math.max(10, this._aimThrottleMs - elapsed);
+        this._aimTimer = setTimeout(() => {
+          this._aimTimer = null;
+          if (!this._pendingAimPayload || !this.roomRef || !this.fbDb || !this.roomCode) return;
+          const nextPayload = this._pendingAimPayload;
+          this._pendingAimPayload = null;
+          this._lastAimSentAt = Date.now();
+          set(ref(this.db, `salas/${this.roomCode}/aim`), nextPayload).catch(() => {});
+        }, waitMs);
+      }
+    }
+  }
+
+  /**
    * Publica el disparo del jugador actual en coordenadas canónicas de FÍSICA
    * (startX, startY, angle normalizado a [-PI, PI], power) para que ambos clientes
    * simulen exactamente la misma trayectoria y la rendericen según su propia perspectiva.
@@ -253,6 +328,7 @@ export class OnlineMultiplayer {
     const { update } = this.fbDb;
     await update(this.roomRef, {
       actionSeq: seq,
+      aim: { active: false, player: this.playerNum, angle: 0, power: 0 },
       lastAction: {
         seq,
         type: "shot",
@@ -275,6 +351,7 @@ export class OnlineMultiplayer {
     const { update } = this.fbDb;
     await update(this.roomRef, {
       actionSeq: seq,
+      aim: { active: false, player: this.playerNum, angle: 0, power: 0 },
       lastAction: {
         seq,
         type: "nudge",
@@ -328,12 +405,19 @@ export class OnlineMultiplayer {
       scores: { p1: 0, p2: 0 },
       rematchSeq: nextRematch,
       rematchBy: this.playerNum,
+      aim: { active: false, player: 0, angle: 0, power: 0 },
       lastAction: null,
       finalState: null
     });
   }
 
   leaveRoom() {
+    if (this._aimTimer) {
+      clearTimeout(this._aimTimer);
+      this._aimTimer = null;
+    }
+    this._pendingAimPayload = null;
+    this._lastRemoteAimKey = "";
     if (this.unsubscribe) {
       this.unsubscribe();
       this.unsubscribe = null;
@@ -341,6 +425,7 @@ export class OnlineMultiplayer {
     if (this.roomRef && this.fbDb && this.playerNum) {
       const { ref, set } = this.fbDb;
       const key = this.playerNum === 1 ? "p1" : "p2";
+      set(ref(this.db, `salas/${this.roomCode}/aim`), { active: false, player: 0, angle: 0, power: 0 }).catch(() => {});
       set(ref(this.db, `salas/${this.roomCode}/players/${key}/connected`), false).catch(() => {});
     }
     this.roomRef = null;
