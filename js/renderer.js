@@ -3148,17 +3148,11 @@ export class BoardRenderer {
     this.stageW = Math.max(260, Math.floor(rect.width));
     this.stageH = Math.max(260, Math.floor(rect.height));
 
-    const isCoarsePhone =
-      typeof window !== "undefined" &&
-      window.matchMedia &&
-      window.matchMedia("(pointer: coarse)").matches &&
-      Math.min(window.screen.width, window.screen.height) <= 560;
-
-    const useVertical = isCoarsePhone || this.stageW < 720 || this.stageH > this.stageW * 1.12;
+    const useVertical = this.stageH > this.stageW * 1.05;
     this.orientation = useVertical ? "portrait" : "landscape";
 
     this.renderer.setSize(this.stageW, this.stageH, false);
-    this.camera.fov = useVertical ? 34 : 35;
+    this.camera.fov = useVertical ? 34 : this.stageH <= 500 ? 34 : 35;
     this.camera.aspect = this.stageW / this.stageH;
     this.camera.updateProjectionMatrix();
 
@@ -3223,11 +3217,12 @@ export class BoardRenderer {
       return { minX, maxX, minY, maxY, spanX: maxX - minX, spanY: maxY - minY };
     };
 
-    // 1. Búsqueda binaria de distancia: llenar ~97-98% en móvil y ~94% en escritorio
+    // 1. Búsqueda binaria de distancia: llenar ~96-97% en móvil horizontal y ~94% en escritorio
     let lo = 5;
     let hi = 36;
-    const targetFillX = isVert ? 1.96 : 1.9;
-    const targetFillY = isVert ? 1.96 : 1.88;
+    const isCompactLandscape = !isVert && this.stageH <= 500;
+    const targetFillX = isVert ? 1.96 : isCompactLandscape ? 1.94 : 1.9;
+    const targetFillY = isVert ? 1.96 : isCompactLandscape ? 1.94 : 1.88;
     for (let iter = 0; iter < 16; iter++) {
       const mid = (lo + hi) * 0.5;
       const b = measureBounds(mid, 0);

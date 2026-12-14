@@ -1618,3 +1618,511 @@ body {
     font-size: 1.06rem;
   }
 }
+
+/* ==================== AVISO DE ORIENTACIÓN HORIZONTAL (SOLO MÓVIL EN VERTICAL) ==================== */
+.rotate-overlay {
+  display: none;
+}
+
+@media (max-width: 900px) and (orientation: portrait) {
+  .rotate-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 90;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: max(20px, env(safe-area-inset-top)) 22px max(20px, env(safe-area-inset-bottom));
+    background: radial-gradient(
+      ellipse 88% 76% at 50% 44%,
+      rgba(42, 30, 23, 0.96) 0%,
+      rgba(16, 10, 6, 0.99) 100%
+    );
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    touch-action: none;
+    pointer-events: auto;
+  }
+
+  .app-shell.is-portrait-blocked .game-layer,
+  .app-shell.is-portrait-blocked .menu-overlay,
+  .app-shell.is-portrait-blocked .modal,
+  .app-shell.is-portrait-blocked .joining-overlay {
+    pointer-events: none;
+    user-select: none;
+  }
+
+  .rotate-card {
+    width: 100%;
+    max-width: 310px;
+    background: linear-gradient(180deg, rgba(58, 40, 30, 0.95) 0%, rgba(42, 30, 23, 0.98) 100%);
+    border: 1px solid var(--walnut-line-strong);
+    border-bottom: 4px solid var(--walnut-950);
+    border-radius: var(--radius-lg);
+    padding: 26px 22px 24px;
+    text-align: center;
+    box-shadow:
+      inset 0 1px 0 rgba(245, 238, 219, 0.14),
+      0 24px 52px rgba(6, 3, 1, 0.65);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .rotate-icon {
+    margin-bottom: 4px;
+  }
+
+  .rotate-icon__phone {
+    transform-origin: 64px 46px;
+    animation: phone-nudge 2.4s ease-in-out infinite;
+  }
+
+  .rotate-title {
+    font-family: var(--font-display);
+    font-size: 1.32rem;
+    font-weight: 800;
+    line-height: 1.2;
+    color: var(--cream-bright);
+  }
+
+  .rotate-sub {
+    margin: 0;
+    font-size: 0.86rem;
+    font-weight: 600;
+    line-height: 1.35;
+    color: var(--cream-muted);
+  }
+}
+
+@keyframes phone-nudge {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-6deg); }
+  55% { transform: rotate(3deg); }
+  80% { transform: rotate(0deg); }
+}
+
+/* ==================== OPTIMIZACIÓN MÓVIL EN HORIZONTAL (LANDSCAPE, ALTURA REDUCIDA) ==================== */
+@media (max-height: 500px) and (orientation: landscape) {
+  /* Menú principal en 2 columnas: Logo + Jugar a la izquierda, Tarjeta de opciones a la derecha (cero scroll) */
+  .menu-overlay {
+    padding: max(8px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  }
+
+  .menu-topbar {
+    top: max(8px, env(safe-area-inset-top));
+    left: max(12px, env(safe-area-inset-left));
+    right: max(12px, env(safe-area-inset-right));
+  }
+
+  .menu-center {
+    max-width: min(92vw, 660px);
+    display: grid;
+    grid-template-columns: minmax(168px, 0.82fr) minmax(280px, 1.38fr);
+    grid-template-rows: auto auto;
+    grid-template-areas:
+      "logo card"
+      "play card";
+    align-items: center;
+    align-content: center;
+    column-gap: 14px;
+    row-gap: 10px;
+  }
+
+  .brand-lockup {
+    grid-area: logo;
+    align-self: end;
+  }
+
+  .brand-logo {
+    width: auto;
+    max-width: 196px;
+    max-height: 82px;
+    margin: 0 auto;
+  }
+
+  .menu-card {
+    grid-area: card;
+    padding: 8px 10px;
+    gap: 6px;
+    border-radius: 15px;
+  }
+
+  .mode-stack {
+    gap: 4px;
+  }
+
+  .wood-tile {
+    padding: 6px 10px;
+    border-radius: 10px;
+    border-bottom-width: 2px;
+  }
+
+  .wood-tile__title {
+    font-size: 0.84rem;
+  }
+
+  .wood-tile__sub {
+    font-size: 0.69rem;
+  }
+
+  .difficulty-strip {
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding-top: 6px;
+  }
+
+  .difficulty-strip__label {
+    flex-shrink: 0;
+    font-size: 0.64rem;
+    padding-left: 0;
+  }
+
+  .difficulty-strip .seg-btn {
+    padding: 4px 5px;
+    font-size: 0.75rem;
+  }
+
+  .menu-field-strip {
+    padding-top: 6px;
+    gap: 3px;
+  }
+
+  .menu-field-strip__label {
+    font-size: 0.63rem;
+  }
+
+  .field-picker--menu {
+    gap: 2px;
+    padding: 2px;
+  }
+
+  .field-picker--menu .field-btn {
+    padding: 4px 2px 3px;
+    gap: 2px;
+  }
+
+  .field-picker--menu .field-swatch {
+    width: 20px;
+    height: 11px;
+    border-radius: 3px;
+  }
+
+  .field-picker--menu .field-btn__label {
+    font-size: 0.59rem;
+  }
+
+  .wood-btn--play {
+    grid-area: play;
+    align-self: start;
+    padding: 10px 14px;
+    font-size: 1.05rem;
+    border-bottom-width: 3.5px;
+  }
+
+  /* Panel Online compacto dentro de la columna derecha */
+  .online-box {
+    padding-top: 6px;
+  }
+
+  .online-ready,
+  .online-lobby {
+    gap: 6px;
+  }
+
+  .online-ready .wood-btn--primary {
+    padding: 8px 12px;
+    font-size: 0.88rem;
+  }
+
+  .online-join-row input {
+    padding: 7px 9px;
+    font-size: 0.82rem;
+  }
+
+  .online-join-row .wood-btn {
+    padding: 7px 11px;
+    font-size: 0.8rem;
+  }
+
+  .room-code-plaque {
+    padding: 5px 12px;
+  }
+
+  .room-code-value {
+    font-size: 1.08rem;
+  }
+
+  .lobby-wait-msg {
+    font-size: 0.74rem;
+  }
+
+  .lobby-share-row .wood-btn {
+    padding: 7px 8px;
+    font-size: 0.76rem;
+  }
+
+  /* Barra superior en partida: SIEMPRE una sola fila horizontal compacta para maximizar la cancha 3D */
+  .hud-bar {
+    grid-template-columns: auto 1fr auto;
+    grid-template-areas: "left score right";
+    gap: 6px;
+    padding: max(3px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 3px max(10px, env(safe-area-inset-left));
+  }
+
+  .hud-left,
+  .hud-right {
+    gap: 5px;
+  }
+
+  .chip-btn {
+    min-width: 30px;
+    min-height: 28px;
+    padding: 3px 8px;
+    font-size: 0.76rem;
+    border-bottom-width: 2px;
+    border-radius: 8px;
+  }
+
+  .chip-btn--icon {
+    width: 30px;
+    padding: 3px;
+  }
+
+  .chip-btn--view {
+    min-width: 34px;
+    padding: 3px 7px;
+    font-size: 0.74rem;
+  }
+
+  .flip-scoreboard {
+    width: auto;
+    justify-self: center;
+    padding: 2px 9px;
+    gap: 7px;
+    border-radius: 10px;
+    border-bottom-width: 2.5px;
+  }
+
+  .flip-team {
+    flex: 0 1 auto;
+    gap: 5px;
+  }
+
+  .flip-team__name {
+    font-size: 0.74rem;
+  }
+
+  .flip-tile {
+    width: 26px;
+    height: 28px;
+    border-radius: 6px;
+  }
+
+  .flip-tile__num {
+    font-size: 1.12rem;
+  }
+
+  .flip-center {
+    min-width: 72px;
+    padding: 0 6px;
+  }
+
+  .flip-meta {
+    font-size: 0.64rem;
+  }
+
+  .flip-turn {
+    font-size: 0.6rem;
+  }
+
+  .canvas-stage {
+    padding: 0;
+  }
+
+  /* Modales adaptados a altura horizontal móvil (más anchos y en 2 columnas sin cortes ni scroll incómodo) */
+  .modal {
+    padding: max(6px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  }
+
+  .modal-card {
+    max-width: min(92vw, 620px);
+    max-height: calc(100dvh - 12px);
+    padding: 11px 15px;
+    border-radius: 15px;
+    border-bottom-width: 3.5px;
+  }
+
+  .modal-card--sm {
+    max-width: min(88vw, 540px);
+  }
+
+  .modal-header {
+    padding-bottom: 6px;
+    margin-bottom: 8px;
+  }
+
+  .modal-header h2 {
+    font-size: 1.12rem;
+  }
+
+  .chip-btn--modal {
+    min-width: 28px;
+    min-height: 28px;
+    width: 28px;
+  }
+
+  #settings-modal .modal-body {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 7px 12px;
+    align-items: start;
+  }
+
+  #settings-modal #setting-field-block,
+  #settings-modal .modal-footer-actions {
+    grid-column: 1 / -1;
+  }
+
+  #settings-modal .setting-block {
+    gap: 3px;
+  }
+
+  #settings-modal .setting-label {
+    font-size: 0.64rem;
+  }
+
+  #settings-modal .seg-btn {
+    padding: 5px 4px;
+    font-size: 0.72rem;
+  }
+
+  #settings-modal .field-btn {
+    padding: 4px 2px 3px;
+    gap: 3px;
+  }
+
+  #settings-modal .field-swatch {
+    width: 20px;
+    height: 12px;
+  }
+
+  #settings-modal .field-btn__label {
+    font-size: 0.62rem;
+  }
+
+  #settings-modal .setting-block--row {
+    padding-top: 0;
+  }
+
+  #settings-modal .modal-footer-actions {
+    padding-top: 7px;
+  }
+
+  #settings-modal .modal-footer-actions .wood-btn {
+    padding: 7px 14px;
+    font-size: 0.84rem;
+  }
+
+  .howto-list {
+    gap: 5px;
+  }
+
+  .howto-list p {
+    font-size: 0.78rem;
+    line-height: 1.32;
+  }
+
+  /* Fin de partido en 2 columnas para que Revancha y Menú siempre queden visibles */
+  .summary-header {
+    margin-bottom: 8px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 6px 12px;
+  }
+
+  .summary-kicker {
+    width: 100%;
+    font-size: 0.65rem;
+  }
+
+  .summary-title {
+    margin: 0;
+    font-size: 1.24rem;
+  }
+
+  .summary-final-score {
+    padding: 3px 13px;
+    font-size: 0.8rem;
+    gap: 10px;
+  }
+
+  .summary-final-score strong {
+    font-size: 1.15rem;
+  }
+
+  .stats-table {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5px 8px;
+    margin-bottom: 9px;
+  }
+
+  .stat-row {
+    padding: 5px 9px;
+    font-size: 0.76rem;
+    gap: 6px;
+  }
+
+  .stat-row__label {
+    font-size: 0.69rem;
+  }
+
+  .summary-actions .wood-btn--md {
+    padding: 8px 12px;
+    font-size: 0.88rem;
+  }
+
+  .goal-banner {
+    padding: 9px 22px;
+  }
+
+  .goal-banner__kicker {
+    font-size: 1.4rem;
+  }
+
+  .goal-banner__sub {
+    font-size: 1.05rem;
+  }
+}
+
+/* Teléfonos muy angostos de alto en horizontal (p. ej. barra de navegador abierta, <= 360px alto) */
+@media (max-height: 365px) and (orientation: landscape) {
+  .brand-logo {
+    max-height: 68px;
+    max-width: 168px;
+  }
+
+  .menu-center {
+    row-gap: 7px;
+    column-gap: 12px;
+  }
+
+  .menu-card {
+    padding: 6px 8px;
+    gap: 4px;
+  }
+
+  .wood-tile {
+    padding: 5px 9px;
+  }
+
+  .wood-btn--play {
+    padding: 8px 12px;
+    font-size: 0.98rem;
+  }
+}
