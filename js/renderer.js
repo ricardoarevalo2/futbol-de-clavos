@@ -15,7 +15,7 @@
 
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { BOARD } from "./physics.js?v=7";
+import { BOARD } from "./physics.js?v=8";
 
 const S = 0.01; // Escala de mundo: 100 px lógicos = 1 unidad Three.js (tablero = 11.2 x 6.8)
 const BOARD_W_3D = BOARD.W * S;
@@ -40,15 +40,55 @@ function mulberry32(seed) {
   };
 }
 
-function toWorldX(lx) {
-  return (lx - BOARD.CENTER_X) * S;
+/**
+ * Convierte coordenadas 2D de física a espacio visual del tablero.
+ * Para el Jugador 2 online (isPlayer2 = true), aplica una rotación limpia de 180°
+ * invirtiendo ambos ejes (x, y) para que siempre ataque hacia adelante como Azul.
+ */
+export function physicsToVisual(x, y, isPlayer2 = false) {
+  if (!isPlayer2) return { x, y };
+  return {
+    x: BOARD.W - x,
+    y: BOARD.H - y
+  };
 }
 
-function toWorldZ(ly) {
-  return (ly - BOARD.CENTER_Y) * S;
+/**
+ * Convierte coordenadas 2D visuales del tablero a espacio de física (inversa exacta de 180°).
+ */
+export function visualToPhysics(x, y, isPlayer2 = false) {
+  if (!isPlayer2) return { x, y };
+  return {
+    x: BOARD.W - x,
+    y: BOARD.H - y
+  };
 }
 
-function toLogical(wx, wz) {
+/**
+ * Convierte un ángulo de disparo en espacio visual a espacio de física (invierte 180° para J2).
+ */
+export function visualAngleToPhysics(angle, isPlayer2 = false) {
+  if (!isPlayer2) return angle;
+  return Math.atan2(-Math.sin(angle), -Math.cos(angle));
+}
+
+/**
+ * Convierte un ángulo de física a espacio visual (invierte 180° para J2).
+ */
+export function physicsAngleToVisual(angle, isPlayer2 = false) {
+  if (!isPlayer2) return angle;
+  return Math.atan2(-Math.sin(angle), -Math.cos(angle));
+}
+
+function toWorldX(vx) {
+  return (vx - BOARD.CENTER_X) * S;
+}
+
+function toWorldZ(vy) {
+  return (vy - BOARD.CENTER_Y) * S;
+}
+
+function worldToVisual(wx, wz) {
   return {
     x: wx / S + BOARD.CENTER_X,
     y: wz / S + BOARD.CENTER_Y
@@ -61,8 +101,8 @@ export class BoardRenderer {
     this.world = world;
 
     this.viewMode = "3d"; // '3d' | '2d'
-    this.orientation = "landscape"; // 'landscape' | 'landscape-flipped' | 'portrait-p1' | 'portrait-p2'
-    this.flipPerspective = false;
+    this.orientation = "landscape"; // 'landscape' | 'portrait'
+    this.flipPerspective = false; // true cuando es Jugador 2 online (rotación visual 180°)
 
     this.stageW = 900;
     this.stageH = 600;
@@ -84,9 +124,9 @@ export class BoardRenderer {
     this._rollAxis = new THREE.Vector3();
     this._rollQuat = new THREE.Quaternion();
 
-    // Control de estado dinámico
-    this.lastBallX = BOARD.CENTER_X;
-    this.lastBallY = BOARD.CENTER_Y;
+    // Control de estado dinámico (en espacio visual para rodamiento consistente)
+    this.lastVisBallX = BOARD.CENTER_X;
+    this.lastVisBallY = BOARD.CENTER_Y;
     this.currentMarbleStyle = null;
     this.builtFormation = null;
 
@@ -175,18 +215,10 @@ export class BoardRenderer {
    */
   _updateLightForOrientation() {
     if (!this.mainLight) return;
-    if (this.orientation === "portrait-p1") {
+    if (this.orientation === "portrait") {
       // +X es arriba, -Z es izquierda -> luz arriba-izquierda = (+X, +Y, -Z)
       this.mainLight.position.set(4.2, 9.8, -3.8);
       this.rimLight.position.set(-4.8, 5.2, 4.6);
-    } else if (this.orientation === "portrait-p2") {
-      // -X es arriba, +Z es izquierda -> luz arriba-izquierda = (-X, +Y, +Z)
-      this.mainLight.position.set(-4.2, 9.8, 3.8);
-      this.rimLight.position.set(4.8, 5.2, -4.6);
-    } else if (this.orientation === "landscape-flipped") {
-      // +Z es arriba, +X es izquierda -> luz arriba-izquierda = (+X, +Y, +Z)
-      this.mainLight.position.set(4.4, 9.8, 3.2);
-      this.rimLight.position.set(-5.2, 5.4, -4.6);
     } else {
       // -Z es arriba, -X es izquierda -> luz arriba-izquierda = (-X, +Y, -Z)
       this.mainLight.position.set(-4.4, 9.8, -3.2);
@@ -1006,15 +1038,17 @@ export class BoardRenderer {
 
   _updateStringGeometry(ribbon, seg, st, yHeight) {
     const { positions, segments, radial, radius, geo } = ribbon;
-    const nx = seg.nx;
-    const nz = seg.ny;
+    const sign = this.flipPerspective ? -1 : 1;
+    const nx = seg.nx * sign;
+    const nz = seg.ny * sign;
 
     let ptr = 0;
     for (let i = 0; i <= segments; i++) {
       const u = i / segments;
       const lp = this._sampleVibratingLogical(seg, st, u);
-      const cx = toWorldX(lp.x);
-      const cz = toWorldZ(lp.y);
+      const vp = physicsToVisual(lp.x, lp.y, this.flipPerspective);
+      const cx = toWorldX(vp.x);
+      const cz = toWorldZ(vp.y);
 
       for (let j = 0; j < radial; j++) {
         const ang = (j / radial) * Math.PI * 2;
@@ -1046,8 +1080,9 @@ export class BoardRenderer {
           { ...st, vibAmp: (st.vibAmp || 0) * (0.25 + 0.75 * yFrac) },
           u
         );
+        const vp = physicsToVisual(lp.x, lp.y, this.flipPerspective);
         const idx = r * (segsX + 1) + c;
-        pos.setXYZ(idx, toWorldX(lp.x), wy, toWorldZ(lp.y));
+        pos.setXYZ(idx, toWorldX(vp.x), wy, toWorldZ(vp.y));
       }
     }
     pos.needsUpdate = true;
@@ -1070,15 +1105,16 @@ export class BoardRenderer {
     const ringGeo = new THREE.CylinderGeometry(0.118, 0.124, 0.02, 20);
 
     for (const n of this.world.nails) {
+      const vp = physicsToVisual(n.x, n.y, this.flipPerspective);
       const grp = new THREE.Group();
-      grp.position.set(toWorldX(n.x), 0, toWorldZ(n.y));
+      grp.position.set(toWorldX(vp.x), 0, toWorldZ(vp.y));
 
-      // Aro pintado en la base (Azul vs Rojo)
+      // Aro pintado en la base (Azul = equipo local en nuestro arco, Rojo = rival)
       const ring = new THREE.Mesh(ringGeo, this._teamMaterial(n.team));
       ring.position.y = 0.01;
       ring.receiveShadow = true;
       grp.add(ring);
-      this.nailRingEntries.push({ mesh: ring, team: n.team });
+      this.nailRingEntries.push({ mesh: ring, grp, nail: n, team: n.team });
 
       // Vástago cilíndrico metálico
       const shaft = new THREE.Mesh(shaftGeo, this.matMetalShaft);
@@ -1113,12 +1149,26 @@ export class BoardRenderer {
   _refreshTeamColors() {
     if (this.nailRingEntries) {
       for (const item of this.nailRingEntries) {
+        const vp = physicsToVisual(item.nail.x, item.nail.y, this.flipPerspective);
+        item.grp.position.set(toWorldX(vp.x), 0, toWorldZ(vp.y));
         item.mesh.material = this._teamMaterial(item.team);
       }
     }
+    // Como la cámara siempre mira desde el arco local (-X = Azul) hacia el arco rival (+X = Rojo),
+    // los palos del arco en x = FIELD_X siempre son Azul y los de x = FIELD_RIGHT siempre son Rojo.
     if (this.goalPostRings) {
       for (const item of this.goalPostRings) {
-        item.mesh.material = this._teamMaterial(item.goalSide);
+        item.mesh.material = item.goalSide === 1 ? this.matTeamBlue : this.matTeamRed;
+      }
+    }
+    if (this.stringMeshes) {
+      for (const item of this.stringMeshes) {
+        item.ribbon.dirty = true;
+      }
+    }
+    if (this.netWalls) {
+      for (const entry of this.netWalls) {
+        entry.topCord.dirty = true;
       }
     }
   }
@@ -1333,11 +1383,7 @@ export class BoardRenderer {
       Math.min(window.screen.width, window.screen.height) <= 560;
 
     const useVertical = isCoarsePhone || this.stageW < 720 || this.stageH > this.stageW * 1.12;
-    if (useVertical) {
-      this.orientation = this.flipPerspective ? "portrait-p2" : "portrait-p1";
-    } else {
-      this.orientation = this.flipPerspective ? "landscape-flipped" : "landscape";
-    }
+    this.orientation = useVertical ? "portrait" : "landscape";
 
     this.renderer.setSize(this.stageW, this.stageH, false);
     this.camera.fov = useVertical ? 34 : 35;
@@ -1349,15 +1395,11 @@ export class BoardRenderer {
   }
 
   _cameraBasisForOrientation() {
-    // Devuelve (backDir, upVec) en el plano XZ para que el encuadre sea libre de gimbal lock hasta 90°
-    if (this.orientation === "portrait-p1") {
+    // Una sola cámara consistente por orientación:
+    // - Móvil vertical: arco local (-X) siempre abajo mirando hacia arriba (+X)
+    // - Escritorio horizontal: arco local (-X) siempre a la izquierda atacando hacia la derecha (+X)
+    if (this.orientation === "portrait") {
       return { backX: -1, backZ: 0, upX: 1, upZ: 0 };
-    }
-    if (this.orientation === "portrait-p2") {
-      return { backX: 1, backZ: 0, upX: -1, upZ: 0 };
-    }
-    if (this.orientation === "landscape-flipped") {
-      return { backX: 0, backZ: -1, upX: 0, upZ: 1 };
     }
     return { backX: 0, backZ: 1, upX: 0, upZ: -1 };
   }
@@ -1368,7 +1410,7 @@ export class BoardRenderer {
    */
   _computeTargetCamera(snapImmediate = false) {
     const is3D = this.viewMode === "3d";
-    const isVert = this.orientation === "portrait-p1" || this.orientation === "portrait-p2";
+    const isVert = this.orientation === "portrait";
     const elev = is3D ? THREE.MathUtils.degToRad(isVert ? 54 : 57) : Math.PI * 0.5;
     this.targetElevation = elev;
 
@@ -1475,9 +1517,13 @@ export class BoardRenderer {
     this.camera.updateMatrixWorld();
   }
 
-  /* ==================== RAYCASTING EXACTO (MOUSE / TOUCH -> 2D LÓGICO) ==================== */
+  /* ==================== RAYCASTING EXACTO (MOUSE / TOUCH -> VISUAL / FÍSICA) ==================== */
 
-  clientToLogical(clientX, clientY) {
+  /**
+   * Proyecta un evento de puntero en pantalla sobre el plano de la cancha (y = 0)
+   * y devuelve coordenadas en espacio VISUAL del tablero.
+   */
+  clientToVisual(clientX, clientY) {
     const rect = this.canvas.getBoundingClientRect();
     const u = (clientX - rect.left) / (rect.width || 1);
     const v = (clientY - rect.top) / (rect.height || 1);
@@ -1488,7 +1534,15 @@ export class BoardRenderer {
     if (!hit) {
       return { x: BOARD.CENTER_X, y: BOARD.CENTER_Y };
     }
-    return toLogical(this._hitPoint.x, this._hitPoint.z);
+    return worldToVisual(this._hitPoint.x, this._hitPoint.z);
+  }
+
+  /**
+   * Proyecta el toque sobre y = 0 y lo convierte a coordenadas de FÍSICA mediante visualToPhysics.
+   */
+  clientToLogical(clientX, clientY) {
+    const vis = this.clientToVisual(clientX, clientY);
+    return visualToPhysics(vis.x, vis.y, this.flipPerspective);
   }
 
   screenDistToBall(clientX, clientY, ball) {
@@ -1496,7 +1550,8 @@ export class BoardRenderer {
     const sx = clientX - rect.left;
     const sy = clientY - rect.top;
 
-    this._projVec.set(toWorldX(ball.x), BALL_R, toWorldZ(ball.y)).project(this.camera);
+    const vp = physicsToVisual(ball.x, ball.y, this.flipPerspective);
+    this._projVec.set(toWorldX(vp.x), BALL_R, toWorldZ(vp.y)).project(this.camera);
     const bx = (this._projVec.x * 0.5 + 0.5) * rect.width;
     const by = (-this._projVec.y * 0.5 + 0.5) * rect.height;
     return Math.hypot(sx - bx, sy - by);
@@ -1505,8 +1560,9 @@ export class BoardRenderer {
   /* ==================== EFECTOS 3D ("JUICE") ==================== */
 
   spawnImpactParticles(x, y, kind = "nail", intensity = 0.6) {
-    const wx = toWorldX(x);
-    const wz = toWorldZ(y);
+    const vp = physicsToVisual(x, y, this.flipPerspective);
+    const wx = toWorldX(vp.x);
+    const wz = toWorldZ(vp.y);
     const count = kind === "paddle" ? 6 : Math.max(3, Math.round(intensity * 7));
     const colorHex =
       kind === "nail" || kind === "post" ? 0xfff1cc : kind === "string" ? 0xf8f4ea : 0xe4be88;
@@ -1563,8 +1619,9 @@ export class BoardRenderer {
       ? [0x2368b0, 0x4da3f5, 0x9ad0ff, 0xfffdf7, 0xf5c542]
       : [0xc93d30, 0xf26355, 0xff9e94, 0xfffdf7, 0xf5c542];
 
-    const ox = toWorldX(goalX || BOARD.CENTER_X);
-    const oz = toWorldZ(goalY || BOARD.CENTER_Y);
+    const vp = physicsToVisual(goalX || BOARD.CENTER_X, goalY || BOARD.CENTER_Y, this.flipPerspective);
+    const ox = toWorldX(vp.x);
+    const oz = toWorldZ(vp.y);
 
     for (let i = 0; i < 68; i++) {
       const mat = new THREE.MeshStandardMaterial({
@@ -1604,9 +1661,10 @@ export class BoardRenderer {
   recordBallTrail(x, y, speed) {
     if (speed < 480) return;
     const strength = Math.min(1, (speed - 480) / 820);
+    const vp = physicsToVisual(x, y, this.flipPerspective);
     this.ballTrail.push({
-      wx: toWorldX(x),
-      wz: toWorldZ(y),
+      wx: toWorldX(vp.x),
+      wz: toWorldZ(vp.y),
       strength,
       life: 0.19,
       maxLife: 0.19
@@ -1727,27 +1785,28 @@ export class BoardRenderer {
     }
     this._applyCameraPose(shakeX, shakeZ);
 
-    // 2. Actualizar polca 3D (posición, material elegido y rodamiento físico real)
+    // 2. Actualizar polca 3D usando physicsToVisual (rodamiento físico real en espacio visual)
     const bx = snap ? snap.bx : this.world.ball.x;
     const by = snap ? snap.by : this.world.ball.y;
+    const ballVis = physicsToVisual(bx, by, this.flipPerspective);
+
     const style = state.marbleStyle || "glass-blue";
     if (this.currentMarbleStyle !== style && this.marbleMaterials[style]) {
       this.ballMesh.material = this.marbleMaterials[style];
       this.currentMarbleStyle = style;
     }
 
-    const dx = (bx - this.lastBallX) * S;
-    const dz = (by - this.lastBallY) * S;
+    const dx = (ballVis.x - this.lastVisBallX) * S;
+    const dz = (ballVis.y - this.lastVisBallY) * S;
     const moveDist = Math.hypot(dx, dz);
     if (moveDist > 0.0001 && moveDist < 2.0) {
-      // Eje perpendicular al desplazamiento en el plano XZ -> rodamiento físico exacto
       this._rollAxis.set(dz / moveDist, 0, -dx / moveDist);
       this._rollQuat.setFromAxisAngle(this._rollAxis, moveDist / BALL_R);
       this.ballMesh.quaternion.premultiply(this._rollQuat);
     }
-    this.lastBallX = bx;
-    this.lastBallY = by;
-    this.ballMesh.position.set(toWorldX(bx), BALL_R, toWorldZ(by));
+    this.lastVisBallX = ballVis.x;
+    this.lastVisBallY = ballVis.y;
+    this.ballMesh.position.set(toWorldX(ballVis.x), BALL_R, toWorldZ(ballVis.y));
 
     // 3. Actualizar hilos elásticos 3D y mallas de los arcos
     const stringStates = snap ? snap.strings : this.world.strings;
@@ -1788,12 +1847,12 @@ export class BoardRenderer {
       }
     }
 
-    // 5. Anillo de turno listo
+    // 5. Anillo de turno listo (siempre en la posición visual de la polca)
     if (!snap && state.showReadyRing && !state.aim?.active) {
       const pulse = 0.5 + 0.5 * Math.sin((state.timeSec || 0) * 4.2);
       const isBlueTurn = this.flipPerspective ? state.currentTurn === 2 : state.currentTurn === 1;
       this.readyRing.visible = true;
-      this.readyRing.position.set(toWorldX(bx), 0.014, toWorldZ(by));
+      this.readyRing.position.set(toWorldX(ballVis.x), 0.014, toWorldZ(ballVis.y));
       this.readyRing.scale.setScalar(0.95 + pulse * 0.14);
       this.readyRing.material.color.setHex(isBlueTurn ? 0x3894f0 : 0xe85244);
       this.readyRing.material.opacity = 0.42 + pulse * 0.36;
@@ -1801,10 +1860,10 @@ export class BoardRenderer {
       this.readyRing.visible = false;
     }
 
-    // 6. Guía de puntería sobre el plano de la cancha
+    // 6. Guía de puntería sobre el plano de la cancha (transformada con physicsToVisual)
     this._updateAimGuide(snap ? null : state.aim, state.aimGuideMode || "short");
 
-    // 7. Paletita de madera 3D
+    // 7. Paletita de madera 3D (transformada con physicsToVisual y physicsAngleToVisual)
     const paddle = snap ? snap.paddle : state.paddle;
     this._updatePaddle3D(paddle, state.timeSec || 0);
 
@@ -1829,17 +1888,19 @@ export class BoardRenderer {
             const t = i / count;
             const lx = seg.x1 + (seg.x2 - seg.x1) * t;
             const ly = seg.y1 + (seg.y2 - seg.y1) * t;
+            const vp = physicsToVisual(lx, ly, this.flipPerspective);
             const m = this.aimDotPool[dotIdx++];
             m.visible = true;
-            m.position.set(toWorldX(lx), 0.015, toWorldZ(ly));
+            m.position.set(toWorldX(vp.x), 0.015, toWorldZ(vp.y));
             m.scale.setScalar(seg.isBounce ? 0.85 : 1.05 - t * 0.25);
             m.material.opacity = baseAlpha * (1 - t * 0.6);
           }
         }
 
         if (mode === "full" && pred.hitPoint) {
+          const hvp = physicsToVisual(pred.hitPoint.x, pred.hitPoint.y, this.flipPerspective);
           this.aimHitRing.visible = true;
-          this.aimHitRing.position.set(toWorldX(pred.hitPoint.x), 0.016, toWorldZ(pred.hitPoint.y));
+          this.aimHitRing.position.set(toWorldX(hvp.x), 0.016, toWorldZ(hvp.y));
         }
       }
     }
@@ -1857,6 +1918,8 @@ export class BoardRenderer {
     }
 
     const { bx, by, angle, power, strikeProgress = 0, isStriking = false } = paddle;
+    const visBall = physicsToVisual(bx, by, this.flipPerspective);
+    const visAngle = physicsAngleToVisual(angle, this.flipPerspective);
     const clampedP = Math.max(0, Math.min(1, power));
 
     const pullback = (18 + Math.pow(clampedP, 0.92) * 78) * S;
@@ -1880,33 +1943,33 @@ export class BoardRenderer {
       jitterPerp = Math.cos(timeSec * 82) * amp;
     }
 
-    const dirX = Math.cos(angle);
-    const dirZ = Math.sin(angle);
+    const dirX = Math.cos(visAngle);
+    const dirZ = Math.sin(visAngle);
     const perpX = -dirZ;
     const perpZ = dirX;
 
-    const wx = toWorldX(bx) - dirX * (currentDist - jitterAxial) + perpX * jitterPerp;
-    const wz = toWorldZ(by) - dirZ * (currentDist - jitterAxial) + perpZ * jitterPerp;
+    const bwx = toWorldX(visBall.x);
+    const bwz = toWorldZ(visBall.y);
+    const wx = bwx - dirX * (currentDist - jitterAxial) + perpX * jitterPerp;
+    const wz = bwz - dirZ * (currentDist - jitterAxial) + perpZ * jitterPerp;
 
     this.paddleGroup.visible = true;
     this.paddleGroup.position.set(wx, PADDLE_Y, wz);
-    // En XZ de Three.js, rotation.y = -angle alinea +X local con (cos(angle), 0, sin(angle))
-    this.paddleGroup.rotation.y = -angle;
+    // En XZ de Three.js, rotation.y = -visAngle alinea +X local con (cos(visAngle), 0, sin(visAngle))
+    this.paddleGroup.rotation.y = -visAngle;
 
-    // Arco indicador de potencia detrás de la polca
+    // Arco indicador de potencia detrás de la polca (en espacio visual)
     if (!isStriking && clampedP > 0.04) {
       this.powerArcGroup.visible = true;
       const arcR = BALL_R + 0.12;
       const halfSweep = 0.68;
       const activeCount = Math.max(1, Math.round(clampedP * this.powerArcDots.length));
       const fillHex = clampedP > 0.84 ? 0xe35a3e : clampedP > 0.5 ? 0xe6ad44 : 0xf6ebd4;
-      const bwx = toWorldX(bx);
-      const bwz = toWorldZ(by);
 
       for (let i = 0; i < this.powerArcDots.length; i++) {
         const dot = this.powerArcDots[i];
         const frac = i / (this.powerArcDots.length - 1) - 0.5;
-        const a = angle + Math.PI + frac * 2 * halfSweep;
+        const a = visAngle + Math.PI + frac * 2 * halfSweep;
         dot.position.set(bwx + Math.cos(a) * arcR, 0.016, bwz + Math.sin(a) * arcR);
         const distFromMid = Math.abs(i - (this.powerArcDots.length - 1) * 0.5);
         const threshold = (activeCount - 1) * 0.5;

@@ -6,11 +6,16 @@
  * IA humana y estadísticas finales.
  */
 
-import { BOARD, FORMATIONS, PhysicsWorld, speedToDisplayKmh } from "./physics.js?v=7";
-import { BoardRenderer } from "./renderer.js?v=7";
-import { SoundEngine } from "./audio.js?v=7";
-import { HumanAI } from "./ai.js?v=7";
-import { OnlineMultiplayer } from "./multiplayer.js?v=7";
+import { BOARD, FORMATIONS, PhysicsWorld, speedToDisplayKmh } from "./physics.js?v=8";
+import {
+  BoardRenderer,
+  physicsToVisual,
+  visualToPhysics,
+  visualAngleToPhysics
+} from "./renderer.js?v=8";
+import { SoundEngine } from "./audio.js?v=8";
+import { HumanAI } from "./ai.js?v=8";
+import { OnlineMultiplayer } from "./multiplayer.js?v=8";
 
 const PREFS_KEY = "futbol_clavos_prefs_v2";
 const TIMED_MATCH_SECONDS = 180; // 3 minutos
@@ -606,16 +611,20 @@ class GameApp {
     }
 
     try {
-      const { code, config } = await this.multiplayer.joinRoom(rawCode, this._buildOnlineCallbacks());
+      const { code, config, roomData } = await this.multiplayer.joinRoom(rawCode, this._buildOnlineCallbacks());
       this.isAutoJoining = false;
       this.el.app.classList.remove("is-joining");
       this.el.joiningOverlay.classList.add("hidden");
 
-      this.startMatch("online", {
-        formation: config?.formation || "classic",
-        matchType: config?.matchType || "goals",
-        goalLimit: Number(config?.goalLimit || 5)
-      });
+      this.startMatch(
+        "online",
+        {
+          formation: config?.formation || "classic",
+          matchType: config?.matchType || "goals",
+          goalLimit: Number(config?.goalLimit || 5)
+        },
+        roomData
+      );
       this.showToast(`Conectado a ${code}. ¡Buen partido!`, 2400);
     } catch (err) {
       const msg = err?.message || "No se pudo unir a la sala.";
@@ -735,7 +744,7 @@ class GameApp {
   }
 
   /* ==================== INICIO / REINICIO DE PARTIDO ==================== */
-  startMatch(mode, config) {
+  startMatch(mode, config, initialRoomData = null) {
     this.mode = mode;
     this.isAutoJoining = false;
     this.matchConfig = {
@@ -754,8 +763,12 @@ class GameApp {
     this.renderer.setPerspectiveFlip(this._isFlipped());
     this.renderer.invalidateBoardCache();
 
-    this.scores = { p1: 0, p2: 0 };
-    this.currentTurn = 1;
+    this.scores = {
+      p1: initialRoomData?.scores?.p1 || 0,
+      p2: initialRoomData?.scores?.p2 || 0
+    };
+    this.currentTurn = initialRoomData?.turn || 1;
+    this.onlineSeq = initialRoomData?.actionSeq || 0;
     this.timeLeft = TIMED_MATCH_SECONDS;
     this.goldenGoal = false;
     this.winner = 0;
@@ -868,61 +881,83 @@ class GameApp {
       }
     });
 
-    canvas.addEventListener("pointerdown", (e) => {
-      if (e.button === 2) {
-        if (this.aim.active) this._cancelAim();
-        return;
-      }
-      if (this.phase === "replay") return;
-      this.audio.unlock();
-      if (!this._canLocalPlayerAct()) return;
-
-      const screenDist = this.renderer.screenDistToBall(e.clientX, e.clientY, this.world.ball);
-      const grabRadiusPx = e.pointerType === "touch" ? 76 : 58;
-
-      if (screenDist <= grabRadiusPx) {
-        this.aim.active = true;
-        this.aim.pointerId = e.pointerId;
-        this.aim.power = 0;
-        this.aim.angle = this.currentTurn === 1 ? 0 : Math.PI;
-        canvas.classList.add("is-aiming");
-        try {
-          canvas.setPointerCapture(e.pointerId);
-        } catch {
-          // Ignorar
+    canvas.addEventListener(
+      "pointerdown",
+      (e) => {
+        if (e.button === 2) {
+          if (this.aim.active) this._cancelAim();
+          return;
         }
-        this._updateAimFromPointer(e.clientX, e.clientY);
-      }
-    });
+        if (this.phase === "replay") return;
+        this.audio.unlock();
+        if (!this._canLocalPlayerAct()) return;
 
-    canvas.addEventListener("pointermove", (e) => {
-      if (!this.aim.active || e.pointerId !== this.aim.pointerId) return;
-      this._updateAimFromPointer(e.clientX, e.clientY);
-    });
+        // 1. Raycasting sobre y = 0 -> visualToPhysics antes de comprobar cercanía a la polca
+        const isPlayer2 = this._isFlipped();
+        const visTouch = this.renderer.clientToVisual(e.clientX, e.clientY);
+        const physTouch = visualToPhysics(visTouch.x, visTouch.y, isPlayer2);
+        const physDist = Math.hypot(physTouch.x - this.world.ball.x, physTouch.y - this.world.ball.y);
+        const screenDist = this.renderer.screenDistToBall(e.clientX, e.clientY, this.world.ball);
+
+        const isTouch = e.pointerType === "touch" || e.pointerType === "pen";
+        const grabPhysRadius = isTouch ? 135 : 88;
+        const grabScreenRadius = isTouch ? 96 : 64;
+
+        if (physDist <= grabPhysRadius || screenDist <= grabScreenRadius) {
+          e.preventDefault();
+          this.aim.active = true;
+          this.aim.pointerId = e.pointerId;
+          this.aim.power = 0;
+          this.aim.angle = visualAngleToPhysics(0, isPlayer2);
+          canvas.classList.add("is-aiming");
+          try {
+            canvas.setPointerCapture(e.pointerId);
+          } catch {
+            // Ignorar si el navegador no soporta capture
+          }
+          this._updateAimFromPointer(e.clientX, e.clientY);
+        }
+      },
+      { passive: false }
+    );
+
+    canvas.addEventListener(
+      "pointermove",
+      (e) => {
+        if (!this.aim.active || e.pointerId !== this.aim.pointerId) return;
+        e.preventDefault();
+        this._updateAimFromPointer(e.clientX, e.clientY);
+      },
+      { passive: false }
+    );
 
     const releasePointer = (e) => {
       if (!this.aim.active || e.pointerId !== this.aim.pointerId) return;
+      e.preventDefault();
       this.audio.unlock();
       this._updateAimFromPointer(e.clientX, e.clientY);
 
       const power = this.aim.power;
-      const angle = this.aim.angle;
+      const physicsAngle = this.aim.angle;
       this._cancelAim();
 
       if (power >= 0.04) {
-        this._executeHumanShot(angle, power);
+        this._executeHumanShot(physicsAngle, power);
       }
     };
 
-    canvas.addEventListener("pointerup", releasePointer);
+    canvas.addEventListener("pointerup", releasePointer, { passive: false });
     canvas.addEventListener("pointercancel", () => this._cancelAim());
   }
 
   _updateAimFromPointer(clientX, clientY) {
-    const pt = this.renderer.clientToLogical(clientX, clientY);
-    const dx = this.world.ball.x - pt.x;
-    const dy = this.world.ball.y - pt.y;
-    const dist = Math.hypot(dx, dy);
+    const isPlayer2 = this._isFlipped();
+    // Calcular el arrastre en espacio visual (tirar hacia atrás desde la polca en pantalla)
+    const visPtr = this.renderer.clientToVisual(clientX, clientY);
+    const visBall = physicsToVisual(this.world.ball.x, this.world.ball.y, isPlayer2);
+    const visDx = visBall.x - visPtr.x;
+    const visDy = visBall.y - visPtr.y;
+    const dist = Math.hypot(visDx, visDy);
 
     const deadzone = 14;
     const maxPull = 165;
@@ -932,7 +967,9 @@ class GameApp {
       return;
     }
 
-    this.aim.angle = Math.atan2(dy, dx);
+    // Convertir el ángulo visual a ángulo de física (invirtiendo 180° para J2) antes de simular y enviar a Firebase
+    const visualAngle = Math.atan2(visDy, visDx);
+    this.aim.angle = visualAngleToPhysics(visualAngle, isPlayer2);
     this.aim.power = Math.max(0, Math.min(1, (dist - deadzone) / (maxPull - deadzone)));
   }
 

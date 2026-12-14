@@ -232,6 +232,8 @@ export class OnlineMultiplayer {
       // Solicitud de revancha
       if (data.rematchSeq && data.rematchSeq > this.lastRematchSeq) {
         this.lastRematchSeq = data.rematchSeq;
+        this.lastProcessedSeq = 0;
+        this.lastProcessedFinalSeq = 0;
         if (data.rematchBy !== this.playerNum && this.callbacks.onRemoteRematch) {
           this.callbacks.onRemoteRematch(data);
         }
@@ -240,11 +242,14 @@ export class OnlineMultiplayer {
   }
 
   /**
-   * Publica el disparo del jugador actual para que el rival reproduzca la jugada al instante.
+   * Publica el disparo del jugador actual en coordenadas canónicas de FÍSICA
+   * (startX, startY, angle normalizado a [-PI, PI], power) para que ambos clientes
+   * simulen exactamente la misma trayectoria y la rendericen según su propia perspectiva.
    */
   async sendShot({ seq, startX, startY, angle, power }) {
     if (!this.roomRef || !this.fbDb) return;
     this.lastProcessedSeq = Math.max(this.lastProcessedSeq, seq);
+    const normalizedAngle = Math.atan2(Math.sin(angle), Math.cos(angle));
     const { update } = this.fbDb;
     await update(this.roomRef, {
       actionSeq: seq,
@@ -254,7 +259,7 @@ export class OnlineMultiplayer {
         player: this.playerNum,
         startX: Number(startX.toFixed(2)),
         startY: Number(startY.toFixed(2)),
-        angle: Number(angle.toFixed(5)),
+        angle: Number(normalizedAngle.toFixed(5)),
         power: Number(power.toFixed(4)),
         timestamp: Date.now()
       }
@@ -314,9 +319,12 @@ export class OnlineMultiplayer {
     if (!this.roomRef || !this.fbDb) return;
     const nextRematch = this.lastRematchSeq + 1;
     this.lastRematchSeq = nextRematch;
+    this.lastProcessedSeq = 0;
+    this.lastProcessedFinalSeq = 0;
     const { update } = this.fbDb;
     await update(this.roomRef, {
       turn: 1,
+      actionSeq: 0,
       scores: { p1: 0, p2: 0 },
       rematchSeq: nextRematch,
       rematchBy: this.playerNum,
