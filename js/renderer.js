@@ -304,35 +304,41 @@ export class BoardRenderer {
     this.texNet.wrapS = THREE.RepeatWrapping;
     this.texNet.wrapT = THREE.RepeatWrapping;
 
-    // Materiales livianos de reflejo espejo (solo visibles cuando la cancha activa es Parquet)
-    this.texNailReflNeutral = this._createNailReflectionTexture(null);
-    this.texNailReflBlue = this._createNailReflectionTexture("rgba(62, 148, 240, 0.72)");
-    this.texNailReflRed = this._createNailReflectionTexture("rgba(235, 86, 72, 0.72)");
-    this.matNailReflNeutral = new THREE.MeshBasicMaterial({
-      map: this.texNailReflNeutral,
+    // Mapa vertical 1x64 de desvanecimiento suave para el reflejo real invertido sobre el Parquet
+    this.texMirrorFade = this._createMirrorFadeAlphaMap();
+
+    // Materiales 3D livianos (MeshBasicMaterial) para reflejo invertido real sobre Parquet:
+    // reflejan el objeto iluminado (no en sombra invertida) con desvanecimiento suave y mínimo costo GPU
+    this.matMirrorShaft = new THREE.MeshBasicMaterial({
+      color: 0xdce2e8,
+      alphaMap: this.texMirrorFade,
       transparent: true,
-      opacity: 0.13,
-      depthWrite: false
+      opacity: 0.28,
+      depthWrite: true
     });
-    this.matNailReflBlue = new THREE.MeshBasicMaterial({
-      map: this.texNailReflBlue,
+    this.matMirrorNeck = new THREE.MeshBasicMaterial({
+      color: 0xd2d8de,
+      transparent: true,
+      opacity: 0.18,
+      depthWrite: true
+    });
+    this.matMirrorHead = new THREE.MeshBasicMaterial({
+      color: 0xe4e9ee,
       transparent: true,
       opacity: 0.14,
-      depthWrite: false
+      depthWrite: true
     });
-    this.matNailReflRed = new THREE.MeshBasicMaterial({
-      map: this.texNailReflRed,
+    this.matMirrorBlue = new THREE.MeshBasicMaterial({
+      color: 0x358ee8,
       transparent: true,
-      opacity: 0.14,
-      depthWrite: false
+      opacity: 0.28,
+      depthWrite: true
     });
-    this.texBallRefl = this._createBallReflectionTexture();
-    this.matBallRefl = new THREE.MeshBasicMaterial({
-      map: this.texBallRefl,
-      color: 0xf0ebe0,
+    this.matMirrorRed = new THREE.MeshBasicMaterial({
+      color: 0xeb4e3e,
       transparent: true,
-      opacity: 0.15,
-      depthWrite: false
+      opacity: 0.28,
+      depthWrite: true
     });
 
     // Textura de desgaste y sombreado sutil alrededor de la base de cada clavo
@@ -442,6 +448,8 @@ export class BoardRenderer {
     // Materiales de pelota/canica (Fútbol clásica por defecto + Ojo de gato + Acero claro + Azul)
     const soccerBundle = this._createSoccerBallBundle(512, 256);
     soccerBundle.map.anisotropy = maxAniso;
+    const texCatEyeSwirl = this._createMarbleSwirlTexture("cat-eye");
+    const texBlueSwirl = this._createMarbleSwirlTexture("blue");
 
     const matSoccer = new THREE.MeshStandardMaterial({
       map: soccerBundle.map,
@@ -454,7 +462,7 @@ export class BoardRenderer {
 
     const matCatEye = new THREE.MeshPhysicalMaterial({
       color: 0xffe49e,
-      map: this._createMarbleSwirlTexture("cat-eye"),
+      map: texCatEyeSwirl,
       roughness: 0.05,
       metalness: 0.04,
       clearcoat: 1.0,
@@ -477,7 +485,7 @@ export class BoardRenderer {
 
     const matGlassBlue = new THREE.MeshPhysicalMaterial({
       color: 0x2f8cf0,
-      map: this._createMarbleSwirlTexture("blue"),
+      map: texBlueSwirl,
       roughness: 0.05,
       metalness: 0.08,
       clearcoat: 1.0,
@@ -495,6 +503,43 @@ export class BoardRenderer {
       // Alias de respaldo para preferencias heredadas
       "classic-marble": matCatEye,
       "ivory-white": matSoccer
+    };
+
+    // Materiales livianos de reflejo real invertido de la pelota sobre Parquet (conservan diseño y rotación)
+    const matMirrorSoccer = new THREE.MeshBasicMaterial({
+      map: soccerBundle.map,
+      color: 0xf4f0e8,
+      transparent: true,
+      opacity: 0.25,
+      depthWrite: true
+    });
+    const matMirrorCatEye = new THREE.MeshBasicMaterial({
+      color: 0xffdf8e,
+      map: texCatEyeSwirl,
+      transparent: true,
+      opacity: 0.25,
+      depthWrite: true
+    });
+    const matMirrorChrome = new THREE.MeshBasicMaterial({
+      color: 0xe8f0f8,
+      transparent: true,
+      opacity: 0.26,
+      depthWrite: true
+    });
+    const matMirrorGlassBlue = new THREE.MeshBasicMaterial({
+      color: 0x4ca2f8,
+      map: texBlueSwirl,
+      transparent: true,
+      opacity: 0.25,
+      depthWrite: true
+    });
+    this.mirrorBallMaterials = {
+      "classic-soccer": matMirrorSoccer,
+      "cat-eye": matMirrorCatEye,
+      "chrome-steel": matMirrorChrome,
+      "glass-blue": matMirrorGlassBlue,
+      "classic-marble": matMirrorCatEye,
+      "ivory-white": matMirrorSoccer
     };
 
     // Colores base limpios para restaurar al limpiar el polvo de la cancha de tierra
@@ -824,76 +869,22 @@ export class BoardRenderer {
   }
 
   /**
-   * Textura liviana de reflejo vertical suave de un clavo sobre el barniz encerado del Parquet.
+   * Mapa vertical 1x64 de desvanecimiento suave (alphaMap) para el reflejo invertido de los clavos:
+   * nítido en la base de contacto con el parquet (v = 0, abajo del canvas con flipY=true) y
+   * difuminándose suavemente hacia la cabeza reflejada (v = 1, arriba del canvas).
    */
-  _createNailReflectionTexture(accentColor = null) {
-    const w = 48;
-    const h = 112;
+  _createMirrorFadeAlphaMap() {
     const c = document.createElement("canvas");
-    c.width = w;
-    c.height = h;
+    c.width = 2;
+    c.height = 64;
     const ctx = c.getContext("2d");
-    const cx = w * 0.5;
-
-    ctx.clearRect(0, 0, w, h);
-
-    // Suave brillo de la arandela de equipo en la base del reflejo (solo clavos de jugadores/arcos)
-    if (accentColor) {
-      const rg = ctx.createRadialGradient(cx, 12, 2, cx, 14, 17);
-      rg.addColorStop(0, accentColor);
-      rg.addColorStop(1, "rgba(0,0,0,0)");
-      ctx.fillStyle = rg;
-      ctx.fillRect(0, 0, w, 34);
-    }
-
-    // Estela metálica esbelta del vástago reflejada hacia abajo/cámara con desvanecimiento suave
-    const sg = ctx.createLinearGradient(0, 6, 0, h - 8);
-    sg.addColorStop(0, "rgba(232, 236, 240, 0.92)");
-    sg.addColorStop(0.45, "rgba(215, 220, 226, 0.58)");
-    sg.addColorStop(0.82, "rgba(200, 205, 212, 0.24)");
-    sg.addColorStop(1, "rgba(200, 205, 212, 0)");
-
-    ctx.save();
-    ctx.filter = "blur(2.2px)";
-    ctx.fillStyle = sg;
-    ctx.fillRect(cx - 5.2, 8, 10.4, h - 18);
-
-    // Brillo suave y difuso de la cabeza del clavo al final del reflejo
-    const hg = ctx.createRadialGradient(cx, h - 22, 1, cx, h - 22, 13);
-    hg.addColorStop(0, "rgba(244, 246, 250, 0.52)");
-    hg.addColorStop(1, "rgba(244, 246, 250, 0)");
-    ctx.fillStyle = hg;
-    ctx.fillRect(cx - 14, h - 36, 28, 28);
-    ctx.restore();
-
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
-  }
-
-  /**
-   * Textura liviana de reflejo difuminado de la pelota sobre el piso encerado de Parquet.
-   */
-  _createBallReflectionTexture() {
-    const s = 64;
-    const c = document.createElement("canvas");
-    c.width = s;
-    c.height = s;
-    const ctx = c.getContext("2d");
-    const cx = s * 0.5;
-    const cy = s * 0.5;
-
-    const g = ctx.createRadialGradient(cx, cy - 4, 2, cx, cy, s * 0.46);
-    g.addColorStop(0, "rgba(255, 255, 255, 0.95)");
-    g.addColorStop(0.42, "rgba(255, 255, 255, 0.62)");
-    g.addColorStop(0.75, "rgba(255, 255, 255, 0.2)");
-    g.addColorStop(1, "rgba(255, 255, 255, 0)");
+    const g = ctx.createLinearGradient(0, 0, 0, 64);
+    g.addColorStop(0, "rgb(52, 52, 52)"); // v = 1 (extremo profundo del vástago reflejado)
+    g.addColorStop(0.45, "rgb(142, 142, 142)");
+    g.addColorStop(1, "rgb(255, 255, 255)"); // v = 0 (contacto con el suelo barnizado)
     ctx.fillStyle = g;
-    ctx.fillRect(0, 0, s, s);
-
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
+    ctx.fillRect(0, 0, 2, 64);
+    return new THREE.CanvasTexture(c);
   }
 
   /**
@@ -2481,9 +2472,10 @@ export class BoardRenderer {
     tableMesh.rotation.x = -Math.PI / 2;
     tableMesh.position.y = -SLAB_THICKNESS - 0.004;
     tableMesh.receiveShadow = true;
+    tableMesh.renderOrder = -2;
     this.scene.add(tableMesh);
 
-    // 2. Cuerpo sólido grueso del tablero de madera barnizada
+    // 2. Cuerpo sólido grueso del tablero de madera barnizada (tapa superior abierta solo en Parquet para reflejo 3D)
     const woodMat = new THREE.MeshStandardMaterial({
       map: this.frameWoodBundle.map,
       bumpMap: this.frameWoodBundle.bumpMap,
@@ -2493,13 +2485,16 @@ export class BoardRenderer {
       metalness: 0.05,
       envMapIntensity: 0.85
     });
+    this.slabTopMat = woodMat.clone();
+    this.slabTopMat.visible = this.fieldType !== "parquet";
     const slabMesh = new THREE.Mesh(
       new THREE.BoxGeometry(BOARD_W_3D, SLAB_THICKNESS, BOARD_H_3D),
-      woodMat
+      [woodMat, woodMat, this.slabTopMat, woodMat, woodMat, woodMat]
     );
     slabMesh.position.y = -SLAB_THICKNESS * 0.5;
     slabMesh.castShadow = true;
     slabMesh.receiveShadow = true;
+    slabMesh.renderOrder = -2;
     this.scene.add(slabMesh);
 
     // 3. Superficie de la cancha (dinámica según FIELD_CONFIGS)
@@ -2517,13 +2512,25 @@ export class BoardRenderer {
       metalness: 0.02,
       clearcoat: fcVis.clearcoat || 0,
       clearcoatRoughness: fcVis.clearcoatRoughness ?? 0.5,
-      envMapIntensity: fcVis.envMapIntensity
+      envMapIntensity: fcVis.envMapIntensity,
+      depthWrite: this.fieldType !== "parquet"
     });
     this.pitchMesh = new THREE.Mesh(new THREE.PlaneGeometry(BOARD_W_3D, BOARD_H_3D), this.pitchMat);
     this.pitchMesh.rotation.x = -Math.PI / 2;
     this.pitchMesh.position.y = 0.002;
     this.pitchMesh.receiveShadow = true;
+    this.pitchMesh.renderOrder = -1;
     this.scene.add(this.pitchMesh);
+
+    // Grupo de reflejo 3D invertido real (scale.y = -0.82) visible únicamente en cancha Parquet
+    this.parquetMirrorGroup = new THREE.Group();
+    this.parquetMirrorGroup.scale.set(1, -0.82, 1);
+    this.parquetMirrorGroup.visible = this.fieldType === "parquet";
+    this.mirrorPostsGroup = new THREE.Group();
+    this.mirrorNailsGroup = new THREE.Group();
+    this.parquetMirrorGroup.add(this.mirrorPostsGroup);
+    this.parquetMirrorGroup.add(this.mirrorNailsGroup);
+    this.scene.add(this.parquetMirrorGroup);
 
     // 4. Marco de madera elevado con bordes suavemente biselados y veta alineada en los 4 listones
     const railMat = new THREE.MeshStandardMaterial({
@@ -2647,33 +2654,17 @@ export class BoardRenderer {
     const postWearGeo = new THREE.CircleGeometry(0.14, 16);
     postWearGeo.rotateX(-Math.PI / 2);
 
-    // Plano liviano compartido de reflejo espejo para los clavos del borde (solo visible en Parquet)
-    const postReflGeo = new THREE.PlaneGeometry(0.14, 0.34);
-    postReflGeo.rotateX(-Math.PI / 2);
-    postReflGeo.translate(0, 0, 0.16);
-    this.postReflectionMeshes = [];
-    const showParquetRefl = this.fieldType === "parquet";
-
     const postRand = mulberry32(4177);
     for (const p of this.world.posts) {
+      const wx = toWorldX(p.x);
+      const wz = toWorldZ(p.y);
       const grp = new THREE.Group();
-      grp.position.set(toWorldX(p.x), 0, toWorldZ(p.y));
+      grp.position.set(wx, 0, wz);
 
       const pIdx = Math.floor(postRand() * this.nailMetalPool.length);
       const wear = new THREE.Mesh(postWearGeo, this.matNailWear);
       wear.position.y = 0.0038;
       grp.add(wear);
-
-      const reflMat = p.isGoalPost
-        ? p.goalSide === 1
-          ? this.matNailReflBlue
-          : this.matNailReflRed
-        : this.matNailReflNeutral;
-      const postRefl = new THREE.Mesh(postReflGeo, reflMat);
-      postRefl.position.y = 0.0046;
-      postRefl.visible = showParquetRefl;
-      grp.add(postRefl);
-      this.postReflectionMeshes.push(postRefl);
 
       const shaft = new THREE.Mesh(shaftGeo, this.nailShaftPool[pIdx]);
       shaft.position.y = POST_HEIGHT * 0.5;
@@ -2686,11 +2677,12 @@ export class BoardRenderer {
       neck.castShadow = true;
       grp.add(neck);
 
+      const headRotY = postRand() * Math.PI * 2;
+      const headTiltX = (postRand() - 0.5) * 0.035;
+      const headTiltZ = (postRand() - 0.5) * 0.035;
       const head = new THREE.Mesh(headGeo, this.nailMetalPool[pIdx]);
       head.position.y = POST_HEIGHT;
-      head.rotation.y = postRand() * Math.PI * 2;
-      head.rotation.x = (postRand() - 0.5) * 0.035;
-      head.rotation.z = (postRand() - 0.5) * 0.035;
+      head.rotation.set(headTiltX, headRotY, headTiltZ);
       head.castShadow = true;
       grp.add(head);
 
@@ -2708,6 +2700,35 @@ export class BoardRenderer {
       }
 
       this.scene.add(grp);
+
+      // Reflejo 3D invertido real de cada clavo del perímetro (solo visible en Parquet)
+      const mGrp = new THREE.Group();
+      mGrp.position.set(wx, 0, wz);
+
+      if (p.isGoalPost) {
+        const mRing = new THREE.Mesh(ringGeo, p.goalSide === 1 ? this.matMirrorBlue : this.matMirrorRed);
+        mRing.position.y = 0.007;
+        mRing.renderOrder = -1;
+        mGrp.add(mRing);
+      }
+
+      const mShaft = new THREE.Mesh(shaftGeo, this.matMirrorShaft);
+      mShaft.position.y = POST_HEIGHT * 0.5;
+      mShaft.renderOrder = -1;
+      mGrp.add(mShaft);
+
+      const mNeck = new THREE.Mesh(neckGeo, this.matMirrorNeck);
+      mNeck.position.y = POST_HEIGHT - 0.014;
+      mNeck.renderOrder = -1;
+      mGrp.add(mNeck);
+
+      const mHead = new THREE.Mesh(headGeo, this.matMirrorHead);
+      mHead.position.y = POST_HEIGHT;
+      mHead.rotation.set(headTiltX, headRotY, headTiltZ);
+      mHead.renderOrder = -1;
+      mGrp.add(mHead);
+
+      this.mirrorPostsGroup.add(mGrp);
     }
 
     // 2. Clavos traseros de los arcos + travesaños superiores proporcionados
@@ -2883,6 +2904,9 @@ export class BoardRenderer {
     if (this.nailsGroup) {
       this.scene.remove(this.nailsGroup);
     }
+    if (this.mirrorNailsGroup) {
+      this.mirrorNailsGroup.clear();
+    }
     this.nailsGroup = new THREE.Group();
     this.nailRingEntries = [];
     this.nailEntriesById = new Map();
@@ -2896,17 +2920,13 @@ export class BoardRenderer {
     const nailWearGeo = new THREE.CircleGeometry(0.135, 16);
     nailWearGeo.rotateX(-Math.PI / 2);
 
-    // Plano liviano de reflejo en el suelo encerado (solo visible cuando fieldType === "parquet")
-    const nailReflGeo = new THREE.PlaneGeometry(0.13, 0.31);
-    nailReflGeo.rotateX(-Math.PI / 2);
-    nailReflGeo.translate(0, 0, 0.145);
-    const showParquetRefl = this.fieldType === "parquet";
-
     const nailRand = mulberry32(90210);
     for (const n of this.world.nails) {
       const vp = physicsToVisual(n.x, n.y, this.flipPerspective);
+      const wx = toWorldX(vp.x);
+      const wz = toWorldZ(vp.y);
       const grp = new THREE.Group();
-      grp.position.set(toWorldX(vp.x), 0, toWorldZ(vp.y));
+      grp.position.set(wx, 0, wz);
 
       const matIdx = Math.floor(nailRand() * this.nailMetalPool.length);
       const nailMat = this.nailMetalPool[matIdx];
@@ -2916,12 +2936,6 @@ export class BoardRenderer {
       const wearHalo = new THREE.Mesh(nailWearGeo, this.matNailWear);
       wearHalo.position.y = 0.0038;
       grp.add(wearHalo);
-
-      // Reflejo espejo liviano hacia abajo sobre el barniz del Parquet
-      const reflMesh = new THREE.Mesh(nailReflGeo, this._teamReflMaterial(n.team));
-      reflMesh.position.y = 0.0046;
-      reflMesh.visible = showParquetRefl;
-      grp.add(reflMesh);
 
       // Arandela / marca de equipo discreta abrazando la base (Azul = local, Rojo = rival)
       const ring = new THREE.Mesh(ringGeo, this._teamMaterial(n.team));
@@ -2935,23 +2949,6 @@ export class BoardRenderer {
       const baseRz = (nailRand() - 0.5) * 0.028;
       stem.rotation.x = baseRx;
       stem.rotation.z = baseRz;
-
-      const entry = {
-        mesh: ring,
-        reflMesh,
-        grp,
-        stem,
-        nail: n,
-        team: n.team,
-        baseRx,
-        baseRz,
-        vibAmp: 0,
-        vibPhase: 0,
-        vibDirX: 1,
-        vibDirZ: 0
-      };
-      this.nailRingEntries.push(entry);
-      this.nailEntriesById.set(n.id, entry);
 
       const shaft = new THREE.Mesh(shaftGeo, shaftMat);
       shaft.position.y = NAIL_HEIGHT * 0.5;
@@ -2984,6 +2981,57 @@ export class BoardRenderer {
 
       grp.add(stem);
       this.nailsGroup.add(grp);
+
+      // Reflejo 3D invertido real del clavo (arandela, vástago con fade vertical, cuello y cabeza)
+      const mirrorGrp = new THREE.Group();
+      mirrorGrp.position.set(wx, 0, wz);
+
+      const mirrorRing = new THREE.Mesh(ringGeo, this._teamMirrorMaterial(n.team));
+      mirrorRing.position.y = 0.007;
+      mirrorRing.renderOrder = -1;
+      mirrorGrp.add(mirrorRing);
+
+      const mirrorStem = new THREE.Group();
+      mirrorStem.rotation.x = baseRx;
+      mirrorStem.rotation.z = baseRz;
+
+      const mShaft = new THREE.Mesh(shaftGeo, this.matMirrorShaft);
+      mShaft.position.y = NAIL_HEIGHT * 0.5;
+      mShaft.renderOrder = -1;
+      mirrorStem.add(mShaft);
+
+      const mNeck = new THREE.Mesh(neckGeo, this.matMirrorNeck);
+      mNeck.position.y = NAIL_HEIGHT - 0.014;
+      mNeck.renderOrder = -1;
+      mirrorStem.add(mNeck);
+
+      const mHead = new THREE.Mesh(headGeo, this.matMirrorHead);
+      mHead.position.y = NAIL_HEIGHT;
+      mHead.rotation.set(headTiltX, headRotY, headTiltZ);
+      mHead.renderOrder = -1;
+      mirrorStem.add(mHead);
+
+      mirrorGrp.add(mirrorStem);
+      this.mirrorNailsGroup.add(mirrorGrp);
+
+      const entry = {
+        mesh: ring,
+        mirrorRing,
+        mirrorGrp,
+        mirrorStem,
+        grp,
+        stem,
+        nail: n,
+        team: n.team,
+        baseRx,
+        baseRz,
+        vibAmp: 0,
+        vibPhase: 0,
+        vibDirX: 1,
+        vibDirZ: 0
+      };
+      this.nailRingEntries.push(entry);
+      this.nailEntriesById.set(n.id, entry);
     }
 
     this.scene.add(this.nailsGroup);
@@ -2996,35 +3044,21 @@ export class BoardRenderer {
     return isBlue ? this.matTeamBlue : this.matTeamRed;
   }
 
-  _teamReflMaterial(team) {
+  _teamMirrorMaterial(team) {
     const isBlue = this.flipPerspective ? team === 2 : team === 1;
-    return isBlue ? this.matNailReflBlue : this.matNailReflRed;
+    return isBlue ? this.matMirrorBlue : this.matMirrorRed;
   }
 
   _syncParquetReflections() {
     const isParquet = this.fieldType === "parquet";
-    const { backX, backZ } = this._cameraBasisForOrientation();
-    const reflRotY = Math.atan2(backX, backZ);
-
-    if (this.nailRingEntries) {
-      for (let i = 0; i < this.nailRingEntries.length; i++) {
-        const rm = this.nailRingEntries[i].reflMesh;
-        if (rm) {
-          rm.visible = isParquet;
-          rm.rotation.y = reflRotY;
-        }
-      }
+    if (this.pitchMat) {
+      this.pitchMat.depthWrite = !isParquet;
     }
-    if (this.postReflectionMeshes) {
-      for (let i = 0; i < this.postReflectionMeshes.length; i++) {
-        const pm = this.postReflectionMeshes[i];
-        pm.visible = isParquet;
-        pm.rotation.y = reflRotY;
-      }
+    if (this.slabTopMat) {
+      this.slabTopMat.visible = !isParquet;
     }
-    if (this.ballReflectionMesh) {
-      this.ballReflectionMesh.visible = isParquet;
-      this.ballReflectionMesh.rotation.y = reflRotY;
+    if (this.parquetMirrorGroup) {
+      this.parquetMirrorGroup.visible = isParquet;
     }
   }
 
@@ -3032,10 +3066,15 @@ export class BoardRenderer {
     if (this.nailRingEntries) {
       for (const item of this.nailRingEntries) {
         const vp = physicsToVisual(item.nail.x, item.nail.y, this.flipPerspective);
-        item.grp.position.set(toWorldX(vp.x), 0, toWorldZ(vp.y));
+        const wx = toWorldX(vp.x);
+        const wz = toWorldZ(vp.y);
+        item.grp.position.set(wx, 0, wz);
         item.mesh.material = this._teamMaterial(item.team);
-        if (item.reflMesh) {
-          item.reflMesh.material = this._teamReflMaterial(item.team);
+        if (item.mirrorGrp) {
+          item.mirrorGrp.position.set(wx, 0, wz);
+        }
+        if (item.mirrorRing) {
+          item.mirrorRing.material = this._teamMirrorMaterial(item.team);
         }
       }
     }
@@ -3067,13 +3106,12 @@ export class BoardRenderer {
     this.scene.add(this.ballMesh);
     this.currentMarbleStyle = "classic-soccer";
 
-    // Reflejo espejo liviano de la pelota proyectado sobre el Parquet (1 solo quad)
-    const ballReflGeo = new THREE.PlaneGeometry(BALL_R * 2.15, BALL_R * 2.5);
-    ballReflGeo.rotateX(-Math.PI / 2);
-    this.ballReflectionMesh = new THREE.Mesh(ballReflGeo, this.matBallRefl);
-    this.ballReflectionMesh.position.set(0, 0.0048, 0.05);
-    this.ballReflectionMesh.visible = this.fieldType === "parquet";
-    this.scene.add(this.ballReflectionMesh);
+    // Reflejo 3D invertido real de la pelota dentro de parquetMirrorGroup (gira y se espeja en tiempo real)
+    const mirrorGeo = new THREE.SphereGeometry(BALL_R, 26, 18);
+    this.ballMirrorMesh = new THREE.Mesh(mirrorGeo, this.mirrorBallMaterials["classic-soccer"]);
+    this.ballMirrorMesh.position.set(0, BALL_R, 0);
+    this.ballMirrorMesh.renderOrder = -1;
+    this.parquetMirrorGroup.add(this.ballMirrorMesh);
   }
 
   _buildPaddle() {
@@ -3340,6 +3378,11 @@ export class BoardRenderer {
           entry.stem.rotation.x = entry.baseRx;
           entry.stem.rotation.z = entry.baseRz;
           entry.stem.position.set(0, 0, 0);
+        }
+        if (entry.mirrorStem) {
+          entry.mirrorStem.rotation.x = entry.baseRx;
+          entry.mirrorStem.rotation.z = entry.baseRz;
+          entry.mirrorStem.position.set(0, 0, 0);
         }
       }
     }
@@ -3902,15 +3945,30 @@ export class BoardRenderer {
           entry.vibPhase += fxDt * 88; // ~14 Hz vibración metálica rápida
           entry.vibAmp *= Math.exp(-22 * fxDt); // Amortiguado en ~150 ms
           const osc = Math.sin(entry.vibPhase) * entry.vibAmp;
-          entry.stem.rotation.x = entry.baseRx + osc * entry.vibDirZ;
-          entry.stem.rotation.z = entry.baseRz - osc * entry.vibDirX;
-          entry.stem.position.x = osc * entry.vibDirX * 0.05;
-          entry.stem.position.z = osc * entry.vibDirZ * 0.05;
+          const rx = entry.baseRx + osc * entry.vibDirZ;
+          const rz = entry.baseRz - osc * entry.vibDirX;
+          const px = osc * entry.vibDirX * 0.05;
+          const pz = osc * entry.vibDirZ * 0.05;
+          entry.stem.rotation.x = rx;
+          entry.stem.rotation.z = rz;
+          entry.stem.position.x = px;
+          entry.stem.position.z = pz;
+          if (entry.mirrorStem) {
+            entry.mirrorStem.rotation.x = rx;
+            entry.mirrorStem.rotation.z = rz;
+            entry.mirrorStem.position.x = px;
+            entry.mirrorStem.position.z = pz;
+          }
         } else if (entry.vibAmp > 0) {
           entry.vibAmp = 0;
           entry.stem.rotation.x = entry.baseRx;
           entry.stem.rotation.z = entry.baseRz;
           entry.stem.position.set(0, 0, 0);
+          if (entry.mirrorStem) {
+            entry.mirrorStem.rotation.x = entry.baseRx;
+            entry.mirrorStem.rotation.z = entry.baseRz;
+            entry.mirrorStem.position.set(0, 0, 0);
+          }
         }
       }
     }
@@ -3960,6 +4018,9 @@ export class BoardRenderer {
     const resolvedStyle = this.marbleMaterials[style] ? style : "classic-soccer";
     if (this.currentMarbleStyle !== resolvedStyle) {
       this.ballMesh.material = this.marbleMaterials[resolvedStyle];
+      if (this.ballMirrorMesh && this.mirrorBallMaterials[resolvedStyle]) {
+        this.ballMirrorMesh.material = this.mirrorBallMaterials[resolvedStyle];
+      }
       this.currentMarbleStyle = resolvedStyle;
       this._applyBallDirtTint();
     }
@@ -3984,39 +4045,10 @@ export class BoardRenderer {
     const ballWorldZ = toWorldZ(ballVis.y);
     this.ballMesh.position.set(ballWorldX, BALL_R, ballWorldZ);
 
-    // Reflejo espejo liviano de la pelota y ajuste de longitud de reflejo de clavos (solo en Parquet)
-    if (this.ballReflectionMesh && this.fieldType === "parquet") {
-      const { backX, backZ } = this._cameraBasisForOrientation();
-      const perspFactor = Math.max(0.18, Math.cos(this.camElevation));
-      const offset = 0.085 * perspFactor;
-      this.ballReflectionMesh.visible = true;
-      this.ballReflectionMesh.position.set(ballWorldX + backX * offset, 0.0048, ballWorldZ + backZ * offset);
-      this.ballReflectionMesh.scale.set(1, 1, 0.72 + perspFactor * 0.55);
-      const reflTint =
-        resolvedStyle === "classic-soccer"
-          ? 0xf0ebe0
-          : resolvedStyle === "cat-eye" || resolvedStyle === "classic-marble"
-            ? 0xf2be5c
-            : resolvedStyle === "chrome-steel"
-              ? 0xe4eef8
-              : 0x6ab4f5;
-      this.matBallRefl.color.setHex(reflTint);
-
-      if (Math.abs(perspFactor - (this._lastReflPersp || 0)) > 0.015) {
-        this._lastReflPersp = perspFactor;
-        const nailScaleZ = 0.22 + perspFactor * 1.42;
-        if (this.nailRingEntries) {
-          for (let i = 0; i < this.nailRingEntries.length; i++) {
-            const rm = this.nailRingEntries[i].reflMesh;
-            if (rm) rm.scale.set(1, 1, nailScaleZ);
-          }
-        }
-        if (this.postReflectionMeshes) {
-          for (let i = 0; i < this.postReflectionMeshes.length; i++) {
-            this.postReflectionMeshes[i].scale.set(1, 1, nailScaleZ);
-          }
-        }
-      }
+    // Sincronizar reflejo 3D invertido real de la pelota (posición y rotación exacta sobre Parquet)
+    if (this.ballMirrorMesh && this.fieldType === "parquet") {
+      this.ballMirrorMesh.position.set(ballWorldX, BALL_R, ballWorldZ);
+      this.ballMirrorMesh.quaternion.copy(this.ballMesh.quaternion);
     }
 
     // 3. Actualizar hilos elásticos 3D y mallas de los arcos
