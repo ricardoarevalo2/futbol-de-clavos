@@ -6,11 +6,11 @@
  * IA humana y estadísticas finales.
  */
 
-import { BOARD, FORMATIONS, PhysicsWorld, speedToDisplayKmh } from "./physics.js?v=6";
-import { BoardRenderer } from "./renderer.js?v=6";
-import { SoundEngine } from "./audio.js?v=6";
-import { HumanAI } from "./ai.js?v=6";
-import { OnlineMultiplayer } from "./multiplayer.js?v=6";
+import { BOARD, FORMATIONS, PhysicsWorld, speedToDisplayKmh } from "./physics.js?v=7";
+import { BoardRenderer } from "./renderer.js?v=7";
+import { SoundEngine } from "./audio.js?v=7";
+import { HumanAI } from "./ai.js?v=7";
+import { OnlineMultiplayer } from "./multiplayer.js?v=7";
 
 const PREFS_KEY = "futbol_clavos_prefs_v2";
 const TIMED_MATCH_SECONDS = 180; // 3 minutos

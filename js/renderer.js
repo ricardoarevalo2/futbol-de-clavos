@@ -13,8 +13,9 @@
  * - Efectos 3D: ondas/destellos metálicos, estela suave en tiros potentes, micro-vibración y confeti 3D
  */
 
-import * as THREE from "https://unpkg.com/three@0.160.0/build/three.module.js";
-import { BOARD } from "./physics.js?v=6";
+import * as THREE from "three";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { BOARD } from "./physics.js?v=7";
 
 const S = 0.01; // Escala de mundo: 100 px lógicos = 1 unidad Three.js (tablero = 11.2 x 6.8)
 const BOARD_W_3D = BOARD.W * S;
@@ -124,102 +125,107 @@ export class BoardRenderer {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMappingExposure = 1.06;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
   }
 
   _initSceneAndLighting() {
     this.scene = new THREE.Scene();
 
-    this.camera = new THREE.PerspectiveCamera(36, 1.5, 0.2, 80);
+    this.camera = new THREE.PerspectiveCamera(35, 1.5, 0.2, 80);
     this.scene.add(this.camera);
 
-    // Entorno procedural cálido (taller artesanal) para reflejos reales en clavos y polca
-    this._buildStudioEnvironment();
+    // Entorno fotorrealista oficial RoomEnvironment para reflejos metálicos y de vidrio reales
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const roomEnv = new RoomEnvironment();
+    this.scene.environment = pmrem.fromScene(roomEnv, 0.04).texture;
+    roomEnv.dispose();
+    pmrem.dispose();
 
-    // Luz hemisférica cálida para que las sombras nunca sean negras
-    this.hemiLight = new THREE.HemisphereLight(0xfff5e2, 0x3b2a1c, 0.72);
+    // Luz hemisférica reducida para aumentar el contraste y dar sombras profundas sobre la madera
+    this.hemiLight = new THREE.HemisphereLight(0xfff1dc, 0x1b120a, 0.34);
     this.scene.add(this.hemiLight);
 
-    // Luz direccional cálida principal desde arriba/adelante proyectando sombras suaves
-    this.mainLight = new THREE.DirectionalLight(0xfff1d6, 1.75);
-    this.mainLight.position.set(3.2, 11.5, 4.6);
+    // Luz direccional cálida principal desde arriba a la izquierda (sombras oscuras y definidas)
+    this.mainLight = new THREE.DirectionalLight(0xffefd0, 2.35);
+    this.mainLight.position.set(-4.4, 9.8, -3.2);
     this.mainLight.castShadow = true;
     this.mainLight.shadow.mapSize.width = 2048;
     this.mainLight.shadow.mapSize.height = 2048;
     this.mainLight.shadow.camera.near = 2;
-    this.mainLight.shadow.camera.far = 26;
-    const d = 7.4;
+    this.mainLight.shadow.camera.far = 24;
+    const d = 6.2;
     this.mainLight.shadow.camera.left = -d;
     this.mainLight.shadow.camera.right = d;
     this.mainLight.shadow.camera.top = d;
     this.mainLight.shadow.camera.bottom = -d;
-    this.mainLight.shadow.bias = -0.00045;
-    this.mainLight.shadow.normalBias = 0.015;
+    this.mainLight.shadow.bias = -0.00035;
+    this.mainLight.shadow.normalBias = 0.014;
     this.scene.add(this.mainLight);
 
-    // Luz de relleno suave opuesta para esculpir el brillo lateral de los clavos y la polca
-    this.rimLight = new THREE.DirectionalLight(0xdbeaff, 0.42);
-    this.rimLight.position.set(-5.5, 6.2, -4.8);
+    // Luz de borde muy sutil para recortar el brillo cromado sin lavar las sombras
+    this.rimLight = new THREE.DirectionalLight(0xd6e8ff, 0.22);
+    this.rimLight.position.set(5.2, 5.4, 4.6);
     this.scene.add(this.rimLight);
   }
 
-  _buildStudioEnvironment() {
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const envScene = new THREE.Scene();
-    envScene.background = new THREE.Color(0x2a1f16);
-
-    // Caja de luz cenital cálida (crea reflejos realistas en metal y vidrio)
-    const ceilingLight = new THREE.Mesh(
-      new THREE.PlaneGeometry(16, 10),
-      new THREE.MeshBasicMaterial({ color: 0xfff4df, side: THREE.DoubleSide })
-    );
-    ceilingLight.position.set(0, 7, 1);
-    ceilingLight.rotation.x = Math.PI / 2;
-    envScene.add(ceilingLight);
-
-    // Ventana lateral suave fría (contraste cromado)
-    const sideWindow = new THREE.Mesh(
-      new THREE.PlaneGeometry(10, 6),
-      new THREE.MeshBasicMaterial({ color: 0xd6e9ff, side: THREE.DoubleSide })
-    );
-    sideWindow.position.set(-9, 3.5, -3);
-    sideWindow.rotation.y = Math.PI / 2;
-    envScene.add(sideWindow);
-
-    // Rebote cálido de madera opuesto
-    const warmBounce = new THREE.Mesh(
-      new THREE.PlaneGeometry(12, 5),
-      new THREE.MeshBasicMaterial({ color: 0x9c6a3c, side: THREE.DoubleSide })
-    );
-    warmBounce.position.set(8, 2, 4);
-    warmBounce.rotation.y = -Math.PI / 2;
-    envScene.add(warmBounce);
-
-    const rt = pmrem.fromScene(envScene, 0.04);
-    this.scene.environment = rt.texture;
-    pmrem.dispose();
+  /**
+   * Mantiene la luz principal cálida entrando desde arriba a la izquierda según la orientación,
+   * proyectando sombras nítidas y naturales hacia abajo-derecha en cualquier dispositivo.
+   */
+  _updateLightForOrientation() {
+    if (!this.mainLight) return;
+    if (this.orientation === "portrait-p1") {
+      // +X es arriba, -Z es izquierda -> luz arriba-izquierda = (+X, +Y, -Z)
+      this.mainLight.position.set(4.2, 9.8, -3.8);
+      this.rimLight.position.set(-4.8, 5.2, 4.6);
+    } else if (this.orientation === "portrait-p2") {
+      // -X es arriba, +Z es izquierda -> luz arriba-izquierda = (-X, +Y, +Z)
+      this.mainLight.position.set(-4.2, 9.8, 3.8);
+      this.rimLight.position.set(4.8, 5.2, -4.6);
+    } else if (this.orientation === "landscape-flipped") {
+      // +Z es arriba, +X es izquierda -> luz arriba-izquierda = (+X, +Y, +Z)
+      this.mainLight.position.set(4.4, 9.8, 3.2);
+      this.rimLight.position.set(-5.2, 5.4, -4.6);
+    } else {
+      // -Z es arriba, -X es izquierda -> luz arriba-izquierda = (-X, +Y, -Z)
+      this.mainLight.position.set(-4.4, 9.8, -3.2);
+      this.rimLight.position.set(5.2, 5.4, 4.6);
+    }
   }
 
   _initMaterialsAndTextures() {
     const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
 
-    // Texturas procedurales de madera
-    this.texTableWood = this._createWoodTexture(512, 512, ["#3a2516", "#2c1b10", "#1f130b"], 101, 4);
-    this.texTableWood.wrapS = THREE.RepeatWrapping;
-    this.texTableWood.wrapT = THREE.RepeatWrapping;
-    this.texTableWood.repeat.set(3, 3);
-    this.texTableWood.anisotropy = maxAniso;
+    // Texturas orgánicas de madera con relieve (map + bumpMap + roughnessMap)
+    this.tableWoodBundle = this._createOrganicWoodBundle(
+      512,
+      512,
+      { base: [44, 27, 16], dark: [20, 11, 6], light: [76, 49, 28], knots: 4 },
+      101,
+      3
+    );
+    this.tableWoodBundle.map.anisotropy = maxAniso;
 
-    this.texFrameWood = this._createWoodTexture(512, 256, ["#b5824d", "#9a6837", "#7f5226"], 202, 2);
-    this.texFrameWood.wrapS = THREE.RepeatWrapping;
-    this.texFrameWood.wrapT = THREE.RepeatWrapping;
-    this.texFrameWood.anisotropy = maxAniso;
+    this.frameWoodBundle = this._createOrganicWoodBundle(
+      512,
+      256,
+      { base: [158, 104, 54], dark: [92, 54, 22], light: [204, 146, 86], knots: 2 },
+      202,
+      1.5
+    );
+    this.frameWoodBundle.map.anisotropy = maxAniso;
 
-    this.texPaddleWood = this._createWoodTexture(256, 128, ["#e7c796", "#d7ae77", "#c1925a"], 303, 1);
-    this.texPaddleWood.anisotropy = maxAniso;
+    this.paddleWoodBundle = this._createOrganicWoodBundle(
+      256,
+      128,
+      { base: [216, 178, 124], dark: [162, 118, 68], light: [242, 214, 166], knots: 1 },
+      303,
+      1
+    );
+    this.paddleWoodBundle.map.anisotropy = maxAniso;
 
-    // Textura HD de la cancha verde oliva pintada a mano con líneas de tiza
+    // Textura HD de la cancha verde oliva profundo pintado a mano + marcas de desgaste y tiza nítida
     this.texPitch = this._createPitchTexture();
     this.texPitch.anisotropy = maxAniso;
 
@@ -228,40 +234,45 @@ export class BoardRenderer {
     this.texNet.wrapS = THREE.RepeatWrapping;
     this.texNet.wrapT = THREE.RepeatWrapping;
 
-    // Materiales compartidos
+    // Materiales metálicos realistas potenciados por RoomEnvironment
     this.matMetalNail = new THREE.MeshStandardMaterial({
-      color: 0xe4e9ef,
-      metalness: 0.88,
-      roughness: 0.22
+      color: 0xeaf0f6,
+      metalness: 0.94,
+      roughness: 0.16,
+      envMapIntensity: 1.45
     });
 
     this.matMetalShaft = new THREE.MeshStandardMaterial({
-      color: 0xcbd2da,
-      metalness: 0.85,
-      roughness: 0.3
+      color: 0xd0d8e0,
+      metalness: 0.9,
+      roughness: 0.24,
+      envMapIntensity: 1.3
     });
 
     this.matBrassScrew = new THREE.MeshStandardMaterial({
-      color: 0xdcb466,
-      metalness: 0.86,
-      roughness: 0.28
+      color: 0xe2bc6a,
+      metalness: 0.9,
+      roughness: 0.2,
+      envMapIntensity: 1.4
     });
 
     this.matTeamBlue = new THREE.MeshStandardMaterial({
-      color: 0x2368b0,
-      roughness: 0.42,
-      metalness: 0.12
+      color: 0x1e6ec4,
+      roughness: 0.34,
+      metalness: 0.16,
+      envMapIntensity: 1.0
     });
 
     this.matTeamRed = new THREE.MeshStandardMaterial({
-      color: 0xc93d30,
-      roughness: 0.42,
-      metalness: 0.12
+      color: 0xd4382a,
+      roughness: 0.34,
+      metalness: 0.16,
+      envMapIntensity: 1.0
     });
 
     this.matString = new THREE.MeshStandardMaterial({
-      color: 0xf6f1e6,
-      roughness: 0.72,
+      color: 0xfaf6ec,
+      roughness: 0.68,
       metalness: 0.02
     });
 
@@ -269,76 +280,177 @@ export class BoardRenderer {
       map: this.texNet,
       alphaMap: this.texNet,
       transparent: true,
-      opacity: 0.82,
+      opacity: 0.86,
       side: THREE.DoubleSide,
-      roughness: 0.8,
+      roughness: 0.78,
       depthWrite: false
     });
 
-    // 3 materiales de polca
+    // 3 materiales de polca con reflejos reales del entorno
     this.marbleMaterials = {
       "glass-blue": new THREE.MeshPhysicalMaterial({
-        color: 0x3b93ec,
+        color: 0x2f8cf0,
         map: this._createMarbleSwirlTexture("blue"),
-        roughness: 0.06,
+        roughness: 0.05,
         metalness: 0.08,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.04,
-        envMapIntensity: 1.65,
+        clearcoatRoughness: 0.03,
+        envMapIntensity: 1.75,
         transparent: true,
-        opacity: 0.92
+        opacity: 0.93
       }),
       "chrome-steel": new THREE.MeshStandardMaterial({
-        color: 0xf2f6fa,
-        metalness: 0.98,
-        roughness: 0.06
+        color: 0xf4f8fc,
+        metalness: 1.0,
+        roughness: 0.04,
+        envMapIntensity: 1.55
       }),
       "classic-marble": new THREE.MeshPhysicalMaterial({
         color: 0xffffff,
         map: this._createMarbleSwirlTexture("classic"),
-        roughness: 0.09,
+        roughness: 0.07,
         metalness: 0.04,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.06
+        clearcoatRoughness: 0.04,
+        envMapIntensity: 1.55
       })
     };
   }
 
-  _createWoodTexture(w, h, tones, seed, grainDensity = 2) {
-    const c = document.createElement("canvas");
-    c.width = w;
-    c.height = h;
-    const ctx = c.getContext("2d");
+  /**
+   * Genera un juego orgánico de texturas de madera barnizada (color, relieve bumpMap y roughnessMap)
+   * con vetas sinuosas, anillos y nudos sutiles (sin rayas uniformes).
+   */
+  _createOrganicWoodBundle(w, h, palette, seed, repeatFactor = 1) {
+    const colorCanvas = document.createElement("canvas");
+    colorCanvas.width = w;
+    colorCanvas.height = h;
+    const cctx = colorCanvas.getContext("2d");
+
+    const bumpCanvas = document.createElement("canvas");
+    bumpCanvas.width = w;
+    bumpCanvas.height = h;
+    const bctx = bumpCanvas.getContext("2d");
+
+    const roughCanvas = document.createElement("canvas");
+    roughCanvas.width = w;
+    roughCanvas.height = h;
+    const rctx = roughCanvas.getContext("2d");
+
     const rand = mulberry32(seed);
-
-    const grad = ctx.createLinearGradient(0, 0, w, h);
-    grad.addColorStop(0, tones[0]);
-    grad.addColorStop(0.5, tones[1]);
-    grad.addColorStop(1, tones[2]);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, w, h);
-
-    const lines = Math.floor(95 * grainDensity);
-    for (let i = 0; i < lines; i++) {
-      const y = rand() * h;
-      const alpha = 0.05 + rand() * 0.09;
-      ctx.strokeStyle = rand() > 0.38 ? `rgba(18, 9, 3, ${alpha})` : `rgba(255, 224, 178, ${alpha * 0.55})`;
-      ctx.lineWidth = 0.8 + rand() * 2.4;
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      for (let x = 40; x <= w; x += 40) {
-        ctx.lineTo(x, y + (rand() - 0.5) * 3.5);
-      }
-      ctx.stroke();
+    const knots = [];
+    for (let k = 0; k < (palette.knots || 2); k++) {
+      knots.push({
+        x: rand() * w,
+        y: rand() * h,
+        r: 18 + rand() * 34,
+        str: 8 + rand() * 14
+      });
     }
 
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
+    const cImg = cctx.createImageData(w, h);
+    const bImg = bctx.createImageData(w, h);
+    const rImg = rctx.createImageData(w, h);
+    const cd = cImg.data;
+    const bd = bImg.data;
+    const rd = rImg.data;
+
+    const p1 = rand() * 10;
+    const p2 = rand() * 10;
+    const p3 = rand() * 10;
+
+    for (let y = 0; y < h; y++) {
+      const ny = y / h;
+      for (let x = 0; x < w; x++) {
+        const nx = x / w;
+
+        // Deformación orgánica de las vetas (sinuosidad + nudos)
+        let warp =
+          Math.sin(nx * Math.PI * 2 + p1) * 0.055 +
+          Math.sin(nx * Math.PI * 6 + ny * 3.1 + p2) * 0.022 +
+          Math.cos(nx * Math.PI * 10 - ny * 5.2 + p3) * 0.008;
+
+        for (let k = 0; k < knots.length; k++) {
+          const kn = knots[k];
+          const dx = x - kn.x;
+          const dy = (y - kn.y) * 2.2;
+          const dist = Math.hypot(dx, dy);
+          if (dist < kn.r * 2.4) {
+            const falloff = Math.exp(-(dist * dist) / (kn.r * kn.r * 1.4));
+            warp += (falloff * kn.str) / h;
+          }
+        }
+
+        // Anillos principales de veta + fibras finas longitudinales
+        const ringCoord = (ny + warp) * 18.0;
+        const ringWave = 0.5 + 0.5 * Math.sin(ringCoord * Math.PI * 2);
+        const sharpRing = Math.pow(ringWave, 1.7);
+        const fineFiber =
+          0.5 +
+          0.5 *
+            Math.sin((ny + warp * 0.6) * 140 + Math.sin(nx * 24 + p2) * 1.8) *
+            Math.cos(nx * 40 + ny * 12);
+        const grainNoise = ((Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1 + 1) % 1;
+
+        const blend = sharpRing * 0.65 + fineFiber * 0.25 + grainNoise * 0.1;
+
+        // Mezcla cálida entre tono oscuro, base y brillo de madera barnizada
+        let r, g, b;
+        if (blend < 0.5) {
+          const t = blend * 2;
+          r = palette.dark[0] + (palette.base[0] - palette.dark[0]) * t;
+          g = palette.dark[1] + (palette.base[1] - palette.dark[1]) * t;
+          b = palette.dark[2] + (palette.base[2] - palette.dark[2]) * t;
+        } else {
+          const t = (blend - 0.5) * 2;
+          r = palette.base[0] + (palette.light[0] - palette.base[0]) * t;
+          g = palette.base[1] + (palette.light[1] - palette.base[1]) * t;
+          b = palette.base[2] + (palette.light[2] - palette.base[2]) * t;
+        }
+
+        const idx = (y * w + x) * 4;
+        cd[idx] = Math.max(0, Math.min(255, r));
+        cd[idx + 1] = Math.max(0, Math.min(255, g));
+        cd[idx + 2] = Math.max(0, Math.min(255, b));
+        cd[idx + 3] = 255;
+
+        // Relieve (bumpMap): surcos finos más oscuros en los poros de la veta
+        const bumpVal = Math.max(0, Math.min(255, Math.round(110 + fineFiber * 95 + sharpRing * 40)));
+        bd[idx] = bumpVal;
+        bd[idx + 1] = bumpVal;
+        bd[idx + 2] = bumpVal;
+        bd[idx + 3] = 255;
+
+        // Rugosidad de barniz (roughnessMap): vetas lisas más satinadas (~95), poros más mates (~175)
+        const roughVal = Math.max(0, Math.min(255, Math.round(172 - sharpRing * 56 - fineFiber * 24)));
+        rd[idx] = roughVal;
+        rd[idx + 1] = roughVal;
+        rd[idx + 2] = roughVal;
+        rd[idx + 3] = 255;
+      }
+    }
+
+    cctx.putImageData(cImg, 0, 0);
+    bctx.putImageData(bImg, 0, 0);
+    rctx.putImageData(rImg, 0, 0);
+
+    const wrap = (tex, isColor) => {
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(repeatFactor, repeatFactor);
+      if (isColor) tex.colorSpace = THREE.SRGBColorSpace;
+      return tex;
+    };
+
+    return {
+      map: wrap(new THREE.CanvasTexture(colorCanvas), true),
+      bumpMap: wrap(new THREE.CanvasTexture(bumpCanvas), false),
+      roughnessMap: wrap(new THREE.CanvasTexture(roughCanvas), false)
+    };
   }
 
   _createPitchTexture() {
-    const scale = 1.6;
+    const scale = 1.8;
     const w = Math.round(BOARD.W * scale);
     const h = Math.round(BOARD.H * scale);
     const c = document.createElement("canvas");
@@ -349,38 +461,38 @@ export class BoardRenderer {
 
     const rand = mulberry32(19780421);
 
-    // Base verde oliva artesanal luminoso pintado a mano
+    // Verde oliva profundo y saturado (alto contraste contra clavos metálicos, tiza y polca)
     const oliveGrad = ctx.createRadialGradient(
-      BOARD.CENTER_X - 70,
-      BOARD.CENTER_Y - 50,
-      30,
+      BOARD.CENTER_X - 50,
+      BOARD.CENTER_Y - 40,
+      40,
       BOARD.CENTER_X,
       BOARD.CENTER_Y,
-      640
+      620
     );
-    oliveGrad.addColorStop(0, "#769a51");
-    oliveGrad.addColorStop(0.55, "#618341");
-    oliveGrad.addColorStop(1, "#4c6a31");
+    oliveGrad.addColorStop(0, "#4d6e34");
+    oliveGrad.addColorStop(0.55, "#3d5a28");
+    oliveGrad.addColorStop(1, "#2c441c");
     ctx.fillStyle = oliveGrad;
     ctx.fillRect(0, 0, BOARD.W, BOARD.H);
 
-    // Pinceladas artesanales
-    for (let i = 0; i < 260; i++) {
+    // Pinceladas artesanales con riqueza tonal
+    for (let i = 0; i < 280; i++) {
       const x = rand() * BOARD.W;
       const y = rand() * BOARD.H;
-      const pw = 45 + rand() * 140;
+      const pw = 45 + rand() * 145;
       const ph = 4 + rand() * 14;
       ctx.fillStyle =
-        rand() > 0.5
-          ? `rgba(174, 208, 124, ${0.032 + rand() * 0.035})`
-          : `rgba(38, 56, 22, ${0.025 + rand() * 0.03})`;
+        rand() > 0.48
+          ? `rgba(116, 152, 74, ${0.032 + rand() * 0.036})`
+          : `rgba(18, 30, 10, ${0.035 + rand() * 0.04})`;
       ctx.fillRect(x, y, pw, ph);
     }
 
-    // Vetas finas de madera bajo la pintura verde
-    for (let i = 0; i < 150; i++) {
+    // Vetas finas de la madera asomando bajo la pintura mate
+    for (let i = 0; i < 170; i++) {
       const y = rand() * BOARD.H;
-      ctx.strokeStyle = `rgba(26, 38, 16, ${0.045 + rand() * 0.05})`;
+      ctx.strokeStyle = `rgba(16, 26, 9, ${0.055 + rand() * 0.06})`;
       ctx.lineWidth = 0.7 + rand() * 1.4;
       ctx.beginPath();
       ctx.moveTo(0, y);
@@ -390,16 +502,33 @@ export class BoardRenderer {
       ctx.stroke();
     }
 
-    // Textura granulada
-    for (let i = 0; i < 1600; i++) {
+    // Sutiles marcas de desgaste artesanal por uso (en el círculo central y frente a los arcos)
+    const wearSpots = [
+      [BOARD.CENTER_X, BOARD.CENTER_Y, 85, 0.075],
+      [BOARD.FIELD_X + 75, BOARD.CENTER_Y, 72, 0.065],
+      [BOARD.FIELD_RIGHT - 75, BOARD.CENTER_Y, 72, 0.065]
+    ];
+    for (const [wx, wy, wr, alpha] of wearSpots) {
+      const wg = ctx.createRadialGradient(wx, wy, 4, wx, wy, wr);
+      wg.addColorStop(0, `rgba(196, 178, 134, ${alpha})`);
+      wg.addColorStop(0.6, `rgba(160, 150, 112, ${alpha * 0.45})`);
+      wg.addColorStop(1, "rgba(160, 150, 112, 0)");
+      ctx.fillStyle = wg;
+      ctx.beginPath();
+      ctx.arc(wx, wy, wr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Finas rayitas y polvo sutil de tiza por uso de la polca
+    for (let i = 0; i < 1800; i++) {
       const gx = rand() * BOARD.W;
       const gy = rand() * BOARD.H;
-      ctx.fillStyle = rand() > 0.5 ? "rgba(255,250,235,0.035)" : "rgba(18,24,14,0.04)";
+      ctx.fillStyle = rand() > 0.52 ? "rgba(255,250,235,0.038)" : "rgba(12,18,8,0.05)";
       ctx.fillRect(gx, gy, 1.5, 1.5);
     }
 
     // Suelo oscurecido dentro de los arcos
-    ctx.fillStyle = "rgba(22, 32, 14, 0.36)";
+    ctx.fillStyle = "rgba(15, 24, 9, 0.48)";
     ctx.beginPath();
     ctx.moveTo(BOARD.FIELD_X, BOARD.GOAL_TOP);
     ctx.lineTo(BOARD.FIELD_X - BOARD.GOAL_DEPTH, BOARD.GOAL_TOP + 8);
@@ -416,7 +545,7 @@ export class BoardRenderer {
     ctx.closePath();
     ctx.fill();
 
-    // Líneas blancas irregulares estilo tiza
+    // Líneas blancas de tiza más marcadas y legibles en pantallas pequeñas
     this._drawFieldChalkMarkings(ctx, rand);
 
     const tex = new THREE.CanvasTexture(c);
@@ -518,52 +647,52 @@ export class BoardRenderer {
     const cx = BOARD.CENTER_X;
     const cy = BOARD.CENTER_Y;
 
-    this._drawChalkLine(ctx, fx, fy, fr, fy, rand, 3.0);
-    this._drawChalkLine(ctx, fx, fb, fr, fb, rand, 3.0);
-    this._drawChalkLine(ctx, fx, fy, fx, fb, rand, 3.0);
-    this._drawChalkLine(ctx, fr, fy, fr, fb, rand, 3.0);
+    this._drawChalkLine(ctx, fx, fy, fr, fy, rand, 3.8);
+    this._drawChalkLine(ctx, fx, fb, fr, fb, rand, 3.8);
+    this._drawChalkLine(ctx, fx, fy, fx, fb, rand, 3.8);
+    this._drawChalkLine(ctx, fr, fy, fr, fb, rand, 3.8);
 
-    this._drawChalkLine(ctx, cx, fy + 2, cx, fb - 2, rand, 2.8);
-    this._drawChalkArc(ctx, cx, cy, 68, 0, Math.PI * 2, rand, 2.8);
-    this._drawChalkSpot(ctx, cx, cy, 5.8, rand);
+    this._drawChalkLine(ctx, cx, fy + 2, cx, fb - 2, rand, 3.5);
+    this._drawChalkArc(ctx, cx, cy, 68, 0, Math.PI * 2, rand, 3.5);
+    this._drawChalkSpot(ctx, cx, cy, 6.6, rand);
 
     const penW = 136;
     const penHalfH = 148;
-    this._drawChalkLine(ctx, fx, cy - penHalfH, fx + penW, cy - penHalfH, rand, 2.6);
-    this._drawChalkLine(ctx, fx + penW, cy - penHalfH, fx + penW, cy + penHalfH, rand, 2.6);
-    this._drawChalkLine(ctx, fx + penW, cy + penHalfH, fx, cy + penHalfH, rand, 2.6);
+    this._drawChalkLine(ctx, fx, cy - penHalfH, fx + penW, cy - penHalfH, rand, 3.3);
+    this._drawChalkLine(ctx, fx + penW, cy - penHalfH, fx + penW, cy + penHalfH, rand, 3.3);
+    this._drawChalkLine(ctx, fx + penW, cy + penHalfH, fx, cy + penHalfH, rand, 3.3);
 
-    this._drawChalkLine(ctx, fr, cy - penHalfH, fr - penW, cy - penHalfH, rand, 2.6);
-    this._drawChalkLine(ctx, fr - penW, cy - penHalfH, fr - penW, cy + penHalfH, rand, 2.6);
-    this._drawChalkLine(ctx, fr - penW, cy + penHalfH, fr, cy + penHalfH, rand, 2.6);
+    this._drawChalkLine(ctx, fr, cy - penHalfH, fr - penW, cy - penHalfH, rand, 3.3);
+    this._drawChalkLine(ctx, fr - penW, cy - penHalfH, fr - penW, cy + penHalfH, rand, 3.3);
+    this._drawChalkLine(ctx, fr - penW, cy + penHalfH, fr, cy + penHalfH, rand, 3.3);
 
     const goalBoxW = 52;
     const goalBoxHalfH = 86;
-    this._drawChalkLine(ctx, fx, cy - goalBoxHalfH, fx + goalBoxW, cy - goalBoxHalfH, rand, 2.3);
-    this._drawChalkLine(ctx, fx + goalBoxW, cy - goalBoxHalfH, fx + goalBoxW, cy + goalBoxHalfH, rand, 2.3);
-    this._drawChalkLine(ctx, fx + goalBoxW, cy + goalBoxHalfH, fx, cy + goalBoxHalfH, rand, 2.3);
+    this._drawChalkLine(ctx, fx, cy - goalBoxHalfH, fx + goalBoxW, cy - goalBoxHalfH, rand, 3.0);
+    this._drawChalkLine(ctx, fx + goalBoxW, cy - goalBoxHalfH, fx + goalBoxW, cy + goalBoxHalfH, rand, 3.0);
+    this._drawChalkLine(ctx, fx + goalBoxW, cy + goalBoxHalfH, fx, cy + goalBoxHalfH, rand, 3.0);
 
-    this._drawChalkLine(ctx, fr, cy - goalBoxHalfH, fr - goalBoxW, cy - goalBoxHalfH, rand, 2.3);
-    this._drawChalkLine(ctx, fr - goalBoxW, cy - goalBoxHalfH, fr - goalBoxW, cy + goalBoxHalfH, rand, 2.3);
-    this._drawChalkLine(ctx, fr - goalBoxW, cy + goalBoxHalfH, fr, cy + goalBoxHalfH, rand, 2.3);
+    this._drawChalkLine(ctx, fr, cy - goalBoxHalfH, fr - goalBoxW, cy - goalBoxHalfH, rand, 3.0);
+    this._drawChalkLine(ctx, fr - goalBoxW, cy - goalBoxHalfH, fr - goalBoxW, cy + goalBoxHalfH, rand, 3.0);
+    this._drawChalkLine(ctx, fr - goalBoxW, cy + goalBoxHalfH, fr, cy + goalBoxHalfH, rand, 3.0);
 
-    this._drawChalkSpot(ctx, fx + 96, cy, 4.2, rand);
-    this._drawChalkSpot(ctx, fr - 96, cy, 4.2, rand);
-    this._drawChalkArc(ctx, fx + 96, cy, 56, -0.78, 0.78, rand, 2.4);
-    this._drawChalkArc(ctx, fr - 96, cy, 56, Math.PI - 0.78, Math.PI + 0.78, rand, 2.4);
+    this._drawChalkSpot(ctx, fx + 96, cy, 5.0, rand);
+    this._drawChalkSpot(ctx, fr - 96, cy, 5.0, rand);
+    this._drawChalkArc(ctx, fx + 96, cy, 56, -0.78, 0.78, rand, 3.1);
+    this._drawChalkArc(ctx, fr - 96, cy, 56, Math.PI - 0.78, Math.PI + 0.78, rand, 3.1);
 
-    this._drawChalkArc(ctx, fx, fy, 18, 0, Math.PI / 2, rand, 2.2);
-    this._drawChalkArc(ctx, fr, fy, 18, Math.PI / 2, Math.PI, rand, 2.2);
-    this._drawChalkArc(ctx, fx, fb, 18, -Math.PI / 2, 0, rand, 2.2);
-    this._drawChalkArc(ctx, fr, fb, 18, Math.PI, Math.PI * 1.5, rand, 2.2);
+    this._drawChalkArc(ctx, fx, fy, 18, 0, Math.PI / 2, rand, 2.8);
+    this._drawChalkArc(ctx, fr, fy, 18, Math.PI / 2, Math.PI, rand, 2.8);
+    this._drawChalkArc(ctx, fx, fb, 18, -Math.PI / 2, 0, rand, 2.8);
+    this._drawChalkArc(ctx, fr, fb, 18, Math.PI, Math.PI * 1.5, rand, 2.8);
   }
 
-  _drawChalkLine(ctx, x1, y1, x2, y2, rand, baseWidth = 2.8) {
+  _drawChalkLine(ctx, x1, y1, x2, y2, rand, baseWidth = 3.4) {
     const dist = Math.hypot(x2 - x1, y2 - y1);
     const steps = Math.max(8, Math.floor(dist / 10));
     for (let pass = 0; pass < 2; pass++) {
       ctx.beginPath();
-      ctx.strokeStyle = pass === 0 ? "rgba(252, 249, 241, 0.78)" : "rgba(255, 253, 246, 0.44)";
+      ctx.strokeStyle = pass === 0 ? "rgba(255, 252, 244, 0.9)" : "rgba(255, 255, 250, 0.56)";
       ctx.lineWidth = pass === 0 ? baseWidth : baseWidth * 0.58;
       ctx.lineCap = "round";
       for (let i = 0; i <= steps; i++) {
@@ -579,12 +708,12 @@ export class BoardRenderer {
     }
   }
 
-  _drawChalkArc(ctx, cx, cy, r, aStart, aEnd, rand, baseWidth = 2.6) {
+  _drawChalkArc(ctx, cx, cy, r, aStart, aEnd, rand, baseWidth = 3.2) {
     const arcLen = Math.abs(aEnd - aStart) * r;
     const steps = Math.max(12, Math.floor(arcLen / 8));
     for (let pass = 0; pass < 2; pass++) {
       ctx.beginPath();
-      ctx.strokeStyle = pass === 0 ? "rgba(252, 249, 241, 0.76)" : "rgba(255, 253, 246, 0.4)";
+      ctx.strokeStyle = pass === 0 ? "rgba(255, 252, 244, 0.88)" : "rgba(255, 255, 250, 0.52)";
       ctx.lineWidth = pass === 0 ? baseWidth : baseWidth * 0.55;
       ctx.lineCap = "round";
       for (let i = 0; i <= steps; i++) {
@@ -600,7 +729,7 @@ export class BoardRenderer {
   }
 
   _drawChalkSpot(ctx, cx, cy, r, rand) {
-    ctx.fillStyle = "rgba(252, 249, 241, 0.84)";
+    ctx.fillStyle = "rgba(255, 253, 246, 0.94)";
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.fill();
@@ -615,11 +744,15 @@ export class BoardRenderer {
   /* ==================== CONSTRUCCIÓN DE MESA, TABLERO, CLAVOS Y ARCOS ==================== */
 
   _buildTableAndBoard() {
-    // 1. Mesa de madera oscura cálida de fondo
+    // 1. Mesa de madera oscura barnizada con relieve (bumpMap + roughnessMap)
     const tableMat = new THREE.MeshStandardMaterial({
-      map: this.texTableWood,
-      roughness: 0.78,
-      metalness: 0.04
+      map: this.tableWoodBundle.map,
+      bumpMap: this.tableWoodBundle.bumpMap,
+      bumpScale: 0.024,
+      roughnessMap: this.tableWoodBundle.roughnessMap,
+      roughness: 0.85,
+      metalness: 0.05,
+      envMapIntensity: 0.65
     });
     const tableMesh = new THREE.Mesh(new THREE.PlaneGeometry(52, 52), tableMat);
     tableMesh.rotation.x = -Math.PI / 2;
@@ -627,11 +760,15 @@ export class BoardRenderer {
     tableMesh.receiveShadow = true;
     this.scene.add(tableMesh);
 
-    // 2. Cuerpo sólido grueso del tablero de madera
+    // 2. Cuerpo sólido grueso del tablero de madera barnizada
     const woodMat = new THREE.MeshStandardMaterial({
-      map: this.texFrameWood,
-      roughness: 0.58,
-      metalness: 0.05
+      map: this.frameWoodBundle.map,
+      bumpMap: this.frameWoodBundle.bumpMap,
+      bumpScale: 0.018,
+      roughnessMap: this.frameWoodBundle.roughnessMap,
+      roughness: 0.62,
+      metalness: 0.06,
+      envMapIntensity: 0.9
     });
     const slabMesh = new THREE.Mesh(
       new THREE.BoxGeometry(BOARD_W_3D, SLAB_THICKNESS, BOARD_H_3D),
@@ -642,16 +779,18 @@ export class BoardRenderer {
     slabMesh.receiveShadow = true;
     this.scene.add(slabMesh);
 
-    // 3. Superficie pintada verde oliva con líneas de tiza (plano interior del marco)
+    // 3. Superficie pintada verde oliva profundo con tiza y sutil relieve de madera
     const railThickX = 0.36;
     const railThickZ = 0.38;
-    const innerW = BOARD_W_3D - railThickX * 2;
     const innerH = BOARD_H_3D - railThickZ * 2;
 
     const pitchMat = new THREE.MeshStandardMaterial({
       map: this.texPitch,
-      roughness: 0.78,
-      metalness: 0.02
+      bumpMap: this.frameWoodBundle.bumpMap,
+      bumpScale: 0.006,
+      roughness: 0.82,
+      metalness: 0.02,
+      envMapIntensity: 0.45
     });
     const pitchMesh = new THREE.Mesh(new THREE.PlaneGeometry(BOARD_W_3D, BOARD_H_3D), pitchMat);
     pitchMesh.rotation.x = -Math.PI / 2;
@@ -659,11 +798,15 @@ export class BoardRenderer {
     pitchMesh.receiveShadow = true;
     this.scene.add(pitchMesh);
 
-    // 4. Marco de madera elevado con relieve/bisel en los 4 lados
+    // 4. Marco de madera elevado barnizado con relieve/bisel en los 4 lados
     const railMat = new THREE.MeshStandardMaterial({
-      map: this.texFrameWood,
-      roughness: 0.48,
-      metalness: 0.06
+      map: this.frameWoodBundle.map,
+      bumpMap: this.frameWoodBundle.bumpMap,
+      bumpScale: 0.02,
+      roughnessMap: this.frameWoodBundle.roughnessMap,
+      roughness: 0.52,
+      metalness: 0.07,
+      envMapIntensity: 1.05
     });
 
     const addRail = (w, d, x, z) => {
@@ -710,11 +853,11 @@ export class BoardRenderer {
   _buildPerimeterAndGoals() {
     this.goalPostRings = [];
 
-    // 1. Postes perimetrales (incluyendo los 4 palos de arco)
-    const shaftGeo = new THREE.CylinderGeometry(0.038, 0.042, POST_HEIGHT, 12);
-    const headGeo = new THREE.CylinderGeometry(0.096, 0.092, 0.028, 18);
-    const wrapGeo = new THREE.TorusGeometry(0.048, 0.014, 8, 16);
-    const ringGeo = new THREE.CylinderGeometry(0.115, 0.12, 0.018, 18);
+    // 1. Postes perimetrales (cabezas ~10% más nítidas en móvil)
+    const shaftGeo = new THREE.CylinderGeometry(0.04, 0.044, POST_HEIGHT, 12);
+    const headGeo = new THREE.CylinderGeometry(0.106, 0.102, 0.032, 18);
+    const wrapGeo = new THREE.TorusGeometry(0.052, 0.015, 8, 16);
+    const ringGeo = new THREE.CylinderGeometry(0.126, 0.132, 0.02, 18);
 
     for (const p of this.world.posts) {
       const grp = new THREE.Group();
@@ -920,10 +1063,11 @@ export class BoardRenderer {
     this.nailsGroup = new THREE.Group();
     this.nailRingEntries = [];
 
-    const shaftGeo = new THREE.CylinderGeometry(0.031, 0.034, NAIL_HEIGHT, 12);
-    const headGeo = new THREE.CylinderGeometry(0.088, 0.084, 0.024, 18);
-    const capGeo = new THREE.SphereGeometry(0.088, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.35);
-    const ringGeo = new THREE.CylinderGeometry(0.106, 0.112, 0.018, 18);
+    // Cabezas de clavos ~13% más gruesas y definidas para máxima legibilidad en celular
+    const shaftGeo = new THREE.CylinderGeometry(0.034, 0.038, NAIL_HEIGHT, 12);
+    const headGeo = new THREE.CylinderGeometry(0.1, 0.095, 0.028, 20);
+    const capGeo = new THREE.SphereGeometry(0.1, 18, 8, 0, Math.PI * 2, 0, Math.PI * 0.36);
+    const ringGeo = new THREE.CylinderGeometry(0.118, 0.124, 0.02, 20);
 
     for (const n of this.world.nails) {
       const grp = new THREE.Group();
@@ -1020,9 +1164,13 @@ export class BoardRenderer {
     extrudeGeo.rotateX(Math.PI / 2);
 
     const paddleMat = new THREE.MeshStandardMaterial({
-      map: this.texPaddleWood,
-      roughness: 0.52,
-      metalness: 0.04
+      map: this.paddleWoodBundle.map,
+      bumpMap: this.paddleWoodBundle.bumpMap,
+      bumpScale: 0.012,
+      roughnessMap: this.paddleWoodBundle.roughnessMap,
+      roughness: 0.56,
+      metalness: 0.05,
+      envMapIntensity: 0.9
     });
 
     this.paddleGroup = new THREE.Group();
@@ -1192,9 +1340,11 @@ export class BoardRenderer {
     }
 
     this.renderer.setSize(this.stageW, this.stageH, false);
+    this.camera.fov = useVertical ? 34 : 35;
     this.camera.aspect = this.stageW / this.stageH;
     this.camera.updateProjectionMatrix();
 
+    this._updateLightForOrientation();
     this._computeTargetCamera(true);
   }
 
@@ -1219,21 +1369,21 @@ export class BoardRenderer {
   _computeTargetCamera(snapImmediate = false) {
     const is3D = this.viewMode === "3d";
     const isVert = this.orientation === "portrait-p1" || this.orientation === "portrait-p2";
-    const elev = is3D ? THREE.MathUtils.degToRad(isVert ? 56 : 58) : Math.PI * 0.5;
+    const elev = is3D ? THREE.MathUtils.degToRad(isVert ? 54 : 57) : Math.PI * 0.5;
     this.targetElevation = elev;
 
     const { backX, backZ, upX, upZ } = this._cameraBasisForOrientation();
-    const hw = BOARD_W_3D * 0.5 + 0.14;
-    const hh = BOARD_H_3D * 0.5 + 0.14;
+    const hw = BOARD_W_3D * 0.5 + 0.025;
+    const hh = BOARD_H_3D * 0.5 + 0.025;
     const corners = [
       new THREE.Vector3(-hw, -SLAB_THICKNESS, -hh),
       new THREE.Vector3(hw, -SLAB_THICKNESS, -hh),
       new THREE.Vector3(-hw, -SLAB_THICKNESS, hh),
       new THREE.Vector3(hw, -SLAB_THICKNESS, hh),
-      new THREE.Vector3(-hw, POST_HEIGHT + 0.08, -hh),
-      new THREE.Vector3(hw, POST_HEIGHT + 0.08, -hh),
-      new THREE.Vector3(-hw, POST_HEIGHT + 0.08, hh),
-      new THREE.Vector3(hw, POST_HEIGHT + 0.08, hh)
+      new THREE.Vector3(-hw, POST_HEIGHT + 0.04, -hh),
+      new THREE.Vector3(hw, POST_HEIGHT + 0.04, -hh),
+      new THREE.Vector3(-hw, POST_HEIGHT + 0.04, hh),
+      new THREE.Vector3(hw, POST_HEIGHT + 0.04, hh)
     ];
 
     const testCam = this.camera.clone();
@@ -1259,24 +1409,25 @@ export class BoardRenderer {
       return { minX, maxX, minY, maxY, spanX: maxX - minX, spanY: maxY - minY };
     };
 
-    // 1. Búsqueda binaria de distancia para encuadrar con margen limpio (~91% del viewport)
-    let lo = 6;
+    // 1. Búsqueda binaria de distancia: llenar ~96-97% en móvil (~2% margen de mesa) y ~94% en escritorio
+    let lo = 5;
     let hi = 36;
-    const targetFill = 1.82; // en NDC (-1..1 = 2.0) -> 91%
-    for (let iter = 0; iter < 15; iter++) {
+    const targetFillX = isVert ? 1.94 : 1.9;
+    const targetFillY = isVert ? 1.93 : 1.88;
+    for (let iter = 0; iter < 16; iter++) {
       const mid = (lo + hi) * 0.5;
       const b = measureBounds(mid, 0);
-      if (Math.max(b.spanX, b.spanY) > targetFill) lo = mid;
+      if (b.spanX > targetFillX || b.spanY > targetFillY) lo = mid;
       else hi = mid;
     }
     const bestDist = hi;
 
-    // 2. Pequeño ajuste de enfoque para centrar verticalmente el trapecio 3D en pantalla
+    // 2. Ajuste fino de enfoque para centrar verticalmente el trapecio 3D sin espacio muerto
     let bestOffset = 0;
     if (is3D) {
-      let oLo = -1.2;
-      let oHi = 1.2;
-      for (let iter = 0; iter < 12; iter++) {
+      let oLo = -1.4;
+      let oHi = 1.4;
+      for (let iter = 0; iter < 14; iter++) {
         const oMid = (oLo + oHi) * 0.5;
         const b = measureBounds(bestDist, oMid);
         const centerY = (b.minY + b.maxY) * 0.5;
@@ -1284,9 +1435,19 @@ export class BoardRenderer {
         else oLo = oMid;
       }
       bestOffset = (oLo + oHi) * 0.5;
+
+      // Re-ajustar ligeramente la distancia tras centrar verticalmente para aprovechar todo el ancho
+      const bAfter = measureBounds(bestDist, bestOffset);
+      const maxRatio = Math.max(bAfter.spanX / targetFillX, bAfter.spanY / targetFillY);
+      if (maxRatio > 0.7 && maxRatio < 1.25) {
+        this.targetCamDist = bestDist * maxRatio;
+      } else {
+        this.targetCamDist = bestDist;
+      }
+    } else {
+      this.targetCamDist = bestDist;
     }
 
-    this.targetCamDist = bestDist;
     this.targetFocusOffset = bestOffset;
 
     if (snapImmediate) {
