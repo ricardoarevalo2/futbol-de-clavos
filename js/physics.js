@@ -122,19 +122,22 @@ export const FORMATIONS = {
     sideLayout: [
       // Arquero (1)
       { nx: 0.055, ny: 0.0, role: "gk" },
-      // Defensores (4)
-      { nx: 0.175, ny: -0.70, role: "def" },
-      { nx: 0.175, ny: -0.24, role: "def" },
-      { nx: 0.175, ny: 0.24, role: "def" },
-      { nx: 0.175, ny: 0.70, role: "def" },
-      // Mediocampistas (3)
-      { nx: 0.305, ny: -0.54, role: "mid" },
-      { nx: 0.305, ny: 0.0, role: "mid" },
-      { nx: 0.305, ny: 0.54, role: "mid" },
-      // Delanteros (3)
-      { nx: 0.42, ny: -0.60, role: "fwd" },
-      { nx: 0.415, ny: 0.0, role: "fwd" },
-      { nx: 0.42, ny: 0.60, role: "fwd" }
+      // Defensas centrales (2)
+      { nx: 0.145, ny: -0.21, role: "def" },
+      { nx: 0.145, ny: 0.21, role: "def" },
+      // Laterales (2)
+      { nx: 0.200, ny: -0.68, role: "def" },
+      { nx: 0.200, ny: 0.68, role: "def" },
+      // Volante central (1)
+      { nx: 0.265, ny: 0.0, role: "mid" },
+      // Interiores (2)
+      { nx: 0.335, ny: -0.46, role: "mid" },
+      { nx: 0.335, ny: 0.46, role: "mid" },
+      // Extremos (2)
+      { nx: 0.425, ny: -0.66, role: "fwd" },
+      { nx: 0.425, ny: 0.66, role: "fwd" },
+      // Delantero centro (1)
+      { nx: 0.415, ny: 0.0, role: "fwd" }
     ]
   },
   defensive: {
@@ -166,15 +169,15 @@ export const FORMATIONS = {
     sideLayout: [
       // Arquero (1)
       { nx: 0.058, ny: 0.0, role: "gk" },
-      // Defensores (2)
-      { nx: 0.19, ny: -0.44, role: "def" },
-      { nx: 0.19, ny: 0.44, role: "def" },
-      // Mediocampistas (2)
-      { nx: 0.32, ny: -0.64, role: "mid" },
-      { nx: 0.32, ny: 0.64, role: "mid" },
-      // Delanteros (2)
-      { nx: 0.422, ny: -0.30, role: "fwd" },
-      { nx: 0.422, ny: 0.30, role: "fwd" }
+      // Defensas (2)
+      { nx: 0.175, ny: -0.34, role: "def" },
+      { nx: 0.175, ny: 0.34, role: "def" },
+      // Mediocampo en triángulo (3)
+      { nx: 0.285, ny: 0.0, role: "mid" },
+      { nx: 0.330, ny: -0.62, role: "mid" },
+      { nx: 0.330, ny: 0.62, role: "mid" },
+      // Delantero (1)
+      { nx: 0.420, ny: 0.0, role: "fwd" }
     ]
   }
 };
