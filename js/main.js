@@ -23,7 +23,7 @@ import {
 } from "./renderer.js?v=29";
 import { SoundEngine } from "./audio.js?v=26";
 import { HumanAI } from "./ai.js?v=16";
-import { OnlineMultiplayer } from "./multiplayer.js?v=30";
+import { OnlineMultiplayer } from "./multiplayer.js?v=31";
 
 const PREFS_KEY = "futbol_clavos_prefs_v4";
 const TIMED_MATCH_SECONDS = 180; // 3 minutos
@@ -359,7 +359,8 @@ class GameApp {
   }
 
   _teamLabels() {
-    const isCompact = typeof window !== "undefined" && window.innerWidth <= 720;
+    const isCompact =
+      typeof window !== "undefined" && (window.innerWidth <= 950 || window.innerHeight <= 560);
     if (this.mode === "ai") {
       return isCompact ? { blue: "Tú", red: "Máquina" } : { blue: "Azul (Tú)", red: "Rojo (Máquina)" };
     }
@@ -737,19 +738,24 @@ class GameApp {
         (window.matchMedia("(display-mode: standalone)").matches ||
           window.matchMedia("(display-mode: fullscreen)").matches)) ||
       Boolean(window.navigator.standalone);
+    const isIOSPhone = /iPhone|iPod/i.test(navigator.userAgent || "");
     const canFullscreen =
       !isStandalone &&
-      Boolean(
-        (document.fullscreenEnabled || document.webkitFullscreenEnabled) &&
-          (rootEl.requestFullscreen || rootEl.webkitRequestFullscreen)
-      );
+      !isIOSPhone &&
+      Boolean(document.fullscreenEnabled && rootEl.requestFullscreen);
 
     if (!canFullscreen) {
-      for (const { btn } of entries) btn.classList.add("hidden");
+      for (const { btn } of entries) {
+        btn.classList.add("hidden");
+        btn.classList.remove("is-supported");
+      }
       return;
     }
 
-    for (const { btn } of entries) btn.classList.remove("hidden");
+    for (const { btn } of entries) {
+      btn.classList.remove("hidden");
+      btn.classList.add("is-supported");
+    }
 
     const isFullscreenActive = () =>
       Boolean(document.fullscreenElement || document.webkitFullscreenElement);
@@ -2399,6 +2405,10 @@ class GameApp {
   _updateHUD() {
     const blueP = this._bluePlayer();
     const redP = this._redPlayer();
+
+    const labels = this._teamLabels();
+    this.el.labelBlue.textContent = labels.blue;
+    this.el.labelRed.textContent = labels.red;
 
     this.el.scoreBlue.textContent = String(this._scoreForPlayer(blueP));
     this.el.scoreRed.textContent = String(this._scoreForPlayer(redP));
