@@ -1431,47 +1431,50 @@ export class BoardRenderer {
       paintContactDot(toTexX(vp.x), toTexY(vp.y), 5.8, 10.2, 0.44);
     }
 
-    // ==================== PASE B: REFLEJOS LUMINOSOS UNIFICADOS SOBRE BARNIZ ("lighter") ====================
-    // Usa mezcla aditiva ("lighter") igual que el reflejo dinámico de la pelota (AdditiveBlending)
-    // para que clavos, arandelas, postes, arcos y marco compartan exactamente la misma luminosidad de barniz.
-    ctx.globalCompositeOperation = "lighter";
+    // ==================== PASE B: REFLEJOS VERTICALES UNIFICADOS EN PARQUET (scale(1, -0.45)) ====================
+    // Recorta al interior del tablero para que los reflejos del borde inferior no invadan el marco de madera.
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(innerL, innerT, innerR - innerL, innerB - innerT);
+    ctx.clip();
 
-    // 2. Reflejo luminoso corto del marco interior de madera (alpha ~0.15–0.17)
-    const frameReflDepth = 14 * lenFactor;
+    // 2. Reflejo luminoso corto del marco interior de madera (alpha ~0.15–0.18)
+    ctx.globalCompositeOperation = "lighter";
+    const frameReflDepth = 18 * lenFactor;
     if (frameReflDepth > 2) {
       if (!isPortrait) {
         const gTop = ctx.createLinearGradient(0, innerT, 0, innerT + frameReflDepth);
-        gTop.addColorStop(0, "rgba(255, 218, 156, 0.17)");
-        gTop.addColorStop(0.5, "rgba(255, 210, 142, 0.08)");
-        gTop.addColorStop(1, "rgba(255, 210, 142, 0)");
+        gTop.addColorStop(0, "rgba(255, 222, 162, 0.20)");
+        gTop.addColorStop(0.5, "rgba(255, 212, 145, 0.09)");
+        gTop.addColorStop(1, "rgba(255, 212, 145, 0)");
         ctx.fillStyle = gTop;
         ctx.fillRect(innerL, innerT, innerR - innerL, frameReflDepth);
       } else {
         const gRight = ctx.createLinearGradient(innerR, 0, innerR - frameReflDepth, 0);
-        gRight.addColorStop(0, "rgba(255, 218, 156, 0.17)");
-        gRight.addColorStop(0.5, "rgba(255, 210, 142, 0.08)");
-        gRight.addColorStop(1, "rgba(255, 210, 142, 0)");
+        gRight.addColorStop(0, "rgba(255, 222, 162, 0.20)");
+        gRight.addColorStop(0.5, "rgba(255, 212, 145, 0.09)");
+        gRight.addColorStop(1, "rgba(255, 212, 145, 0)");
         ctx.fillStyle = gRight;
         ctx.fillRect(innerR - frameReflDepth, innerT, frameReflDepth, innerB - innerT);
       }
-      const sideDepth = frameReflDepth * 0.62;
+      const sideDepth = frameReflDepth * 0.65;
       const gLeft = ctx.createLinearGradient(innerL, 0, innerL + sideDepth, 0);
-      gLeft.addColorStop(0, "rgba(255, 214, 150, 0.11)");
-      gLeft.addColorStop(1, "rgba(255, 214, 150, 0)");
+      gLeft.addColorStop(0, "rgba(255, 216, 152, 0.13)");
+      gLeft.addColorStop(1, "rgba(255, 216, 152, 0)");
       ctx.fillStyle = gLeft;
       ctx.fillRect(innerL, innerT, sideDepth, innerB - innerT);
 
       if (!isPortrait) {
         const gSideR = ctx.createLinearGradient(innerR, 0, innerR - sideDepth, 0);
-        gSideR.addColorStop(0, "rgba(255, 214, 150, 0.11)");
-        gSideR.addColorStop(1, "rgba(255, 214, 150, 0)");
+        gSideR.addColorStop(0, "rgba(255, 216, 152, 0.13)");
+        gSideR.addColorStop(1, "rgba(255, 216, 152, 0)");
         ctx.fillStyle = gSideR;
         ctx.fillRect(innerR - sideDepth, innerT, sideDepth, innerB - innerT);
       }
     }
 
-    // 3. Reflejo luminoso vertical corto de los arcos (travesaños y redes laterales, alpha ~0.15–0.17)
-    const goalReflLen = 13 * lenFactor;
+    // 3. Reflejo vertical corto de los arcos (travesaños y redes laterales)
+    const goalReflLen = 17 * lenFactor;
     if (goalReflLen > 2) {
       const gxL0 = toTexX(BOARD.FIELD_X - BOARD.GOAL_DEPTH);
       const gxL1 = toTexX(BOARD.FIELD_X);
@@ -1484,155 +1487,188 @@ export class BoardRenderer {
         ctx.save();
         if (!isPortrait) {
           const gg = ctx.createLinearGradient(0, yRef, 0, yRef + goalReflLen);
-          gg.addColorStop(0, `rgba(255, 248, 234, ${alpha})`);
-          gg.addColorStop(0.5, `rgba(255, 242, 220, ${(alpha * 0.42).toFixed(3)})`);
-          gg.addColorStop(1, "rgba(255, 242, 220, 0)");
+          gg.addColorStop(0, `rgba(255, 248, 236, ${alpha})`);
+          gg.addColorStop(0.5, `rgba(255, 242, 222, ${(alpha * 0.45).toFixed(3)})`);
+          gg.addColorStop(1, "rgba(255, 242, 222, 0)");
           ctx.fillStyle = gg;
           ctx.fillRect(x0, yRef, x1 - x0, goalReflLen);
         } else {
           const gg = ctx.createLinearGradient(x1, 0, x1 - goalReflLen, 0);
-          gg.addColorStop(0, `rgba(255, 248, 234, ${alpha})`);
-          gg.addColorStop(0.5, `rgba(255, 242, 220, ${(alpha * 0.42).toFixed(3)})`);
-          gg.addColorStop(1, "rgba(255, 242, 220, 0)");
+          gg.addColorStop(0, `rgba(255, 248, 236, ${alpha})`);
+          gg.addColorStop(0.5, `rgba(255, 242, 222, ${(alpha * 0.45).toFixed(3)})`);
+          gg.addColorStop(1, "rgba(255, 242, 222, 0)");
           ctx.fillStyle = gg;
           ctx.fillRect(x1 - goalReflLen, gyTop, goalReflLen, gyBot - gyTop);
         }
         ctx.restore();
       };
 
-      // Laterales superiores/inferiores de ambos arcos + barras traseras
-      paintGoalRailRefl(gxL0, gxL1, gyTop, 0.16);
-      paintGoalRailRefl(gxL0, gxL1, gyBot, 0.14);
-      paintGoalRailRefl(gxR0, gxR1, gyTop, 0.16);
-      paintGoalRailRefl(gxR0, gxR1, gyBot, 0.14);
+      paintGoalRailRefl(gxL0, gxL1, gyTop, 0.22);
+      paintGoalRailRefl(gxL0, gxL1, gyBot, 0.18);
+      paintGoalRailRefl(gxR0, gxR1, gyTop, 0.22);
+      paintGoalRailRefl(gxR0, gxR1, gyBot, 0.18);
     }
 
-    // Helper unificado de reflejo invertido vertical: ctx.scale(1, -0.45) hacia abajo en pantalla
-    const paintLuminousNailReflection = (tx, ty, {
+    // Helper unificado de reflejo vertical real (ctx.scale(1, -0.45)) que proyecta claramente
+    // POR DEBAJO del borde frontal opaco de la arandela/base 3D, conservando colores reales
+    // (azul/rojo nítidos en arandelas + acero metálico con brillo luminoso en el vástago).
+    const absVScale = Math.abs(vScale);
+    const paintParquetNailReflection = (tx, ty, {
       washerRgb = null,
       washerR = 0,
-      shaftW = 6.0,
-      heightPx = 32,
-      shaftAlpha = 0.21,
-      washerAlpha = 0.21,
+      baseR = 3.5,
+      shaftW = 6.6,
+      visibleDropPx = 25,
+      washerAlpha = 0.36,
+      steelAlpha = 0.36,
+      luminousAlpha = 0.3,
       hasStringWrap = false
     }) => {
       ctx.save();
       ctx.translate(tx, ty);
       if (screenDownRot) ctx.rotate(screenDownRot);
-      // Inversión vertical real con compresión de perspectiva de piso barnizado: scale(1, -0.45)
+      // Inversión vertical real: scale(1, -0.45) en 3D (en coordenadas locales, Y negativo proyecta hacia abajo en pantalla)
       ctx.scale(1, vScale);
 
-      // a) Arandela de color reflejada justo debajo de la base (invertida en Y negativo -> proyecta hacia abajo)
+      // Borde frontal de la geometría 3D en coordenadas locales pre-escala (para que el reflejo asome limpio por fuera)
+      const rimLocalY = -((washerR > 0 ? washerR : baseR) * 0.92) / absVScale;
+      const tipLocalY = rimLocalY - (visibleDropPx * lenFactor) / absVScale;
+
+      // a) Reflejo de la arandela con su color real (source-over evita que el azul se vuelva beige sobre madera cálida)
       if (washerRgb && washerR > 0) {
-        const wy = -washerR * 1.48;
-        const wr = washerR * 1.28;
-        const wg = ctx.createRadialGradient(0, wy, 1, 0, wy, wr);
+        const wSpanLocal = (11.5 * lenFactor) / absVScale;
+        const wCenterY = rimLocalY - wSpanLocal * 0.32;
+        const wg = ctx.createLinearGradient(0, rimLocalY + 2, 0, rimLocalY - wSpanLocal);
         wg.addColorStop(0, `rgba(${washerRgb}, ${washerAlpha})`);
-        wg.addColorStop(0.52, `rgba(${washerRgb}, ${(washerAlpha * 0.48).toFixed(3)})`);
+        wg.addColorStop(0.45, `rgba(${washerRgb}, ${(washerAlpha * 0.52).toFixed(3)})`);
         wg.addColorStop(1, `rgba(${washerRgb}, 0)`);
+
+        ctx.globalCompositeOperation = "source-over";
         ctx.fillStyle = wg;
         ctx.beginPath();
-        ctx.ellipse(0, wy, washerR * 1.15, wr * 0.95, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, wCenterY, washerR * 1.06, wSpanLocal * 0.72, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Toque especular sutil sobre el borde reflejado de la arandela
+        ctx.globalCompositeOperation = "lighter";
+        const hg = ctx.createLinearGradient(0, rimLocalY, 0, rimLocalY - wSpanLocal * 0.65);
+        hg.addColorStop(0, "rgba(255, 250, 240, 0.16)");
+        hg.addColorStop(1, "rgba(255, 250, 240, 0)");
+        ctx.fillStyle = hg;
+        ctx.beginPath();
+        ctx.ellipse(0, rimLocalY - wSpanLocal * 0.2, washerR * 0.78, wSpanLocal * 0.42, 0, 0, Math.PI * 2);
         ctx.fill();
       }
 
-      // b) Vástago metálico reflejado hacia abajo con brillo luminoso y desvanecimiento rápido hasta 0.0
-      const startY = washerR > 0 ? -washerR * 0.72 : -2.5;
-      const endY = -heightPx;
-      const sg = ctx.createLinearGradient(0, startY, 0, endY);
-      sg.addColorStop(0, `rgba(255, 248, 234, ${shaftAlpha})`);
-      sg.addColorStop(0.45, `rgba(255, 242, 222, ${(shaftAlpha * 0.48).toFixed(3)})`);
-      sg.addColorStop(1, "rgba(255, 242, 222, 0)");
+      // b) Cuerpo metálico del vástago reflejado (source-over tono acero pulido visible sobre parquet cálido)
+      ctx.globalCompositeOperation = "source-over";
+      const sg = ctx.createLinearGradient(0, rimLocalY, 0, tipLocalY);
+      sg.addColorStop(0, `rgba(224, 232, 244, ${steelAlpha})`);
+      sg.addColorStop(0.45, `rgba(204, 214, 228, ${(steelAlpha * 0.5).toFixed(3)})`);
+      sg.addColorStop(1, "rgba(196, 206, 220, 0)");
 
       ctx.strokeStyle = sg;
       ctx.lineCap = "round";
       ctx.lineWidth = shaftW;
       ctx.beginPath();
-      ctx.moveTo(0, startY);
-      ctx.lineTo(0, endY);
+      ctx.moveTo(0, rimLocalY);
+      ctx.lineTo(0, tipLocalY);
       ctx.stroke();
 
-      // c) Filamento especular brillante central del acero sobre el barniz
-      const coreEndY = -heightPx * 0.72;
-      const cg = ctx.createLinearGradient(0, startY, 0, coreEndY);
-      cg.addColorStop(0, `rgba(255, 253, 246, ${(shaftAlpha * 0.92).toFixed(3)})`);
-      cg.addColorStop(1, "rgba(255, 253, 246, 0)");
+      // c) Núcleo especular luminoso (lighter) coherente con el reflejo aditivo de la pelota
+      ctx.globalCompositeOperation = "lighter";
+      const coreEndY = rimLocalY + (tipLocalY - rimLocalY) * 0.78;
+      const cg = ctx.createLinearGradient(0, rimLocalY, 0, coreEndY);
+      cg.addColorStop(0, `rgba(255, 253, 246, ${luminousAlpha})`);
+      cg.addColorStop(0.5, `rgba(255, 246, 230, ${(luminousAlpha * 0.42).toFixed(3)})`);
+      cg.addColorStop(1, "rgba(255, 246, 230, 0)");
+
       ctx.strokeStyle = cg;
-      ctx.lineWidth = Math.max(1.8, shaftW * 0.42);
+      ctx.lineWidth = Math.max(2.0, shaftW * 0.46);
       ctx.beginPath();
-      ctx.moveTo(0, startY);
+      ctx.moveTo(0, rimLocalY);
       ctx.lineTo(0, coreEndY);
       ctx.stroke();
 
-      // d) Destello sutil del amarre de liga blanca en postes del perímetro
+      // d) Reflejo de la liga blanca enrollada en los postes perimetrales
       if (hasStringWrap) {
-        const sy = -heightPx * 0.48;
-        const eg = ctx.createRadialGradient(0, sy, 0.5, 0, sy, shaftW * 1.15);
-        eg.addColorStop(0, "rgba(255, 250, 240, 0.16)");
-        eg.addColorStop(1, "rgba(255, 250, 240, 0)");
+        const sy = rimLocalY + (tipLocalY - rimLocalY) * 0.42;
+        const sr = shaftW * 0.85;
+        ctx.globalCompositeOperation = "source-over";
+        const eg = ctx.createRadialGradient(0, sy, 0.5, 0, sy, sr);
+        eg.addColorStop(0, "rgba(252, 248, 240, 0.30)");
+        eg.addColorStop(1, "rgba(252, 248, 240, 0)");
         ctx.fillStyle = eg;
         ctx.beginPath();
-        ctx.arc(0, sy, shaftW * 1.15, 0, Math.PI * 2);
+        ctx.ellipse(0, sy, sr * 1.15, sr * 0.7, 0, 0, Math.PI * 2);
         ctx.fill();
       }
 
       ctx.restore();
     };
 
-    // 4. Clavos perimetrales y postes de ambos arcos (alpha ~0.18–0.21, tramo ~13–15 px tras scale -0.45)
+    // 4. TODOS los clavos del perímetro/borde y los 4 postes de los arcos
     for (const p of this.world.posts) {
       const tx = toTexX(p.x);
       const ty = toTexY(p.y);
       if (p.isGoalPost) {
-        const washerRgb = p.goalSide === 1 ? "88, 184, 255" : "255, 110, 88";
-        paintLuminousNailReflection(tx, ty, {
+        const washerRgb = p.goalSide === 1 ? "24, 130, 252" : "236, 52, 38";
+        paintParquetNailReflection(tx, ty, {
           washerRgb,
           washerR: 9.2,
-          shaftW: 6.4,
-          heightPx: 33,
-          shaftAlpha: 0.21,
-          washerAlpha: 0.21,
+          baseR: 3.5,
+          shaftW: 7.2,
+          visibleDropPx: 27,
+          washerAlpha: 0.36,
+          steelAlpha: 0.36,
+          luminousAlpha: 0.3,
           hasStringWrap: false
         });
       } else {
-        paintLuminousNailReflection(tx, ty, {
+        paintParquetNailReflection(tx, ty, {
           washerRgb: null,
           washerR: 0,
-          shaftW: 6.2,
-          heightPx: 31,
-          shaftAlpha: 0.2,
+          baseR: 3.5,
+          shaftW: 7.0,
+          visibleDropPx: 26,
+          steelAlpha: 0.35,
+          luminousAlpha: 0.28,
           hasStringWrap: true
         });
       }
     }
 
-    // 5. Postes traseros de los arcos (alpha ~0.16–0.18, tramo ~11–12 px tras scale -0.45)
+    // 5. TODOS los postes traseros de ambos arcos
     for (const np of this.world.netPosts) {
-      paintLuminousNailReflection(toTexX(np.x), toTexY(np.y), {
+      paintParquetNailReflection(toTexX(np.x), toTexY(np.y), {
         washerRgb: null,
         washerR: 0,
-        shaftW: 4.8,
-        heightPx: 27,
-        shaftAlpha: 0.17
+        baseR: 2.7,
+        shaftW: 5.4,
+        visibleDropPx: 22,
+        steelAlpha: 0.31,
+        luminousAlpha: 0.24
       });
     }
 
-    // 6. Todos los clavos de jugadores (respetando flipPerspective online, alpha ~0.20–0.22, tramo ~12–14 px)
+    // 6. TODOS los clavos de jugadores (equipo Azul y equipo Rojo, respetando flipPerspective online)
     for (const n of this.world.nails) {
       const vp = physicsToVisual(n.x, n.y, this.flipPerspective);
       const isBlue = this.flipPerspective ? n.team === 2 : n.team === 1;
-      const washerRgb = isBlue ? "88, 184, 255" : "255, 110, 88";
-      paintLuminousNailReflection(toTexX(vp.x), toTexY(vp.y), {
+      const washerRgb = isBlue ? "24, 130, 252" : "236, 52, 38";
+      paintParquetNailReflection(toTexX(vp.x), toTexY(vp.y), {
         washerRgb,
         washerR: 8.8,
-        shaftW: 6.0,
-        heightPx: 31,
-        shaftAlpha: 0.22,
-        washerAlpha: 0.22
+        baseR: 3.0,
+        shaftW: 6.6,
+        visibleDropPx: 25,
+        washerAlpha: 0.36,
+        steelAlpha: 0.36,
+        luminousAlpha: 0.3
       });
     }
 
+    ctx.restore(); // fin del clip interior
     ctx.restore();
 
     const bundle = this.pitchBundles.parquet;
@@ -3688,6 +3724,7 @@ export class BoardRenderer {
 
   invalidateBoardCache() {
     this.builtFormation = null;
+    this.parquetCacheKey = null;
   }
 
   clearConfetti() {
@@ -4313,6 +4350,9 @@ export class BoardRenderer {
 
     if (this.builtFormation !== this.world.formationKey) {
       this._buildNails();
+    }
+    if (this.fieldType === "parquet" && !this.parquetCacheKey) {
+      this._rebuildParquetStaticCacheIfNeeded();
     }
 
     const snap = state.replaySnapshot || null;
