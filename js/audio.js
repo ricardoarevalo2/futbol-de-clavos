@@ -741,26 +741,45 @@ export class SoundEngine {
   }
 
   /**
-   * Ruido rosa/marrón cálido con micro-modulación orgánica de veta para simular la pelota rodando sobre madera.
+   * Textura de superficie para rodadura sobre madera dura:
+   * mezcla equilibrada rosa/blanca con micro-impulsos sutiles de veta (sin retumbo grave tipo viento).
    */
   _createWoodRollingBuffer(durationSec) {
     const sampleRate = this.ctx.sampleRate;
     const length = Math.floor(sampleRate * durationSec);
     const buffer = this.ctx.createBuffer(1, length, sampleRate);
     const data = buffer.getChannelData(0);
-    let brown = 0;
-    let b0 = 0, b1 = 0, b2 = 0;
+
+    let b0 = 0, b1 = 0, b2 = 0, b3 = 0;
     for (let i = 0; i < length; i++) {
       const white = Math.random() * 2 - 1;
-      // Mezcla cálida marrón + rosa con micro-ondulación de veta de madera
-      brown = (brown + 0.045 * white) / 1.045;
-      b0 = 0.996 * b0 + white * 0.05;
-      b1 = 0.975 * b1 + white * 0.09;
-      b2 = 0.89 * b2 + white * 0.18;
+      b0 = 0.994 * b0 + white * 0.055;
+      b1 = 0.968 * b1 + white * 0.11;
+      b2 = 0.87 * b2 + white * 0.22;
+      b3 = 0.62 * b3 + white * 0.32;
+      const pink = (b0 + b1 + b2 + b3 + white * 0.28) * 0.42;
+
       const t = i / sampleRate;
-      const grainMod = 0.86 + 0.14 * Math.sin(t * Math.PI * 2 * 7.5 + Math.sin(t * 19) * 0.8);
-      data[i] = (brown * 2.1 + (b0 + b1 + b2) * 0.45) * grainMod;
+      const grainMod =
+        0.82 +
+        0.12 * Math.sin(t * Math.PI * 2 * 11.5) +
+        0.06 * Math.sin(t * Math.PI * 2 * 27.3 + 0.7);
+      data[i] = pink * grainMod;
     }
+
+    // Sembrar micro-irregularidades muy sutiles de veta/poros de madera para evitar un soplido liso
+    const grainTicks = Math.floor(durationSec * 72);
+    for (let k = 0; k < grainTicks; k++) {
+      const start = Math.floor(Math.random() * length);
+      const tickLen = Math.floor((0.002 + Math.random() * 0.004) * sampleRate);
+      const amp = 0.12 + Math.random() * 0.18;
+      for (let j = 0; j < tickLen; j++) {
+        const idx = (start + j) % length;
+        const env = Math.exp((-j / tickLen) * 4.5);
+        data[idx] += (Math.random() * 2 - 1) * env * amp;
+      }
+    }
+
     // Enlace circular suave para evitar clics en el loop
     const fadeLen = Math.min(400, Math.floor(length * 0.02));
     for (let i = 0; i < fadeLen; i++) {
@@ -779,43 +798,78 @@ export class SoundEngine {
     src.buffer = this.rollingNoiseBuffer;
     src.loop = true;
 
-    const bandpass = this.ctx.createBiquadFilter();
-    bandpass.type = "bandpass";
-    bandpass.frequency.value = 260;
-    bandpass.Q.value = 1.7;
+    // 1. Limpiar graves (< 280 Hz) para eliminar por completo el retumbo tipo "viento"
+    const highpass = this.ctx.createBiquadFilter();
+    highpass.type = "highpass";
+    highpass.frequency.value = 280;
+    highpass.Q.value = 0.85;
 
-    const lowpass = this.ctx.createBiquadFilter();
-    lowpass.type = "lowpass";
-    lowpass.frequency.value = 780;
-    lowpass.Q.value = 0.7;
+    // 2. Resonancia principal en medios de madera dura (550 Hz – 1400 Hz, Q 2.0–3.2)
+    const woodBand = this.ctx.createBiquadFilter();
+    woodBand.type = "bandpass";
+    woodBand.frequency.value = 720;
+    woodBand.Q.value = 2.5;
 
-    // Micro-modulación suave imitando la veta de la madera bajo la bolita
+    const woodGain = this.ctx.createGain();
+    woodGain.gain.value = 1.0;
+
+    // 3. Capa sutil de textura de contacto en medios-altos (1.8 kHz – 2.5 kHz)
+    const contactBand = this.ctx.createBiquadFilter();
+    contactBand.type = "bandpass";
+    contactBand.frequency.value = 2050;
+    contactBand.Q.value = 1.9;
+
+    const contactGain = this.ctx.createGain();
+    contactGain.gain.value = 0.28;
+
+    // Micro-modulación suave imitando el paso sobre la veta de la madera
     const grainLfo = this.ctx.createOscillator();
     const grainDepth = this.ctx.createGain();
+    const contactLfoDepth = this.ctx.createGain();
     grainLfo.type = "sine";
-    grainLfo.frequency.value = 6.5;
-    grainDepth.gain.value = 28;
+    grainLfo.frequency.value = 8.0;
+    grainDepth.gain.value = 48;
+    contactLfoDepth.gain.value = 110;
     grainLfo.connect(grainDepth);
-    grainDepth.connect(bandpass.frequency);
+    grainDepth.connect(woodBand.frequency);
+    grainLfo.connect(contactLfoDepth);
+    contactLfoDepth.connect(contactBand.frequency);
 
     const gain = this.ctx.createGain();
     gain.gain.value = 0;
 
-    src.connect(bandpass);
-    bandpass.connect(lowpass);
-    lowpass.connect(gain);
+    src.connect(highpass);
+    highpass.connect(woodBand);
+    woodBand.connect(woodGain);
+    woodGain.connect(gain);
+
+    highpass.connect(contactBand);
+    contactBand.connect(contactGain);
+    contactGain.connect(gain);
+
     gain.connect(this.masterGain);
 
     const now = this.ctx.currentTime;
     src.start(now);
     grainLfo.start(now);
 
-    this.rollingNodes = { src, bandpass, lowpass, grainLfo, grainDepth, gain };
+    this.rollingNodes = {
+      src,
+      highpass,
+      woodBand,
+      woodGain,
+      contactBand,
+      contactGain,
+      grainLfo,
+      grainDepth,
+      contactLfoDepth,
+      gain
+    };
     return this.rollingNodes;
   }
 
   /**
-   * Actualiza en tiempo real el sonido sutil de rodadura sobre madera según velocidad y tipo de pelota.
+   * Actualiza en tiempo real el sonido nítido de rodadura sobre madera dura según velocidad y pelota.
    * @param {number} speed velocidad lógica actual (px/s)
    * @param {string} marbleStyle 'classic-soccer' | 'cat-eye' | 'chrome-steel' | 'glass-blue'
    */
@@ -825,11 +879,11 @@ export class SoundEngine {
       return;
     }
 
-    const minAudibleSpeed = 14;
+    const minAudibleSpeed = 4.5;
     if (!Number.isFinite(speed) || speed <= minAudibleSpeed) {
       if (this.rollingNodes && this.ctx) {
         const now = this.ctx.currentTime;
-        this.rollingNodes.gain.gain.setTargetAtTime(0, now, 0.04);
+        this.rollingNodes.gain.gain.setTargetAtTime(0, now, 0.038);
       }
       return;
     }
@@ -840,32 +894,63 @@ export class SoundEngine {
     const now = this.ctx.currentTime;
     const s = Math.max(0, Math.min(1, (speed - minAudibleSpeed) / 1180));
 
-    // Perfil tímbrico sutil según material de pelota
+    // Perfil tímbrico en medios de madera según el tipo de pelota
     let profile;
     if (marbleStyle === "cat-eye" || marbleStyle === "glass-blue" || marbleStyle === "classic-marble") {
-      // Vidrio / canica: toque ligeramente más cristalino y nítido
-      profile = { bpBase: 300, bpSpan: 470, lpBase: 920, lpSpan: 1320, q: 2.05, gainScale: 0.9 };
+      // Ojo de gato / vidrio: medios-altos más cristalinos y textura de contacto más viva
+      profile = {
+        hp: 295,
+        midBase: 660,
+        midSpan: 740,
+        q: 2.7,
+        contactBase: 1980,
+        contactSpan: 520,
+        contactMix: 0.36,
+        gainScale: 1.05
+      };
     } else if (marbleStyle === "chrome-steel") {
-      // Acero: ligeramente más pesado y resonante en graves sobre la madera
-      profile = { bpBase: 168, bpSpan: 310, lpBase: 670, lpSpan: 940, q: 2.25, gainScale: 1.06 };
+      // Acero: resonancia de madera más densa y definida
+      profile = {
+        hp: 265,
+        midBase: 580,
+        midSpan: 700,
+        q: 3.1,
+        contactBase: 1850,
+        contactSpan: 480,
+        contactMix: 0.32,
+        gainScale: 1.16
+      };
     } else {
-      // Pelota clásica: más sorda y cálida (cuero sobre madera)
-      profile = { bpBase: 195, bpSpan: 285, lpBase: 550, lpSpan: 720, q: 1.55, gainScale: 0.78 };
+      // Pelota clásica: cuerpo de madera cálido y algo más sordo/mate
+      profile = {
+        hp: 275,
+        midBase: 550,
+        midSpan: 600,
+        q: 2.15,
+        contactBase: 1800,
+        contactSpan: 400,
+        contactMix: 0.22,
+        gainScale: 0.94
+      };
     }
 
-    // Ganancia sutil que cae a 0 limpiamente al frenar
-    const tailGate = Math.min(1, (speed - minAudibleSpeed) / 48);
-    const targetGain = Math.pow(s, 0.72) * tailGate * 0.14 * profile.gainScale;
-    const targetBp = profile.bpBase + Math.pow(s, 0.85) * profile.bpSpan;
-    const targetLp = profile.lpBase + Math.pow(s, 0.9) * profile.lpSpan;
-    const targetLfoHz = 3.6 + s * 13.5;
+    // Presencia clara sobre madera que cae suavemente a 0 en el último tramo
+    const tailGate = Math.min(1, (speed - minAudibleSpeed) / 34);
+    const targetGain = (0.025 + Math.pow(s, 0.68) * 0.215) * tailGate * profile.gainScale;
+    const targetMidFreq = profile.midBase + Math.pow(s, 0.82) * profile.midSpan;
+    const targetContactFreq = profile.contactBase + Math.pow(s, 0.85) * profile.contactSpan;
+    const targetContactGain = profile.contactMix * (0.35 + 0.65 * Math.pow(s, 0.7));
+    const targetLfoHz = 4.5 + s * 16.5;
 
-    nodes.bandpass.Q.setTargetAtTime(profile.q, now, 0.06);
-    nodes.bandpass.frequency.setTargetAtTime(targetBp, now, 0.035);
-    nodes.lowpass.frequency.setTargetAtTime(targetLp, now, 0.035);
-    nodes.grainLfo.frequency.setTargetAtTime(targetLfoHz, now, 0.05);
-    nodes.grainDepth.gain.setTargetAtTime(16 + s * 30, now, 0.05);
-    nodes.gain.gain.setTargetAtTime(targetGain, now, 0.032);
+    nodes.highpass.frequency.setTargetAtTime(profile.hp, now, 0.06);
+    nodes.woodBand.Q.setTargetAtTime(profile.q, now, 0.06);
+    nodes.woodBand.frequency.setTargetAtTime(targetMidFreq, now, 0.032);
+    nodes.contactBand.frequency.setTargetAtTime(targetContactFreq, now, 0.035);
+    nodes.contactGain.gain.setTargetAtTime(targetContactGain, now, 0.04);
+    nodes.grainLfo.frequency.setTargetAtTime(targetLfoHz, now, 0.045);
+    nodes.grainDepth.gain.setTargetAtTime(28 + s * 54, now, 0.05);
+    nodes.contactLfoDepth.gain.setTargetAtTime(55 + s * 120, now, 0.05);
+    nodes.gain.gain.setTargetAtTime(targetGain, now, 0.03);
   }
 
   /**

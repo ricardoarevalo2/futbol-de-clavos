@@ -38,12 +38,14 @@ export const BOARD = {
   RESTITUTION_NET: 0.28,
 
   WOOD_DRAG: 0.50,
-  ROLLING_DECEL: 98,
-  LOW_SPEED_THRESHOLD: 240,
-  LOW_SPEED_EXTRA_DECEL: 165,
-  MICRO_SLOPE_SPEED_MAX: 175,
-  MICRO_SLOPE_ACCEL: 22,
-  STOP_SPEED: 7.5
+  ROLLING_DECEL: 94,
+  LOW_SPEED_THRESHOLD: 225,
+  LOW_SPEED_EXTRA_DECEL: 112,
+  MICRO_SLOPE_SPEED_MAX: 190,
+  MICRO_SLOPE_ACCEL: 36,
+  ULTRA_SLOW_SPEED: 22,
+  MAX_ULTRA_SLOW_TIME: 0.42, // Seguro anti-bloqueo: garantiza detención limpia
+  STOP_SPEED: 2.4
 };
 
 /**
@@ -129,20 +131,32 @@ function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
 
+export function generateBoardSeed() {
+  return Math.floor(1 + Math.random() * 999999);
+}
+
 /**
- * Campo determinista de micro-relieve de la madera (sin Math.random).
- * Produce una desviación casi imperceptible solo cuando la pelota frena despacio
- * en los últimos centímetros, manteniendo 100% de determinismo en multijugador.
+ * Mapa determinista de micro-pendientes de la tabla de madera según `boardSeed`.
+ * Combina ondas suaves de baja y media frecuencia cuyas fases se desplazan por la semilla
+ * del partido, simulando leves irregularidades artesanales de la tabla (cero aleatoriedad en vuelo).
  */
-function woodMicroSlope(x, y) {
+export function getBoardSlope(x, y, boardSeed = 1) {
+  const s = Number(boardSeed) || 1;
+  const p1 = (s * 0.6180339887) * Math.PI * 2;
+  const p2 = (s * 1.4142135623) * Math.PI * 2;
+  const p3 = (s * 2.2360679775) * Math.PI * 2;
+  const p4 = (s * 1.7320508075) * Math.PI * 2;
+
   const gx =
-    Math.sin(x * 0.017 + y * 0.011) * 0.52 +
-    Math.cos(x * 0.039 - y * 0.027 + 1.1) * 0.3 +
-    Math.sin(y * 0.062 + 0.4) * 0.18;
+    Math.sin(x * 0.011 + y * 0.008 + p1) * 0.48 +
+    Math.cos(x * 0.029 - y * 0.022 + p2) * 0.34 +
+    Math.sin(x * 0.052 + y * 0.041 + p3) * 0.18;
+
   const gy =
-    Math.cos(x * 0.014 - y * 0.019 + 0.7) * 0.52 +
-    Math.sin(x * 0.031 + y * 0.043 - 0.5) * 0.3 +
-    Math.cos(x * 0.058 - 0.9) * 0.18;
+    Math.cos(x * 0.009 - y * 0.013 + p2) * 0.48 +
+    Math.sin(x * 0.024 + y * 0.034 + p4) * 0.34 +
+    Math.cos(x * 0.048 - y * 0.055 + p1) * 0.18;
+
   return { gx, gy };
 }
 
@@ -334,6 +348,8 @@ export class PhysicsWorld {
     this.netPosts = geom.netPosts;
     this.nails = [];
     this.formationKey = formationKey;
+    this.boardSeed = 1;
+    this.ultraSlowTime = 0;
 
     this.ball = {
       x: BOARD.CENTER_X,
@@ -360,6 +376,11 @@ export class PhysicsWorld {
     this.nails = buildFormationNails(this.formationKey);
   }
 
+  setBoardSeed(seed) {
+    const parsed = Number(seed);
+    this.boardSeed = Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : 1;
+  }
+
   resetBall(x = BOARD.CENTER_X, y = BOARD.CENTER_Y) {
     this.ball.x = x;
     this.ball.y = y;
@@ -367,6 +388,7 @@ export class PhysicsWorld {
     this.ball.vy = 0;
     this.goalScoredBy = 0;
     this.shotOnGoalRecorded = false;
+    this.ultraSlowTime = 0;
     this.hitCooldowns.clear();
   }
 
@@ -393,6 +415,7 @@ export class PhysicsWorld {
     this.shotOnGoalRecorded = false;
     this.activeShooter = shooter;
     this.simTime = 0;
+    this.ultraSlowTime = 0;
     this.hitCooldowns.clear();
     return speed;
   }
@@ -432,34 +455,59 @@ export class PhysicsWorld {
         break;
       }
 
-      // Fricción orgánica en dos etapas sobre tablero de madera (100% determinista):
-      // deslizamiento fluido a velocidad media/alta + mayor "mordida" de la madera al frenar despacio
+      // Fricción orgánica sobre tablero artesanal (100% determinista con boardSeed):
+      // deslizamiento fluido + frenado progresivo suave + "acomodo" final en micro-pendientes
       if (curSpeed > 0.001) {
         const expFactor = Math.exp(-BOARD.WOOD_DRAG * subDt);
         const afterDrag = curSpeed * expFactor;
+
         let decel = BOARD.ROLLING_DECEL;
         if (curSpeed < BOARD.LOW_SPEED_THRESHOLD) {
           const lowFrac = 1 - curSpeed / BOARD.LOW_SPEED_THRESHOLD;
-          decel += BOARD.LOW_SPEED_EXTRA_DECEL * lowFrac * lowFrac;
+          // En el último tramo ultra-lento (< 26 px/s) relajar ligeramente el frenado seco
+          // para dejar que la pelota ruede los últimos centímetros y se asiente suavemente
+          const creepRelief = curSpeed < 28 ? 0.52 + 0.48 * (curSpeed / 28) : 1;
+          decel = (BOARD.ROLLING_DECEL + BOARD.LOW_SPEED_EXTRA_DECEL * Math.pow(lowFrac, 1.5)) * creepRelief;
         }
+
+        // Control de fase ultra-lenta y fricción estática para evitar bloqueos de turno
+        if (this.goalScoredBy === 0 && curSpeed < BOARD.ULTRA_SLOW_SPEED) {
+          this.ultraSlowTime += subDt;
+          const staticRamp = clamp(this.ultraSlowTime / BOARD.MAX_ULTRA_SLOW_TIME, 0, 1);
+          decel += 95 * staticRamp * staticRamp;
+        } else {
+          this.ultraSlowTime = 0;
+        }
+
         const afterRoll = Math.max(0, afterDrag - decel * subDt);
         const ratio = afterRoll / curSpeed;
         this.ball.vx *= ratio;
         this.ball.vy *= ratio;
 
-        // Micro-imperfecciones deterministas de la madera (solo en los últimos centímetros al frenar)
+        // Micro-pendientes deterministas de la madera (imperceptibles a velocidad media/alta;
+        // visibles al asentarse, y vencidas por la fricción estática cerca del reposo)
         if (
           this.goalScoredBy === 0 &&
-          afterRoll > BOARD.STOP_SPEED &&
-          afterRoll < BOARD.MICRO_SLOPE_SPEED_MAX
+          afterRoll > 5.0 &&
+          afterRoll < BOARD.MICRO_SLOPE_SPEED_MAX &&
+          this.ultraSlowTime < BOARD.MAX_ULTRA_SLOW_TIME * 0.72
         ) {
           const slowFrac = 1 - afterRoll / BOARD.MICRO_SLOPE_SPEED_MAX;
-          const tailFade = Math.min(1, (afterRoll - BOARD.STOP_SPEED) / 28);
-          const slopeWeight = Math.pow(slowFrac, 1.6) * tailFade;
-          const { gx, gy } = woodMicroSlope(this.ball.x, this.ball.y);
+          // Fricción estática vence a la micro-pendiente cuando la velocidad cae cerca del reposo
+          const staticFade = clamp((afterRoll - 5.0) / (BOARD.ULTRA_SLOW_SPEED - 5.0), 0, 1);
+          const timeFade = 1 - clamp(this.ultraSlowTime / (BOARD.MAX_ULTRA_SLOW_TIME * 0.72), 0, 1);
+          const slopeWeight = Math.pow(slowFrac, 1.35) * staticFade * timeFade;
+          const { gx, gy } = getBoardSlope(this.ball.x, this.ball.y, this.boardSeed);
           const mag = BOARD.MICRO_SLOPE_ACCEL * slopeWeight * subDt;
           this.ball.vx += gx * mag;
           this.ball.vy += gy * mag;
+        }
+
+        // Seguro anti-bloqueo: detener limpiamente si excede el tiempo máximo en fase ultra-lenta
+        if (this.goalScoredBy === 0 && this.ultraSlowTime >= BOARD.MAX_ULTRA_SLOW_TIME) {
+          this.ball.vx = 0;
+          this.ball.vy = 0;
+          break;
         }
       }
 
@@ -992,6 +1040,7 @@ export class PhysicsWorld {
    */
   cloneForSimulation() {
     const copy = new PhysicsWorld(this.formationKey);
+    copy.setBoardSeed(this.boardSeed);
     copy.ball.x = this.ball.x;
     copy.ball.y = this.ball.y;
     copy.ball.vx = 0;

@@ -11,7 +11,7 @@
 import { firebaseConfig, isFirebaseConfigured } from "../firebase-config.js";
 
 const FIREBASE_VERSION = "10.12.5";
-export const APP_VERSION = "16";
+export const APP_VERSION = "22";
 
 export class OnlineMultiplayer {
   constructor() {
@@ -120,15 +120,19 @@ export class OnlineMultiplayer {
     this.lastRematchSeq = 0;
     this.roomRef = ref(this.db, `salas/${code}`);
 
+    const boardSeed = Number(matchConfig.boardSeed) || Math.floor(1 + Math.random() * 999999);
+
     const initialData = {
       code,
       createdAt: Date.now(),
       status: "waiting",
+      boardSeed,
       config: {
         formation: matchConfig.formation || "classic",
         matchType: matchConfig.matchType || "goals",
         goalLimit: Number(matchConfig.goalLimit || 5),
-        aimGuide: matchConfig.aimGuide || "short"
+        aimGuide: matchConfig.aimGuide || "short",
+        boardSeed
       },
       players: {
         p1: { connected: true, joinedAt: Date.now() },
@@ -396,11 +400,12 @@ export class OnlineMultiplayer {
   }
 
   /**
-   * Inicia una revancha sincronizada en la misma sala.
+   * Inicia una revancha sincronizada en la misma sala con una nueva `boardSeed` compartida.
    */
-  async sendRematch() {
+  async sendRematch(boardSeed = null) {
     if (!this.roomRef || !this.fbDb) return;
     const nextRematch = this.lastRematchSeq + 1;
+    const nextSeed = Number(boardSeed) || Math.floor(1 + Math.random() * 999999);
     this.lastRematchSeq = nextRematch;
     this.lastProcessedSeq = 0;
     this.lastProcessedFinalSeq = 0;
@@ -408,6 +413,8 @@ export class OnlineMultiplayer {
     await update(this.roomRef, {
       turn: 1,
       actionSeq: 0,
+      boardSeed: nextSeed,
+      "config/boardSeed": nextSeed,
       scores: { p1: 0, p2: 0 },
       rematchSeq: nextRematch,
       rematchBy: this.playerNum,

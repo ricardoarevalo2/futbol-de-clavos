@@ -6,16 +6,23 @@
  * IA humana y estadísticas finales.
  */
 
-import { BOARD, FIXED_DT, FORMATIONS, PhysicsWorld, speedToDisplayKmh } from "./physics.js?v=21";
+import {
+  BOARD,
+  FIXED_DT,
+  FORMATIONS,
+  PhysicsWorld,
+  generateBoardSeed,
+  speedToDisplayKmh
+} from "./physics.js?v=22";
 import {
   BoardRenderer,
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=21";
-import { SoundEngine } from "./audio.js?v=21";
+} from "./renderer.js?v=22";
+import { SoundEngine } from "./audio.js?v=22";
 import { HumanAI } from "./ai.js?v=16";
-import { OnlineMultiplayer } from "./multiplayer.js?v=16";
+import { OnlineMultiplayer } from "./multiplayer.js?v=22";
 
 const PREFS_KEY = "futbol_clavos_prefs_v4";
 const TIMED_MATCH_SECONDS = 180; // 3 minutos
@@ -181,7 +188,8 @@ class GameApp {
       matchType: this.prefs.matchType,
       goalLimit: Number(this.prefs.goalLimit),
       aimGuide: this.prefs.aimGuide,
-      aiDifficulty: this.prefs.aiDifficulty
+      aiDifficulty: this.prefs.aiDifficulty,
+      boardSeed: generateBoardSeed()
     };
 
     this.currentTurn = 1;
@@ -481,15 +489,18 @@ class GameApp {
 
     this.el.btnRestartMatch.addEventListener("click", () => {
       this.el.settingsModal.classList.add("hidden");
+      const freshSeed = generateBoardSeed();
       const nextCfg = {
         formation: this.prefs.formation,
         matchType: this.prefs.matchType,
         goalLimit: Number(this.prefs.goalLimit),
-        aiDifficulty: this.prefs.aiDifficulty
+        aiDifficulty: this.prefs.aiDifficulty,
+        boardSeed: freshSeed
       };
       if (this.mode === "online") {
-        this.multiplayer.sendRematch().catch(() => {});
-        this.startMatch(this.mode, this.matchConfig);
+        const rematchCfg = { ...this.matchConfig, boardSeed: freshSeed };
+        this.multiplayer.sendRematch(freshSeed).catch(() => {});
+        this.startMatch(this.mode, rematchCfg);
       } else {
         this.startMatch(this.mode, nextCfg);
       }
@@ -501,10 +512,12 @@ class GameApp {
 
     this.el.btnRematch.addEventListener("click", () => {
       this.el.summaryModal.classList.add("hidden");
+      const freshSeed = generateBoardSeed();
+      const rematchCfg = { ...this.matchConfig, boardSeed: freshSeed };
       if (this.mode === "online") {
-        this.multiplayer.sendRematch().catch(() => {});
+        this.multiplayer.sendRematch(freshSeed).catch(() => {});
       }
-      this.startMatch(this.mode, this.matchConfig);
+      this.startMatch(this.mode, rematchCfg);
     });
 
     this.el.btnSummaryMenu.addEventListener("click", () => {
@@ -749,12 +762,13 @@ class GameApp {
     this.el.btnCreateRoom.disabled = true;
 
     try {
-      // El anfitrión define y guarda las reglas actuales de sus Ajustes
+      // El anfitrión define y guarda las reglas actuales y la semilla única de tabla para la sala
       const cfg = {
         formation: this.prefs.formation,
         matchType: this.prefs.matchType,
         goalLimit: Number(this.prefs.goalLimit),
-        aimGuide: this.prefs.aimGuide
+        aimGuide: this.prefs.aimGuide,
+        boardSeed: generateBoardSeed()
       };
 
       const code = await this.multiplayer.createRoom(cfg, this._buildOnlineCallbacks());
@@ -794,7 +808,8 @@ class GameApp {
           formation: config?.formation || "classic",
           matchType: config?.matchType || "goals",
           goalLimit: Number(config?.goalLimit || 5),
-          aimGuide: config?.aimGuide || this.prefs.aimGuide
+          aimGuide: config?.aimGuide || this.prefs.aimGuide,
+          boardSeed: Number(roomData?.boardSeed || config?.boardSeed || 1)
         },
         roomData
       );
@@ -822,7 +837,8 @@ class GameApp {
             formation: roomData.config?.formation || this.prefs.formation,
             matchType: roomData.config?.matchType || this.prefs.matchType,
             goalLimit: Number(roomData.config?.goalLimit || this.prefs.goalLimit),
-            aimGuide: roomData.config?.aimGuide || this.prefs.aimGuide
+            aimGuide: roomData.config?.aimGuide || this.prefs.aimGuide,
+            boardSeed: Number(roomData.boardSeed || roomData.config?.boardSeed || 1)
           });
           this.showToast("¡Rival conectado! Comienza el partido.", 2400);
         }
@@ -845,9 +861,10 @@ class GameApp {
       onRemoteFinalState: (finalState) => {
         this._handleRemoteFinalState(finalState);
       },
-      onRemoteRematch: () => {
+      onRemoteRematch: (roomData) => {
         this.el.summaryModal.classList.add("hidden");
-        this.startMatch("online", this.matchConfig);
+        const nextSeed = Number(roomData?.boardSeed || roomData?.config?.boardSeed || this.matchConfig.boardSeed || 1);
+        this.startMatch("online", { ...this.matchConfig, boardSeed: nextSeed });
         this.showToast("¡Revancha iniciada!", 2200);
       },
       onRoomClosed: () => {
@@ -973,12 +990,18 @@ class GameApp {
   startMatch(mode, config, initialRoomData = null) {
     this.mode = mode;
     this.isAutoJoining = false;
+    const resolvedBoardSeed =
+      mode === "online"
+        ? Number(config.boardSeed || initialRoomData?.boardSeed || initialRoomData?.config?.boardSeed || 1)
+        : Number(config.boardSeed || generateBoardSeed());
+
     this.matchConfig = {
       formation: FORMATIONS[config.formation] ? config.formation : "classic",
       matchType: config.matchType === "time" ? "time" : "goals",
       goalLimit: Number(config.goalLimit || 5),
       aimGuide: ["full", "short", "none"].includes(config.aimGuide) ? config.aimGuide : this.prefs.aimGuide,
-      aiDifficulty: config.aiDifficulty || this.prefs.aiDifficulty
+      aiDifficulty: config.aiDifficulty || this.prefs.aiDifficulty,
+      boardSeed: resolvedBoardSeed
     };
 
     this._cancelPendingConfettiTimer();
@@ -986,6 +1009,7 @@ class GameApp {
     this.audio.stopRollingSound(true);
     this.audio.stopGoalCelebration(0.1);
     this.world.setFormation(this.matchConfig.formation);
+    this.world.setBoardSeed(this.matchConfig.boardSeed);
     this.world.resetBall(BOARD.CENTER_X, BOARD.CENTER_Y);
     this.world.resetVibrations();
     this.renderer.clearEffects();
