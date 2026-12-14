@@ -1200,8 +1200,8 @@ body {
 .goal-banner__kicker {
   display: block;
   font-family: var(--font-display);
-  font-size: clamp(3.4rem, 11vw, 6.6rem);
-  font-size: clamp(2.85rem, min(25cqmin, 15cqw), 7.2rem);
+  font-size: clamp(3.6rem, 12vw, 7.2rem);
+  font-size: clamp(3rem, min(28cqmin, 16cqw), 8rem);
   font-weight: 900;
   font-style: italic;
   line-height: 0.92;
@@ -1210,12 +1210,12 @@ body {
   color: var(--cream-bright);
   paint-order: stroke fill;
   -webkit-text-stroke: 4px #140d09;
-  -webkit-text-stroke-width: clamp(2.6px, 0.72cqmin, 5px);
+  -webkit-text-stroke-width: clamp(2.8px, 0.72cqmin, 5.2px);
   text-shadow:
     0 3px 0 #1e130c,
     0 6px 0 #140c07,
     0 9px 0 #0b0604,
-    0 14px 24px rgba(6, 3, 1, 0.58);
+    0 15px 26px rgba(6, 3, 1, 0.58);
 }
 
 .goal-banner.is-blue .goal-banner__kicker {
@@ -1225,7 +1225,7 @@ body {
     0 3px 0 #1a58a3,
     0 6px 0 #113b70,
     0 9px 0 #09203d,
-    0 14px 24px rgba(4, 14, 28, 0.6);
+    0 15px 26px rgba(4, 14, 28, 0.6);
 }
 
 .goal-banner.is-red .goal-banner__kicker {
@@ -1235,23 +1235,23 @@ body {
     0 3px 0 #b8281c,
     0 6px 0 #7a1810,
     0 9px 0 #470c07,
-    0 14px 24px rgba(28, 6, 4, 0.6);
+    0 15px 26px rgba(28, 6, 4, 0.6);
 }
 
 .goal-banner__sub {
   display: block;
   margin-top: 6px;
-  margin-top: clamp(4px, 1.5cqmin, 12px);
+  margin-top: clamp(4px, 1.6cqmin, 14px);
   font-family: var(--font-display);
-  font-size: clamp(1.5rem, 4.2vw, 2.7rem);
-  font-size: clamp(1.35rem, min(9.8cqmin, 6.2cqw), 2.85rem);
+  font-size: clamp(1.55rem, 4.4vw, 2.9rem);
+  font-size: clamp(1.4rem, min(10.5cqmin, 6.4cqw), 3.1rem);
   font-weight: 900;
   letter-spacing: 0.09em;
   font-variant-numeric: tabular-nums;
   color: var(--cream-bright);
   paint-order: stroke fill;
   -webkit-text-stroke: 2.4px rgba(18, 11, 7, 0.94);
-  -webkit-text-stroke-width: clamp(1.6px, 0.42cqmin, 3px);
+  -webkit-text-stroke-width: clamp(1.6px, 0.42cqmin, 3.2px);
   text-shadow:
     0 2px 0 rgba(16, 10, 6, 0.95),
     0 5px 0 rgba(10, 6, 3, 0.72),
@@ -2344,6 +2344,37 @@ body {
   .summary-actions .wood-btn--md {
     padding: 8px 12px;
     font-size: 0.88rem;
+  }
+
+  .goal-banner__kicker {
+    font-size: clamp(2.9rem, 9.5vw, 4.8rem);
+    font-size: clamp(2.9rem, min(28cqmin, 16cqw), 5.6rem);
+    -webkit-text-stroke-width: clamp(2.4px, 0.7cqmin, 4px);
+  }
+
+  .goal-banner.is-blue .goal-banner__kicker {
+    text-shadow:
+      0 2.5px 0 #1a58a3,
+      0 5px 0 #0c294f,
+      0 10px 18px rgba(4, 14, 28, 0.58);
+  }
+
+  .goal-banner.is-red .goal-banner__kicker {
+    text-shadow:
+      0 2.5px 0 #b8281c,
+      0 5px 0 #59110a,
+      0 10px 18px rgba(28, 6, 4, 0.58);
+  }
+
+  .goal-banner__sub {
+    margin-top: clamp(3px, 1.3cqmin, 8px);
+    font-size: clamp(1.35rem, 3.9vw, 2.05rem);
+    font-size: clamp(1.35rem, min(10.5cqmin, 6.4cqw), 2.25rem);
+    -webkit-text-stroke-width: clamp(1.5px, 0.42cqmin, 2.4px);
+    text-shadow:
+      0 2px 0 rgba(16, 10, 6, 0.94),
+      0 4px 0 rgba(10, 6, 3, 0.7),
+      0 7px 12px rgba(6, 3, 1, 0.52);
   }
 
   .replay-hud {
