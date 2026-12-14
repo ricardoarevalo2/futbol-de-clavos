@@ -2476,3 +2476,32 @@ body {
     font-size: 0.98rem;
   }
 }
+
+/* ==================== AHORRO DE GPU EN MÓVILES: SIN BACKDROP-FILTER ==================== */
+@media (max-width: 1024px) {
+  .menu-card,
+  .chip-btn--menu,
+  .modal,
+  .joining-overlay,
+  .rotate-overlay {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .menu-card {
+    background: rgba(34, 24, 18, 0.94);
+  }
+
+  .chip-btn--menu {
+    background: linear-gradient(180deg, rgba(54, 38, 29, 0.96) 0%, rgba(34, 24, 18, 0.98) 100%);
+  }
+
+  .modal,
+  .joining-overlay {
+    background: rgba(14, 9, 6, 0.84);
+  }
+
+  .rotate-overlay {
+    background: rgba(18, 12, 8, 0.98);
+  }
+}

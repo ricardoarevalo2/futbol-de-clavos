@@ -177,11 +177,11 @@ export class BoardRenderer {
     this._dirtTintColor = new THREE.Color(0xb47942);
     this._tmpColor = new THREE.Color();
 
-    // Efectos 3D ("Juice")
-    this.particles = [];
-    this.impactRings = [];
+    // Efectos 3D ("Juice") gestionados mediante pools fijos reutilizables (cero allocaciones por impacto o gol)
+    this.sparkPool = [];
+    this.ringPool = [];
+    this.confettiPool = [];
     this.ballTrail = [];
-    this.confetti = [];
     this.shakeTime = 0;
     this.shakeDuration = 0.36;
     this.shakeAmp = 0;
@@ -240,8 +240,14 @@ export class BoardRenderer {
     this.mainLight = new THREE.DirectionalLight(0xffefd0, 2.35);
     this.mainLight.position.set(-4.5, 9.2, -3.3);
     this.mainLight.castShadow = true;
-    this.mainLight.shadow.mapSize.width = 2048;
-    this.mainLight.shadow.mapSize.height = 2048;
+    // Resolución adaptativa del shadow map: 1024x1024 en móviles/pantallas táctiles y 2048x2048 en escritorio
+    const isMobileOrCompact =
+      typeof window !== "undefined" &&
+      (window.innerWidth <= 1024 ||
+        (window.matchMedia && window.matchMedia("(pointer: coarse)").matches));
+    const shadowMapRes = isMobileOrCompact ? 1024 : 2048;
+    this.mainLight.shadow.mapSize.width = shadowMapRes;
+    this.mainLight.shadow.mapSize.height = shadowMapRes;
     this.mainLight.shadow.camera.near = 2;
     this.mainLight.shadow.camera.far = 24;
     const d = 6.4;
@@ -3644,6 +3650,104 @@ export class BoardRenderer {
     this.geoRing = new THREE.RingGeometry(0.06, 0.095, 24);
     this.geoRing.rotateX(-Math.PI / 2);
     this.geoConfetti = new THREE.PlaneGeometry(0.09, 0.055);
+
+    // Pool fijo de chispas 3D (sin crear ni destruir materiales en cada rebote)
+    this.sparkPool = [];
+    for (let i = 0; i < 36; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color: 0xfff1cc, transparent: true, opacity: 0, depthWrite: false });
+      const mesh = new THREE.Mesh(this.geoSpark, mat);
+      mesh.visible = false;
+      this.effectsGroup.add(mesh);
+      this.sparkPool.push({
+        active: false,
+        mesh,
+        mat,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        life: 0,
+        maxLife: 0.42
+      });
+    }
+
+    // Pool fijo de ondas metálicas 3D
+    this.ringPool = [];
+    for (let i = 0; i < 8; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xfff6d8,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      const mesh = new THREE.Mesh(this.geoRing, mat);
+      mesh.visible = false;
+      this.effectsGroup.add(mesh);
+      this.ringPool.push({
+        active: false,
+        mesh,
+        mat,
+        life: 0,
+        maxLife: 0.28,
+        maxScale: 2.5
+      });
+    }
+
+    // Pool fijo de confeti 3D (76 piezas reutilizables, evita allocaciones y compilación de shaders en cada gol)
+    this.confettiPool = [];
+    for (let i = 0; i < 76; i++) {
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.48,
+        metalness: 0.08,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0
+      });
+      const mesh = new THREE.Mesh(this.geoConfetti, mat);
+      mesh.visible = false;
+      this.effectsGroup.add(mesh);
+      this.confettiPool.push({
+        active: false,
+        mesh,
+        mat,
+        delay: 0,
+        age: 0,
+        spawnDur: 0.16,
+        fadeDur: 0.75,
+        baseScale: 1,
+        ax: 0,
+        ay: 0,
+        az: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        rx: 0,
+        ry: 0,
+        rz: 0,
+        flutterPhase: 0,
+        flutterFreq: 6,
+        flutterAmp: 0.35,
+        termVy: -0.65,
+        life: 0,
+        maxLife: 2
+      });
+    }
+  }
+
+  _acquirePoolSlot(pool, countsUp = false) {
+    let oldest = pool[0];
+    let minRem = Infinity;
+    for (let i = 0; i < pool.length; i++) {
+      const slot = pool[i];
+      if (!slot.active) return slot;
+      const rem = countsUp ? slot.maxLife - slot.life : slot.life;
+      if (rem < minRem) {
+        minRem = rem;
+        oldest = slot;
+      }
+    }
+    return oldest;
   }
 
   /* ==================== API PÚBLICA Y CÁMARA 3D / 2D ==================== */
@@ -3728,28 +3832,29 @@ export class BoardRenderer {
   }
 
   clearConfetti() {
-    for (const c of this.confetti) {
-      this.effectsGroup.remove(c.mesh);
-      c.mat.dispose();
+    for (let i = 0; i < this.confettiPool.length; i++) {
+      const c = this.confettiPool[i];
+      c.active = false;
+      c.mesh.visible = false;
+      c.mat.opacity = 0;
     }
-    this.confetti = [];
   }
 
   clearEffects() {
     this.ballTrail = [];
     for (const m of this.trailPool) m.visible = false;
 
-    for (const p of this.particles) {
-      this.effectsGroup.remove(p.mesh);
-      p.mat.dispose();
+    for (let i = 0; i < this.sparkPool.length; i++) {
+      const p = this.sparkPool[i];
+      p.active = false;
+      p.mesh.visible = false;
     }
-    this.particles = [];
 
-    for (const r of this.impactRings) {
-      this.effectsGroup.remove(r.mesh);
-      r.mat.dispose();
+    for (let i = 0; i < this.ringPool.length; i++) {
+      const r = this.ringPool[i];
+      r.active = false;
+      r.mesh.visible = false;
     }
-    this.impactRings = [];
 
     this.clearConfetti();
 
@@ -4012,44 +4117,37 @@ export class BoardRenderer {
       kind === "nail" || kind === "post" ? 0xfff1cc : kind === "string" ? 0xf8f4ea : 0xe4be88;
 
     for (let i = 0; i < count; i++) {
-      const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.9 });
-      const mesh = new THREE.Mesh(this.geoSpark, mat);
-      mesh.position.set(wx, BALL_R + 0.02, wz);
-      this.effectsGroup.add(mesh);
+      const slot = this._acquirePoolSlot(this.sparkPool);
+      if (!slot) break;
+      slot.mat.color.setHex(colorHex);
+      slot.mat.opacity = 0.9;
+      slot.mesh.position.set(wx, BALL_R + 0.02, wz);
+      slot.mesh.scale.setScalar(1);
+      slot.mesh.visible = true;
 
       const ang = Math.random() * Math.PI * 2;
       const spd = (0.55 + Math.random() * 1.55) * intensity;
-      this.particles.push({
-        mesh,
-        mat,
-        vx: Math.cos(ang) * spd,
-        vy: 0.7 + Math.random() * 1.1 * intensity,
-        vz: Math.sin(ang) * spd,
-        life: 0.24 + Math.random() * 0.18,
-        maxLife: 0.42
-      });
+      slot.vx = Math.cos(ang) * spd;
+      slot.vy = 0.7 + Math.random() * 1.1 * intensity;
+      slot.vz = Math.sin(ang) * spd;
+      slot.life = 0.24 + Math.random() * 0.18;
+      slot.maxLife = 0.42;
+      slot.active = true;
     }
 
-    // Onda / destello metálico 3D al chocar fuerte contra clavo o poste
+    // Onda / destello metálico 3D al chocar fuerte contra clavo o poste (reutilizando pool)
     if ((kind === "nail" || kind === "post") && intensity >= 0.34) {
-      const mat = new THREE.MeshBasicMaterial({
-        color: 0xfff6d8,
-        transparent: true,
-        opacity: 0.85,
-        side: THREE.DoubleSide,
-        depthWrite: false
-      });
-      const mesh = new THREE.Mesh(this.geoRing, mat);
-      mesh.position.set(wx, BALL_R + 0.02, wz);
-      this.effectsGroup.add(mesh);
-
-      this.impactRings.push({
-        mesh,
-        mat,
-        life: 0,
-        maxLife: 0.28,
-        maxScale: 1.8 + intensity * 2.2
-      });
+      const slot = this._acquirePoolSlot(this.ringPool, true);
+      if (slot) {
+        slot.mat.opacity = 0.85;
+        slot.mesh.position.set(wx, BALL_R + 0.02, wz);
+        slot.mesh.scale.setScalar(0.6);
+        slot.mesh.visible = true;
+        slot.life = 0;
+        slot.maxLife = 0.28;
+        slot.maxScale = 1.8 + intensity * 2.2;
+        slot.active = true;
+      }
     }
   }
 
@@ -4105,55 +4203,46 @@ export class BoardRenderer {
     const ox = toWorldX(vp.x);
     const oz = toWorldZ(vp.y);
 
-    for (let i = 0; i < 76; i++) {
-      const mat = new THREE.MeshStandardMaterial({
-        color: palette[i % palette.length],
-        roughness: 0.48,
-        metalness: 0.08,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0
-      });
-      const mesh = new THREE.Mesh(this.geoConfetti, mat);
+    for (let i = 0; i < this.confettiPool.length; i++) {
+      const slot = this.confettiPool[i];
+      slot.mat.color.setHex(palette[i % palette.length]);
+      slot.mat.opacity = 0;
+
       const baseScale = 0.8 + Math.random() * 0.45;
-      mesh.scale.setScalar(0.05);
-      mesh.visible = false;
-      mesh.position.set(
+      slot.mesh.scale.setScalar(0.05);
+      slot.mesh.visible = false;
+      slot.mesh.position.set(
         ox + (Math.random() - 0.5) * 0.42,
         0.18 + Math.random() * 0.24,
         oz + (Math.random() - 0.5) * 0.72
       );
-      mesh.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
-      this.effectsGroup.add(mesh);
+      slot.mesh.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
 
       const ang = Math.random() * Math.PI * 2;
       const burstSpd = 1.6 + Math.random() * 3.1;
       const totalLife = 1.85 + Math.random() * 0.95;
-      this.confetti.push({
-        mesh,
-        mat,
-        delay: Math.random() * 0.085,
-        age: 0,
-        spawnDur: 0.14 + Math.random() * 0.08,
-        fadeDur: 0.65 + Math.random() * 0.3,
-        baseScale,
-        // Impulso inicial de aceleración que desacelera suavemente por arrastre de aire
-        ax: Math.cos(ang) * burstSpd * 3.8,
-        ay: (2.6 + Math.random() * 2.5) * 3.4,
-        az: Math.sin(ang) * burstSpd * 3.8,
-        vx: Math.cos(ang) * burstSpd * 0.45,
-        vy: (1.2 + Math.random() * 1.4) * 0.45,
-        vz: Math.sin(ang) * burstSpd * 0.45,
-        rx: (Math.random() - 0.5) * 12,
-        ry: (Math.random() - 0.5) * 12,
-        rz: (Math.random() - 0.5) * 12,
-        flutterPhase: Math.random() * Math.PI * 2,
-        flutterFreq: 4.5 + Math.random() * 4.5,
-        flutterAmp: 0.28 + Math.random() * 0.38,
-        termVy: -(0.52 + Math.random() * 0.36),
-        life: totalLife,
-        maxLife: totalLife
-      });
+
+      slot.delay = Math.random() * 0.085;
+      slot.age = 0;
+      slot.spawnDur = 0.14 + Math.random() * 0.08;
+      slot.fadeDur = 0.65 + Math.random() * 0.3;
+      slot.baseScale = baseScale;
+      slot.ax = Math.cos(ang) * burstSpd * 3.8;
+      slot.ay = (2.6 + Math.random() * 2.5) * 3.4;
+      slot.az = Math.sin(ang) * burstSpd * 3.8;
+      slot.vx = Math.cos(ang) * burstSpd * 0.45;
+      slot.vy = (1.2 + Math.random() * 1.4) * 0.45;
+      slot.vz = Math.sin(ang) * burstSpd * 0.45;
+      slot.rx = (Math.random() - 0.5) * 12;
+      slot.ry = (Math.random() - 0.5) * 12;
+      slot.rz = (Math.random() - 0.5) * 12;
+      slot.flutterPhase = Math.random() * Math.PI * 2;
+      slot.flutterFreq = 4.5 + Math.random() * 4.5;
+      slot.flutterAmp = 0.28 + Math.random() * 0.38;
+      slot.termVy = -(0.52 + Math.random() * 0.36);
+      slot.life = totalLife;
+      slot.maxLife = totalLife;
+      slot.active = true;
     }
   }
 
@@ -4188,9 +4277,10 @@ export class BoardRenderer {
     // Escala temporal de efectos (0.34x en cámara lenta durante la repetición de gol)
     const fxDt = dt * fxScale;
 
-    // Chispas 3D
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i];
+    // Chispas 3D (pool fijo reutilizable, sin allocaciones ni dispose)
+    for (let i = 0; i < this.sparkPool.length; i++) {
+      const p = this.sparkPool[i];
+      if (!p.active) continue;
       p.mesh.position.x += p.vx * fxDt;
       p.mesh.position.y = Math.max(0.02, p.mesh.position.y + p.vy * fxDt);
       p.mesh.position.z += p.vz * fxDt;
@@ -4202,24 +4292,23 @@ export class BoardRenderer {
       p.mat.opacity = frac;
       p.mesh.scale.setScalar(0.4 + frac * 0.7);
       if (p.life <= 0) {
-        this.effectsGroup.remove(p.mesh);
-        p.mat.dispose();
-        this.particles.splice(i, 1);
+        p.active = false;
+        p.mesh.visible = false;
       }
     }
 
-    // Ondas metálicas 3D
-    for (let i = this.impactRings.length - 1; i >= 0; i--) {
-      const r = this.impactRings[i];
+    // Ondas metálicas 3D (pool fijo reutilizable)
+    for (let i = 0; i < this.ringPool.length; i++) {
+      const r = this.ringPool[i];
+      if (!r.active) continue;
       r.life += fxDt;
       const u = Math.min(1, r.life / r.maxLife);
       const ease = 1 - Math.pow(1 - u, 2.4);
       r.mesh.scale.setScalar(0.6 + r.maxScale * ease);
       r.mat.opacity = (1 - u) * 0.82;
       if (r.life >= r.maxLife) {
-        this.effectsGroup.remove(r.mesh);
-        r.mat.dispose();
-        this.impactRings.splice(i, 1);
+        r.active = false;
+        r.mesh.visible = false;
       }
     }
 
@@ -4229,9 +4318,10 @@ export class BoardRenderer {
       if (this.ballTrail[i].life <= 0) this.ballTrail.splice(i, 1);
     }
 
-    // Confeti 3D orgánico con aceleración al brotar, planeo aerodinámico y desaceleración suave al desaparecer
-    for (let i = this.confetti.length - 1; i >= 0; i--) {
-      const c = this.confetti[i];
+    // Confeti 3D orgánico en pool fijo reutilizable (aceleración al brotar, planeo y desaceleración al desaparecer)
+    for (let i = 0; i < this.confettiPool.length; i++) {
+      const c = this.confettiPool[i];
+      if (!c.active) continue;
 
       if (c.delay > 0) {
         c.delay -= fxDt;
@@ -4315,9 +4405,9 @@ export class BoardRenderer {
       c.mat.opacity = easeInAlpha * outAlpha;
 
       if (c.life <= 0) {
-        this.effectsGroup.remove(c.mesh);
-        c.mat.dispose();
-        this.confetti.splice(i, 1);
+        c.active = false;
+        c.mesh.visible = false;
+        c.mat.opacity = 0;
       }
     }
 

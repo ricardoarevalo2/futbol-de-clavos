@@ -20,7 +20,7 @@ import {
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=49";
+} from "./renderer.js?v=53";
 import { SoundEngine } from "./audio.js?v=26";
 import { HumanAI } from "./ai.js?v=16";
 import { OnlineMultiplayer } from "./multiplayer.js?v=49";
@@ -294,11 +294,13 @@ class GameApp {
     this.pendingRemoteFinalState = null;
     this.toastTimer = null;
 
-    // Bucle principal y control de orientación horizontal en móvil
+    // Bucle principal (bajo demanda en menú para ahorrar GPU/batería) y control de orientación horizontal en móvil
     this.lastFrameTs = 0;
     this.accumulator = 0;
     this.elapsedTime = 0;
     this.isPortraitBlocked = false;
+    this.rafId = null;
+    this.menuDirty = true;
 
     this._bindUI();
     this._bindCanvasInput();
@@ -312,7 +314,19 @@ class GameApp {
     // Intentar iniciar música suavemente desde la pantalla del menú (con fallback al primer toque)
     this.audio.tryAutoplayMusicFromMenu();
 
-    requestAnimationFrame((ts) => this._loop(ts));
+    this._requestMenuRender();
+  }
+
+  _ensureLoopRunning() {
+    if (this.rafId !== null || this.isPortraitBlocked) return;
+    this.rafId = requestAnimationFrame((ts) => this._loop(ts));
+  }
+
+  _requestMenuRender() {
+    this.menuDirty = true;
+    if (this.phase === "menu" && !this.isPortraitBlocked) {
+      this._ensureLoopRunning();
+    }
   }
 
   _isPortraitBlocked() {
@@ -338,6 +352,11 @@ class GameApp {
       this.lastFrameTs = 0;
       this._resizeBoard();
       setTimeout(() => this._resizeBoard(), 140);
+      if (this.phase === "menu") {
+        this._requestMenuRender();
+      } else {
+        this._ensureLoopRunning();
+      }
     }
   }
 
@@ -621,6 +640,11 @@ class GameApp {
       } else {
         this.lastFrameTs = 0;
         this.audio.handleAppVisible();
+        if (this.phase === "menu") {
+          this._requestMenuRender();
+        } else {
+          this._ensureLoopRunning();
+        }
       }
     });
     window.addEventListener("pagehide", onHidden);
@@ -681,9 +705,10 @@ class GameApp {
     } else if (setting === "aiDifficulty") {
       this.ai.setDifficulty(val);
     } else if (setting === "formation" && this.phase === "menu") {
-      // Actualizar vista previa de la cancha desenfocada en el menú
+      // Actualizar vista previa de la cancha desenfocada en el menú (render bajo demanda)
       this.world.setFormation(val);
       this.renderer.invalidateBoardCache();
+      this._requestMenuRender();
     } else if (setting === "fieldType") {
       const safeField = FIELD_CONFIGS[val] ? val : "classic";
       // Aplicar al instante en el menú o en partida offline (en online el anfitrión define al crear/revancha)
@@ -691,7 +716,12 @@ class GameApp {
         this.matchConfig.fieldType = safeField;
         this.world.setFieldType(safeField);
         this.renderer.setFieldType(safeField);
+        if (this.phase === "menu") {
+          this._requestMenuRender();
+        }
       }
+    } else if (setting === "marbleStyle" && this.phase === "menu") {
+      this._requestMenuRender();
     }
   }
 
@@ -1193,8 +1223,10 @@ class GameApp {
     }
 
     this.phase = "ready";
+    this.lastFrameTs = 0;
     this._resizeBoard();
     this._updateHUD();
+    this._ensureLoopRunning();
   }
 
   returnToMenu() {
@@ -1231,11 +1263,14 @@ class GameApp {
 
     this._syncMenuUIFromPrefs();
     this._resizeBoard();
+    this._requestMenuRender();
   }
 
   _resizeBoard() {
     this.renderer.resize(this.el.canvasStage, this._isFlipped());
-    if (this.phase !== "menu") {
+    if (this.phase === "menu") {
+      this._requestMenuRender();
+    } else {
       this._updateTimerDisplay();
     }
   }
@@ -1485,10 +1520,21 @@ class GameApp {
 
   /* ==================== BUCLE DE JUEGO Y SIMULACIÓN ==================== */
   _loop(ts) {
+    this.rafId = null;
+
     if (this.isPortraitBlocked) {
       this.audio.stopRollingSound(true);
       this.lastFrameTs = ts;
-      requestAnimationFrame((nextTs) => this._loop(nextTs));
+      return;
+    }
+
+    if (this.phase === "menu") {
+      // Render bajo demanda en el menú: dibuja 1 frame solo cuando cambia cancha/formación/tamaño y pausa la GPU
+      if (this.menuDirty) {
+        this.menuDirty = false;
+        this._renderFrame();
+      }
+      this.lastFrameTs = 0;
       return;
     }
 
@@ -1497,17 +1543,10 @@ class GameApp {
     this.lastFrameTs = ts;
     this.elapsedTime += rawDt;
 
-    if (this.phase === "menu") {
-      // Mantener la cancha 3D viva de fondo (desenfocada) en el menú
-      this.world.updateVibrations(rawDt);
-      this.renderer.updateParticles(rawDt);
-      this._renderFrame();
-    } else {
-      this._update(rawDt);
-      this._renderFrame();
-    }
+    this._update(rawDt);
+    this._renderFrame();
 
-    requestAnimationFrame((nextTs) => this._loop(nextTs));
+    this.rafId = requestAnimationFrame((nextTs) => this._loop(nextTs));
   }
 
   _update(dt) {
@@ -2468,3 +2507,10 @@ class GameApp {
 window.addEventListener("DOMContentLoaded", () => {
   new GameApp();
 });
+
+// Registro seguro del Service Worker para soporte PWA y caché offline ligera
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(() => {});
+  });
+}

@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,800;9..144,900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=52" />
+  <link rel="stylesheet" href="./styles.css?v=53" />
   <script type="importmap">
     {
       "imports": {
@@ -150,15 +150,12 @@
           <div class="mode-stack" role="group" aria-label="Modos de juego">
             <button type="button" class="wood-tile is-selected" data-mode="ai">
               <span class="wood-tile__title">Contra la Máquina</span>
-              <span class="wood-tile__sub">Individual</span>
             </button>
             <button type="button" class="wood-tile" data-mode="local">
               <span class="wood-tile__title">2 Jugadores Local</span>
-              <span class="wood-tile__sub">Mismo dispositivo</span>
             </button>
             <button type="button" class="wood-tile" data-mode="online">
               <span class="wood-tile__title">Jugar con un amigo</span>
-              <span class="wood-tile__sub">Invita por WhatsApp</span>
             </button>
           </div>
 
@@ -238,7 +235,7 @@
           Jugar
         </button>
       </div>
-      <span class="version-tag" aria-label="Versión del juego">v52</span>
+      <span class="version-tag" aria-label="Versión del juego">v53</span>
     </section>
 
     <!-- ==================== OVERLAY DE CONEXIÓN DIRECTA (?sala=CODIGO) ==================== -->
@@ -263,7 +260,7 @@
           <div class="setting-block" id="setting-rules-block">
             <label class="setting-label">Tipo de partido</label>
             <div class="segmented" data-setting="matchType">
-              <button type="button" class="seg-btn is-active" data-value="goals">Meta de goles</button>
+              <button type="button" class="seg-btn is-active" data-value="goals">Por goles</button>
               <button type="button" class="seg-btn" data-value="time">Por tiempo (3 min)</button>
             </div>
           </div>
@@ -415,6 +412,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=52"></script>
+  <script type="module" src="./js/main.js?v=53"></script>
 </body>
 </html>
