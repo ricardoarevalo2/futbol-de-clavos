@@ -14,16 +14,16 @@ import {
   PhysicsWorld,
   generateBoardSeed,
   speedToDisplayKmh
-} from "./physics.js?v=25";
+} from "./physics.js?v=26";
 import {
   BoardRenderer,
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=25";
-import { SoundEngine } from "./audio.js?v=25";
+} from "./renderer.js?v=26";
+import { SoundEngine } from "./audio.js?v=26";
 import { HumanAI } from "./ai.js?v=16";
-import { OnlineMultiplayer } from "./multiplayer.js?v=25";
+import { OnlineMultiplayer } from "./multiplayer.js?v=26";
 
 const PREFS_KEY = "futbol_clavos_prefs_v4";
 const TIMED_MATCH_SECONDS = 180; // 3 minutos
@@ -1544,6 +1544,14 @@ class GameApp {
         if (this.strike.power >= 0.55) {
           this.renderer.spawnDirtDust(this.strike.bx, this.strike.by, speed, 5);
         }
+        if (this.strike.power > 0.75) {
+          const shakeK = Math.min(1, (this.strike.power - 0.75) / 0.25);
+          this.renderer.triggerImpactShake(
+            0.32 + shakeK * 0.58,
+            Math.cos(this.strike.angle),
+            Math.sin(this.strike.angle)
+          );
+        }
 
         const st = this.stats[this.strike.shooter];
         if (st && speed > st.maxSpeed) {
@@ -1832,10 +1840,19 @@ class GameApp {
         this.audio.playNailHit(e.speed);
         this.renderer.spawnImpactParticles(e.x, e.y, "nail", Math.min(1, e.speed / 750));
         this.renderer.triggerNailVibration(e.id, e.x, e.y, e.nx || 0, e.ny || 0, e.speed);
+        if (e.speed >= 450) {
+          const shakeK = Math.min(1, (e.speed - 450) / 550);
+          this.renderer.triggerImpactShake(0.3 + shakeK * 0.68, e.nx || 0, e.ny || 0);
+        }
         if (this.stats[shooter]) this.stats[shooter].nailBounces++;
       } else if (e.type === "post") {
         this.audio.playPostHit(e.speed);
         this.renderer.spawnImpactParticles(e.x, e.y, "post", Math.min(1, e.speed / 750));
+        if (e.speed >= 420) {
+          const shakeK = Math.min(1, (e.speed - 420) / 540);
+          const base = e.isGoalPost ? 0.44 : 0.28;
+          this.renderer.triggerImpactShake(Math.min(1, base + shakeK * 0.62), e.nx || 0, e.ny || 0);
+        }
         if (this.stats[shooter]) this.stats[shooter].nailBounces++;
       } else if (e.type === "string") {
         this.audio.playStringHit(e.speed);

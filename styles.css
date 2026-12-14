@@ -659,14 +659,15 @@ body {
 
 .field-swatch--parquet {
   background:
+    linear-gradient(135deg, rgba(255, 245, 222, 0.28) 0%, transparent 55%),
     repeating-linear-gradient(
       0deg,
-      rgba(218, 162, 94, 0.96) 0px,
-      rgba(218, 162, 94, 0.96) 4px,
-      rgba(176, 114, 52, 0.96) 4px,
-      rgba(176, 114, 52, 0.96) 5px,
-      rgba(202, 142, 76, 0.96) 5px,
-      rgba(202, 142, 76, 0.96) 9px
+      rgba(176, 114, 56, 0.98) 0px,
+      rgba(176, 114, 56, 0.98) 4px,
+      rgba(116, 68, 28, 0.98) 4px,
+      rgba(116, 68, 28, 0.98) 5px,
+      rgba(154, 94, 44, 0.98) 5px,
+      rgba(154, 94, 44, 0.98) 9px
     );
 }
 
