@@ -652,9 +652,9 @@ body {
 
 .field-swatch--concrete {
   background:
-    linear-gradient(135deg, transparent 36%, rgba(224, 174, 48, 0.72) 38%, rgba(224, 174, 48, 0.72) 43%, transparent 45%),
-    linear-gradient(90deg, transparent 46%, rgba(246, 248, 250, 0.8) 48%, rgba(246, 248, 250, 0.8) 52%, transparent 54%),
-    linear-gradient(135deg, #868b90 0%, #5f6469 100%);
+    linear-gradient(135deg, transparent 34%, rgba(232, 178, 34, 0.85) 36%, rgba(232, 178, 34, 0.85) 42%, transparent 44%),
+    linear-gradient(90deg, transparent 46%, rgba(248, 250, 252, 0.88) 48%, rgba(248, 250, 252, 0.88) 52%, transparent 54%),
+    linear-gradient(135deg, #aeb2b6 0%, #898d91 100%);
 }
 
 .field-swatch--parquet {

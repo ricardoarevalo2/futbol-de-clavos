@@ -171,7 +171,7 @@ export class BoardRenderer {
     this.fieldType = world?.fieldType || "classic";
     this.pitchBundles = {};
     this.ballDirtLevel = 0;
-    this._dirtTintColor = new THREE.Color(0xb88454);
+    this._dirtTintColor = new THREE.Color(0xc49566);
     this._tmpColor = new THREE.Color();
 
     // Efectos 3D ("Juice")
@@ -764,6 +764,29 @@ export class BoardRenderer {
     map.colorSpace = THREE.SRGBColorSpace;
     const bumpMap = new THREE.CanvasTexture(bumpCanvas);
     return { map, bumpMap };
+  }
+
+  /**
+   * Textura suave con borde difuminado (gradiente radial orgánico) para micro-nubes de polvo en tierra.
+   */
+  _createSoftDustTexture() {
+    const s = 64;
+    const c = document.createElement("canvas");
+    c.width = s;
+    c.height = s;
+    const ctx = c.getContext("2d");
+    const cx = s * 0.5;
+    const cy = s * 0.5;
+    const g = ctx.createRadialGradient(cx, cy, 1, cx, cy, s * 0.48);
+    g.addColorStop(0, "rgba(255, 255, 255, 0.92)");
+    g.addColorStop(0.38, "rgba(255, 255, 255, 0.52)");
+    g.addColorStop(0.72, "rgba(255, 255, 255, 0.14)");
+    g.addColorStop(1, "rgba(255, 255, 255, 0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, s, s);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
   }
 
   /**
@@ -1424,8 +1447,8 @@ export class BoardRenderer {
   }
 
   /**
-   * Multicancha de Colegio (Cemento gris): hormigón gastado realista con fBm mineral,
-   * zonas pulidas por el uso (sin cuadrículas oscuras ni grietas dibujadas) y líneas gastadas.
+   * Multicancha de Colegio (Cemento gris medio-claro): hormigón gastado con manchas amplias y suaves,
+   * más líneas multideporte (básquetbol amarillo/rojo, vóleibol azul y baby fútbol blanco) nítidas y reconocibles.
    */
   _paintConcretePitch(ctx, rand) {
     const pw = 672;
@@ -1462,56 +1485,56 @@ export class BoardRenderer {
         const lx = x * sx;
         const nx = (lx - BOARD.CENTER_X) / (BOARD.W * 0.5);
 
-        // Variación mineral realista de losa de hormigón vaciado (manchas suaves y grano de árido fino)
-        const warpX = (fbm2D(lx * 0.007, ly * 0.007, 6101, 3) - 0.5) * 28;
-        const warpY = (fbm2D(lx * 0.007 + 11.4, ly * 0.007 + 5.2, 6143, 3) - 0.5) * 28;
-        const blotch = fbm2D((lx + warpX) * 0.012, (ly + warpY) * 0.012, 6197, 4);
-        const trowel = fbm2D(lx * 0.044, ly * 0.044, 6257, 3);
+        // Manchas de desgaste y decoloración amplias y suaves (frecuencia baja y natural)
+        const warpX = (fbm2D(lx * 0.0042, ly * 0.0042, 6101, 3) - 0.5) * 44;
+        const warpY = (fbm2D(lx * 0.0042 + 11.4, ly * 0.0042 + 5.2, 6143, 3) - 0.5) * 44;
+        const blotch = fbm2D((lx + warpX) * 0.0058, (ly + warpY) * 0.0058, 6197, 4);
+        const trowel = fbm2D(lx * 0.024, ly * 0.024, 6257, 3);
         const aggregate = valueNoise2D(lx * 0.28, ly * 0.28, 6311);
         const finePore = hash2D(x, y, 6373);
 
-        // Zonas sutilmente más pulidas y desgastadas por el uso diario (centro y áreas)
-        const wearNoise = (blotch - 0.5) * 52;
-        const dCenter = Math.hypot((lx - BOARD.CENTER_X) * 0.78, ly - BOARD.CENTER_Y) + wearNoise;
-        const dLeft = Math.hypot((lx - (BOARD.FIELD_X + 105)) * 1.05, ly - BOARD.CENTER_Y) + wearNoise;
-        const dRight = Math.hypot((lx - (BOARD.FIELD_RIGHT - 105)) * 1.05, ly - BOARD.CENTER_Y) + wearNoise;
+        // Zonas amplias ligeramente más claras/pulidas por uso cotidiano en centro y áreas
+        const wearNoise = (blotch - 0.5) * 68;
+        const dCenter = Math.hypot((lx - BOARD.CENTER_X) * 0.72, ly - BOARD.CENTER_Y) + wearNoise;
+        const dLeft = Math.hypot((lx - (BOARD.FIELD_X + 115)) * 0.95, ly - BOARD.CENTER_Y) + wearNoise;
+        const dRight = Math.hypot((lx - (BOARD.FIELD_RIGHT - 115)) * 0.95, ly - BOARD.CENTER_Y) + wearNoise;
         const polish = Math.min(
           1,
-          Math.pow(Math.max(0, 1 - Math.min(dCenter / 210, dLeft / 155, dRight / 155)), 1.35)
+          Math.pow(Math.max(0, 1 - Math.min(dCenter / 245, dLeft / 185, dRight / 185)), 1.25)
         );
 
-        // Gris hormigón natural ligeramente cálido/mineral con matices sutiles
+        // Hormigón gris medio-claro natural (#9ca0a4 .. #b8bcbf) con transiciones suaves
         const lum =
-          104 +
-          (blotch - 0.5) * 34 +
-          (trowel - 0.5) * 18 +
-          (aggregate - 0.5) * 14 +
-          (finePore - 0.5) * 10 +
-          polish * 12;
+          148 +
+          (blotch - 0.5) * 26 +
+          (trowel - 0.5) * 11 +
+          (aggregate - 0.5) * 10 +
+          (finePore - 0.5) * 8 +
+          polish * 11;
 
-        // Sutiles tintes minerales (algunas áreas levemente más cálidas, otras más neutras)
-        const warmTint = (trowel - 0.5) * 5;
+        // Sutiles matices minerales cálidos/neutros de cemento real
+        const warmTint = (blotch - 0.5) * 4.5;
         const edgeDist = Math.min(1, Math.hypot(nx * 0.85, ny * 0.92));
-        const vig = 1 - Math.pow(edgeDist, 2.3) * 0.19;
+        const vig = 1 - Math.pow(edgeDist, 2.4) * 0.12;
 
         const idx = (y * pw + x) * 4;
         cd[idx] = Math.max(0, Math.min(255, (lum + warmTint) * vig));
-        cd[idx + 1] = Math.max(0, Math.min(255, (lum + warmTint * 0.4 + 1) * vig));
-        cd[idx + 2] = Math.max(0, Math.min(255, (lum - warmTint * 0.4 + 3) * vig));
+        cd[idx + 1] = Math.max(0, Math.min(255, (lum + warmTint * 0.45 + 1) * vig));
+        cd[idx + 2] = Math.max(0, Math.min(255, (lum - warmTint * 0.35 + 2.5) * vig));
         cd[idx + 3] = 255;
 
         // Relieve poroso mineral fino (más liso en zonas pulidas por uso)
-        const poreRelief = 112 + trowel * 54 + aggregate * 52 + (finePore - 0.5) * 44;
+        const poreRelief = 116 + trowel * 44 + aggregate * 48 + (finePore - 0.5) * 40;
         const bumpVal = Math.max(0, Math.min(255, Math.round(poreRelief * (1 - polish * 0.25) + polish * 34)));
         bd[idx] = bumpVal;
         bd[idx + 1] = bumpVal;
         bd[idx + 2] = bumpVal;
         bd[idx + 3] = 255;
 
-        // Rugosidad: cemento poroso mate (205–238), suavizado levemente en zonas pulidas (~168)
+        // Rugosidad: cemento poroso mate (202–234), suavizado levemente en zonas pulidas (~168)
         const roughVal = Math.max(
-          158,
-          Math.min(248, Math.round(224 - polish * 44 + (trowel - 0.5) * 24 + (finePore - 0.5) * 16))
+          160,
+          Math.min(246, Math.round(220 - polish * 40 + (trowel - 0.5) * 20 + (finePore - 0.5) * 14))
         );
         rd[idx] = roughVal;
         rd[idx + 1] = roughVal;
@@ -1525,9 +1548,9 @@ export class BoardRenderer {
     roughCtx.putImageData(rImg, 0, 0);
 
     ctx.drawImage(baseC, 0, 0, BOARD.W, BOARD.H);
-    this._drawGoalInteriors(ctx, "rgba(28, 32, 36, 0.42)");
+    this._drawGoalInteriors(ctx, "rgba(44, 48, 52, 0.34)");
 
-    // Capa de líneas superpuestas (básquetbol desgastado + baby fútbol blanco) con erosión orgánica
+    // Capa de demarcaciones multideporte (básquetbol amarillo/rojo + vóleibol azul) claras y reconocibles
     const linesC = document.createElement("canvas");
     linesC.width = pw;
     linesC.height = ph;
@@ -1535,66 +1558,112 @@ export class BoardRenderer {
     lctx.scale(pw / BOARD.W, ph / BOARD.H);
 
     const fx = BOARD.FIELD_X;
+    const fy = BOARD.FIELD_Y;
     const fr = BOARD.FIELD_RIGHT;
+    const fb = BOARD.FIELD_BOTTOM;
+    const cx = BOARD.CENTER_X;
     const cy = BOARD.CENTER_Y;
     lctx.save();
     lctx.lineCap = "round";
     lctx.lineJoin = "round";
 
-    // Zonas de tiro libre de básquetbol en ocre/amarillo apagado por el sol
-    lctx.strokeStyle = "rgba(218, 172, 62, 0.46)";
-    lctx.lineWidth = 2.8;
+    // 1. Demarcaciones interiores de vóleibol en azul colegio (líneas de ataque y cancha interior)
+    lctx.strokeStyle = "rgba(42, 114, 196, 0.72)";
+    lctx.lineWidth = 4.2;
+    const vMarginX = 94;
+    const vMarginY = 58;
+    lctx.strokeRect(fx + vMarginX, fy + vMarginY, fr - fx - vMarginX * 2, fb - fy - vMarginY * 2);
+    // Líneas de 3 metros (ataque de vóleibol) a ambos lados del centro
+    lctx.beginPath();
+    lctx.moveTo(cx - 118, fy + vMarginY);
+    lctx.lineTo(cx - 118, fb - vMarginY);
+    lctx.moveTo(cx + 118, fy + vMarginY);
+    lctx.lineTo(cx + 118, fb - vMarginY);
+    lctx.stroke();
+
+    // 2. Zonas de tiro libre (llaves + círculos de lanzamiento libre) de básquetbol en amarillo vibrante
+    lctx.strokeStyle = "rgba(232, 178, 34, 0.86)";
+    lctx.lineWidth = 5.0;
     const drawKey = (baseX, dir) => {
       lctx.beginPath();
-      lctx.moveTo(baseX, cy - 82);
-      lctx.lineTo(baseX + dir * 168, cy - 54);
-      lctx.lineTo(baseX + dir * 168, cy + 54);
-      lctx.lineTo(baseX, cy + 82);
+      lctx.moveTo(baseX, cy - 86);
+      lctx.lineTo(baseX + dir * 172, cy - 56);
+      lctx.lineTo(baseX + dir * 172, cy + 56);
+      lctx.lineTo(baseX, cy + 86);
       lctx.stroke();
+      // Círculo completo de lanzamiento libre
       lctx.beginPath();
-      lctx.arc(baseX + dir * 168, cy, 54, 0, Math.PI * 2);
+      lctx.arc(baseX + dir * 172, cy, 56, 0, Math.PI * 2);
       lctx.stroke();
+      // Marcas laterales de rebote en la llave
+      lctx.lineWidth = 4.0;
+      for (const dist of [52, 86, 120]) {
+        const t = dist / 172;
+        const halfH = 86 + (56 - 86) * t;
+        const bx = baseX + dir * dist;
+        lctx.beginPath();
+        lctx.moveTo(bx, cy - halfH);
+        lctx.lineTo(bx, cy - halfH - 9);
+        lctx.moveTo(bx, cy + halfH);
+        lctx.lineTo(bx, cy + halfH + 9);
+        lctx.stroke();
+      }
+      lctx.lineWidth = 5.0;
     };
     drawKey(fx, 1);
     drawKey(fr, -1);
 
-    // Arcos de 3 puntos y círculo central interior en rojo ladrillo gastado
-    lctx.strokeStyle = "rgba(188, 76, 62, 0.40)";
-    lctx.lineWidth = 2.6;
+    // 3. Arcos de triple (con rectas de esquina) y círculo central de salto de básquetbol en rojo
+    lctx.strokeStyle = "rgba(210, 62, 48, 0.82)";
+    lctx.lineWidth = 5.0;
+    const threeR = 222;
+    const threeAng = 1.18;
+    const cornerYOff = Math.sin(threeAng) * threeR;
+    const leftArcEndX = fx + 28 + Math.cos(threeAng) * threeR;
+    const rightArcEndX = fr - 28 - Math.cos(threeAng) * threeR;
+
     lctx.beginPath();
-    lctx.arc(fx + 22, cy, 212, -1.22, 1.22);
+    lctx.moveTo(fx, cy - cornerYOff);
+    lctx.lineTo(leftArcEndX, cy - cornerYOff);
+    lctx.arc(fx + 28, cy, threeR, -threeAng, threeAng);
+    lctx.lineTo(fx, cy + cornerYOff);
     lctx.stroke();
+
     lctx.beginPath();
-    lctx.arc(fr - 22, cy, 212, Math.PI - 1.22, Math.PI + 1.22);
+    lctx.moveTo(fr, cy - cornerYOff);
+    lctx.lineTo(rightArcEndX, cy - cornerYOff);
+    lctx.arc(fr - 28, cy, threeR, Math.PI - threeAng, Math.PI + threeAng, true);
+    lctx.lineTo(fr, cy + cornerYOff);
     lctx.stroke();
+
     lctx.beginPath();
-    lctx.arc(BOARD.CENTER_X, cy, 42, 0, Math.PI * 2);
+    lctx.arc(cx, cy, 42, 0, Math.PI * 2);
     lctx.stroke();
     lctx.restore();
 
-    // Erosionar más las líneas antiguas de básquetbol
-    this._erodePaintLayer(linesC, 6421, 0.78, [
-      [BOARD.CENTER_X, BOARD.CENTER_Y, 165, 0.32],
-      [BOARD.FIELD_X + 90, BOARD.CENTER_Y, 140, 0.36],
-      [BOARD.FIELD_RIGHT - 90, BOARD.CENTER_Y, 140, 0.36]
+    // Desgaste sutil y orgánico sobre las líneas multideporte (manteniendo alta legibilidad)
+    this._erodePaintLayer(linesC, 6421, 0.36, [
+      [BOARD.CENTER_X, BOARD.CENTER_Y, 155, 0.2],
+      [BOARD.FIELD_X + 90, BOARD.CENTER_Y, 130, 0.22],
+      [BOARD.FIELD_RIGHT - 90, BOARD.CENTER_Y, 130, 0.22]
     ]);
     ctx.drawImage(linesC, 0, 0, BOARD.W, BOARD.H);
 
-    // Capa de líneas blancas de baby fútbol (algo más nítidas pero también con desgaste realista)
+    // Capa de líneas blancas de baby fútbol arriba (nítidas con leve desgaste natural)
     const whiteC = document.createElement("canvas");
     whiteC.width = pw;
     whiteC.height = ph;
     const wctx = whiteC.getContext("2d");
     wctx.scale(pw / BOARD.W, ph / BOARD.H);
     this._drawFieldCleanMarkings(wctx, rand, {
-      lineColor: "rgba(238, 240, 242, 0.84)",
-      lineWidth: 3.5,
+      lineColor: "rgba(248, 250, 252, 0.92)",
+      lineWidth: 4.0,
       chipping: false
     });
-    this._erodePaintLayer(whiteC, 6529, 0.56, [
-      [BOARD.CENTER_X, BOARD.CENTER_Y, 145, 0.28],
-      [BOARD.FIELD_X + 75, BOARD.CENTER_Y, 125, 0.32],
-      [BOARD.FIELD_RIGHT - 75, BOARD.CENTER_Y, 125, 0.32]
+    this._erodePaintLayer(whiteC, 6529, 0.26, [
+      [BOARD.CENTER_X, BOARD.CENTER_Y, 140, 0.16],
+      [BOARD.FIELD_X + 75, BOARD.CENTER_Y, 120, 0.18],
+      [BOARD.FIELD_RIGHT - 75, BOARD.CENTER_Y, 120, 0.18]
     ]);
     ctx.drawImage(whiteC, 0, 0, BOARD.W, BOARD.H);
 
@@ -1605,12 +1674,12 @@ export class BoardRenderer {
   }
 
   /**
-   * Gimnasio Techado (Parquet pulido): tablillas estrechas de roble/miel natural más rico y cálido,
-   * veta fina por tablilla y acabado encerado/barnizado de alto brillo (clearcoat + roughnessMap lustrado).
+   * Gimnasio Techado (Parquet pulido): tablillas estrechas de roble/miel natural cálido,
+   * junturas muy finas y sutiles entre tablas, veta detallada y acabado encerado de alto brillo.
    */
   _paintParquetPitch(ctx, rand) {
-    const pw = 720;
-    const ph = 438;
+    const pw = 960;
+    const ph = 584;
     const baseC = document.createElement("canvas");
     baseC.width = pw;
     baseC.height = ph;
@@ -1633,7 +1702,7 @@ export class BoardRenderer {
     const bd = bImg.data;
     const rd = rImg.data;
 
-    // Paleta cálida de roble/miel natural lustrada (más rica y profunda, sin amarillo pálido)
+    // Paleta cálida de roble/miel natural lustrada (conservada intacta)
     const oakPalette = [
       [158, 98, 46],
       [172, 110, 54],
@@ -1643,14 +1712,14 @@ export class BoardRenderer {
       [138, 82, 37]
     ];
 
-    const plankH = 12; // ~18.6 px lógicos por tablilla de gimnasio
+    const plankH = 16; // Misma proporción visual (~18.6 px lógicos) pero con junturas 1 px ultra-finas
     const numRows = Math.ceil(ph / plankH);
     const rowPlanks = [];
     for (let r = 0; r < numRows; r++) {
       const planks = [];
-      let px = -Math.floor(rand() * 110);
+      let px = -Math.floor(rand() * 145);
       while (px < pw + 10) {
-        const len = 72 + Math.floor(rand() * 98);
+        const len = 96 + Math.floor(rand() * 130);
         const col = oakPalette[Math.floor(rand() * oakPalette.length)];
         const toneShift = (rand() - 0.5) * 18;
         planks.push({
@@ -1660,7 +1729,7 @@ export class BoardRenderer {
           g: col[1] + toneShift * 0.8,
           b: col[2] + toneShift * 0.58,
           seed: Math.floor(rand() * 9000) + 100,
-          grainFreq: 0.42 + rand() * 0.34,
+          grainFreq: 0.34 + rand() * 0.26,
           grainPhase: rand() * 6.28,
           glossBias: (rand() - 0.5) * 14
         });
@@ -1673,7 +1742,6 @@ export class BoardRenderer {
       const rowIdx = Math.min(numRows - 1, Math.floor(y / plankH));
       const localY = y - rowIdx * plankH;
       const isRowSeam = localY === 0;
-      const nearRowEdge = localY === 1 || localY === plankH - 1;
       const planks = rowPlanks[rowIdx];
       let pIdx = 0;
       const ny = (y / ph - 0.5) * 2;
@@ -1683,14 +1751,14 @@ export class BoardRenderer {
           pIdx++;
         }
         const pl = planks[pIdx];
-        const isEndSeam = x === pl.x0 || x === pl.x1 - 1;
+        const isEndSeam = x === pl.x0;
         const seam = isRowSeam || isEndSeam;
 
         // Veta orgánica longitudinal propia de cada tablilla de roble
         const grainWarp =
-          (valueNoise2D(x * 0.032 + pl.seed * 0.1, localY * 0.14 + pl.seed * 0.07, 7717) - 0.5) * 3.8;
+          (valueNoise2D(x * 0.024 + pl.seed * 0.1, localY * 0.105 + pl.seed * 0.07, 7717) - 0.5) * 4.4;
         const ring = 0.5 + 0.5 * Math.sin((localY * pl.grainFreq + grainWarp) * 2.1 + pl.grainPhase);
-        const fineFiber = valueNoise2D(x * 0.085, localY * 0.85, pl.seed + 31);
+        const fineFiber = valueNoise2D(x * 0.065, localY * 0.68, pl.seed + 31);
         const pore = hash2D(x, y, pl.seed + 79);
 
         const woodDelta = (ring - 0.5) * 24 + (fineFiber - 0.5) * 14 + (pore - 0.5) * 5;
@@ -1698,16 +1766,12 @@ export class BoardRenderer {
         let gg = pl.g + woodDelta * 0.82;
         let bb = pl.b + woodDelta * 0.62;
 
-        // Suave variación longitudinal a lo largo de la tabla y leve bisel en los bordes
-        if (nearRowEdge && !seam) {
-          rr *= 0.94;
-          gg *= 0.93;
-          bb *= 0.92;
-        }
+        // Juntura ultra-fina y sutil (1 px suave, bajo contraste oscuro para parquet fino lustrada)
         if (seam) {
-          rr *= 0.56;
-          gg *= 0.53;
-          bb *= 0.50;
+          const seamShade = isEndSeam ? 0.87 : 0.84;
+          rr *= seamShade;
+          gg *= seamShade * 0.99;
+          bb *= seamShade * 0.98;
         }
 
         // Iluminación cálida de gimnasio techado (leve foco central + profundidad en esquinas)
@@ -1721,19 +1785,19 @@ export class BoardRenderer {
         cd[idx + 2] = Math.max(0, Math.min(255, bb * lamp));
         cd[idx + 3] = 255;
 
-        // Relieve muy fino: tablas lisas con porosidad sutil y juntas ligeramente hundidas
+        // Relieve muy fino: tablas lisas con porosidad sutil y junturas apenas marcadas bajo la laca
         const bumpVal = seam
-          ? 42
+          ? 112
           : Math.max(0, Math.min(255, Math.round(142 + fineFiber * 38 + ring * 20 + (pore - 0.5) * 14)));
         bd[idx] = bumpVal;
         bd[idx + 1] = bumpVal;
         bd[idx + 2] = bumpVal;
         bd[idx + 3] = 255;
 
-        // RoughnessMap encerado y lustrado (muy bajo: 38..74 para brillo especular nítido; juntas más mates)
-        const wearScuff = fbm2D(x * 0.025, y * 0.025, 7823, 3);
+        // RoughnessMap encerado y lustrado (muy bajo: 38..74; el barniz cubre suavemente las juntas)
+        const wearScuff = fbm2D(x * 0.019, y * 0.019, 7823, 3);
         const roughVal = seam
-          ? 185
+          ? 92
           : Math.max(32, Math.min(115, Math.round(52 + pl.glossBias + (wearScuff - 0.5) * 26 - ring * 10)));
         rd[idx] = roughVal;
         rd[idx + 1] = roughVal;
@@ -2933,9 +2997,9 @@ export class BoardRenderer {
       this.trailPool.push(m);
     }
 
-    // Geometrías reutilizables para partículas, polvo, ondas y confeti 3D
+    // Geometrías reutilizables y textura difuminada para partículas, polvo orgánico, ondas y confeti 3D
     this.geoSpark = new THREE.SphereGeometry(0.02, 6, 6);
-    this.geoDust = new THREE.SphereGeometry(0.055, 8, 6);
+    this.texDustPuff = this._createSoftDustTexture();
     this.geoRing = new THREE.RingGeometry(0.06, 0.095, 24);
     this.geoRing.rotateX(-Math.PI / 2);
     this.geoConfetti = new THREE.PlaneGeometry(0.09, 0.055);
@@ -2984,7 +3048,8 @@ export class BoardRenderer {
     const base = this.marbleBaseColors.get(mat);
     if (!base) return;
     const fc = FIELD_CONFIGS[this.fieldType] || FIELD_CONFIGS.classic;
-    const tintAmt = fc.hasDirtTint ? Math.min(0.3, this.ballDirtLevel * 0.3) : 0;
+    // Tinte terroso muy sutil (máximo 22%) para empolvar sin tapar el diseño de la pelota
+    const tintAmt = fc.hasDirtTint ? Math.min(0.22, this.ballDirtLevel * 0.22) : 0;
     if (tintAmt <= 0.002) {
       mat.color.copy(base);
     } else {
@@ -2993,41 +3058,46 @@ export class BoardRenderer {
     }
   }
 
-  spawnDirtDust(x, y, speed = 700, count = 3) {
+  spawnDirtDust(x, y, speed = 700, count = 4) {
     const fc = FIELD_CONFIGS[this.fieldType];
-    if (!fc || !fc.hasDust || speed < 480) return;
-    const intensity = Math.max(0.2, Math.min(1, (speed - 480) / 860));
+    if (!fc || !fc.hasDust || speed < 360) return;
+    const intensity = Math.max(0.22, Math.min(1, (speed - 360) / 900));
     const vp = physicsToVisual(x, y, this.flipPerspective);
     const wx = toWorldX(vp.x);
     const wz = toWorldZ(vp.y);
+    const palette = [0xcda06e, 0xba8856, 0xd4ae80];
 
     for (let i = 0; i < count; i++) {
-      if (this.dustPuffs.length >= 28) break;
-      const mat = new THREE.MeshBasicMaterial({
-        color: i % 2 === 0 ? 0xc89564 : 0xb37c4c,
+      if (this.dustPuffs.length >= 34) break;
+      const startOpacity = (0.17 + Math.random() * 0.14) * intensity;
+      const mat = new THREE.SpriteMaterial({
+        map: this.texDustPuff,
+        color: palette[i % palette.length],
         transparent: true,
-        opacity: 0.28 * intensity,
+        opacity: startOpacity,
         depthWrite: false
       });
-      const mesh = new THREE.Mesh(this.geoDust, mat);
-      mesh.position.set(
-        wx + (Math.random() - 0.5) * 0.12,
-        0.045 + Math.random() * 0.04,
-        wz + (Math.random() - 0.5) * 0.12
+      const sprite = new THREE.Sprite(mat);
+      const baseScale = (0.14 + Math.random() * 0.1) * (0.75 + intensity * 0.45);
+      sprite.position.set(
+        wx + (Math.random() - 0.5) * 0.14,
+        0.04 + Math.random() * 0.045,
+        wz + (Math.random() - 0.5) * 0.14
       );
-      mesh.scale.setScalar(0.55 + Math.random() * 0.45);
-      this.effectsGroup.add(mesh);
+      sprite.scale.set(baseScale, baseScale, 1);
+      this.effectsGroup.add(sprite);
 
       const ang = Math.random() * Math.PI * 2;
-      const spd = (0.18 + Math.random() * 0.42) * intensity;
-      const maxLife = 0.34 + Math.random() * 0.22;
+      const spd = (0.22 + Math.random() * 0.48) * intensity;
+      const maxLife = 0.3 + Math.random() * 0.15; // 300–450 ms, disipación orgánica y rápida
       this.dustPuffs.push({
-        mesh,
+        mesh: sprite,
         mat,
+        baseScale,
         vx: Math.cos(ang) * spd,
-        vy: 0.22 + Math.random() * 0.28 * intensity,
+        vy: 0.16 + Math.random() * 0.22 * intensity,
         vz: Math.sin(ang) * spd,
-        startOpacity: 0.3 * intensity,
+        startOpacity,
         life: maxLife,
         maxLife
       });
@@ -3543,20 +3613,23 @@ export class BoardRenderer {
       }
     }
 
-    // Polvo de tierra sutil (cancha de tierra en tiros fuertes)
+    // Polvo de tierra sutil (sprites difuminados en cancha de tierra al golpear con fuerza media/alta)
     for (let i = this.dustPuffs.length - 1; i >= 0; i--) {
       const d = this.dustPuffs[i];
       d.mesh.position.x += d.vx * fxDt;
       d.mesh.position.y += d.vy * fxDt;
       d.mesh.position.z += d.vz * fxDt;
-      d.vx *= Math.exp(-3.8 * fxDt);
-      d.vz *= Math.exp(-3.8 * fxDt);
-      d.vy *= Math.exp(-2.8 * fxDt);
+      d.vx *= Math.exp(-4.6 * fxDt);
+      d.vz *= Math.exp(-4.6 * fxDt);
+      d.vy *= Math.exp(-3.4 * fxDt);
       d.life -= fxDt;
       const frac = Math.max(0, d.life / d.maxLife);
-      const grow = 1.65 - frac * 0.85;
-      d.mesh.scale.setScalar(grow);
-      d.mat.opacity = d.startOpacity * frac * frac;
+      const u = 1 - frac;
+      // Expansión suave al brotar y disipación gradual
+      const curScale = d.baseScale * (0.75 + 1.15 * (1 - Math.pow(1 - u, 2)));
+      d.mesh.scale.set(curScale, curScale, 1);
+      const fadeIn = Math.min(1, u * 5.5);
+      d.mat.opacity = d.startOpacity * fadeIn * frac * frac;
       if (d.life <= 0) {
         this.effectsGroup.remove(d.mesh);
         d.mat.dispose();
@@ -3754,9 +3827,9 @@ export class BoardRenderer {
       this._rollQuat.setFromAxisAngle(this._rollAxis, moveDist / BALL_R);
       this.ballMesh.quaternion.premultiply(this._rollQuat);
 
-      // En cancha de tierra, la pelota adquiere progresivamente un ligero tinte terroso al rodar
+      // En cancha de tierra, la pelota adquiere progresivamente un tinte polvoriento muy sutil al rodar
       if (!snap && FIELD_CONFIGS[this.fieldType]?.hasDirtTint && this.ballDirtLevel < 1) {
-        this.ballDirtLevel = Math.min(1, this.ballDirtLevel + moveDist * 0.065);
+        this.ballDirtLevel = Math.min(1, this.ballDirtLevel + moveDist * 0.052);
         this._applyBallDirtTint();
       }
     }

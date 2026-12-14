@@ -20,10 +20,10 @@ import {
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=26";
+} from "./renderer.js?v=27";
 import { SoundEngine } from "./audio.js?v=26";
 import { HumanAI } from "./ai.js?v=16";
-import { OnlineMultiplayer } from "./multiplayer.js?v=26";
+import { OnlineMultiplayer } from "./multiplayer.js?v=27";
 
 const PREFS_KEY = "futbol_clavos_prefs_v4";
 const TIMED_MATCH_SECONDS = 180; // 3 minutos
@@ -1541,8 +1541,13 @@ class GameApp {
           "paddle",
           0.4 + this.strike.power * 0.6
         );
-        if (this.strike.power >= 0.55) {
-          this.renderer.spawnDirtDust(this.strike.bx, this.strike.by, speed, 5);
+        if (this.strike.power >= 0.42) {
+          this.renderer.spawnDirtDust(
+            this.strike.bx,
+            this.strike.by,
+            speed,
+            this.strike.power > 0.72 ? 7 : 5
+          );
         }
         if (this.strike.power > 0.75) {
           const shakeK = Math.min(1, (this.strike.power - 0.75) / 0.25);
