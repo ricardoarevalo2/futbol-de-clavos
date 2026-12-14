@@ -474,54 +474,54 @@ export class BoardRenderer {
     };
 
     // Materiales luminosos (AdditiveBlending) para el reflejo de la pelota sobre el barniz del Parquet:
-    // realza los gajos blancos/claros como destello sobre cera y evita que los pentágonos negros oscurezcan la madera
+    // coherente en brillo cálido y tramo corto (~12px) con el reflejo luminoso de todos los clavos y postes
     const texSoccerRefl = this._createLuminousBallReflTexture(soccerBundle.map);
     const matMirrorSoccer = this._applyMirrorHeightFade(
       new THREE.MeshBasicMaterial({
         map: texSoccerRefl,
-        color: 0xfff0d8,
+        color: 0xfff2dc,
         transparent: true,
-        opacity: 0.22,
+        opacity: 0.23,
         blending: THREE.AdditiveBlending,
         depthWrite: false
       }),
-      -0.1,
-      -0.215
+      -0.095,
+      -0.205
     );
     const matMirrorCatEye = this._applyMirrorHeightFade(
       new THREE.MeshBasicMaterial({
-        color: 0xffd98a,
+        color: 0xffdd94,
         map: texCatEyeSwirl,
         transparent: true,
-        opacity: 0.2,
+        opacity: 0.21,
         blending: THREE.AdditiveBlending,
         depthWrite: false
       }),
-      -0.1,
-      -0.215
+      -0.095,
+      -0.205
     );
     const matMirrorChrome = this._applyMirrorHeightFade(
       new THREE.MeshBasicMaterial({
-        color: 0xeef3f8,
+        color: 0xf4f8fc,
         transparent: true,
-        opacity: 0.22,
+        opacity: 0.23,
         blending: THREE.AdditiveBlending,
         depthWrite: false
       }),
-      -0.1,
-      -0.215
+      -0.095,
+      -0.205
     );
     const matMirrorGlassBlue = this._applyMirrorHeightFade(
       new THREE.MeshBasicMaterial({
-        color: 0x6cb8ff,
+        color: 0x76c2ff,
         map: texBlueSwirl,
         transparent: true,
-        opacity: 0.2,
+        opacity: 0.21,
         blending: THREE.AdditiveBlending,
         depthWrite: false
       }),
-      -0.1,
-      -0.215
+      -0.095,
+      -0.205
     );
     this.mirrorBallMaterials = {
       "classic-soccer": matMirrorSoccer,
@@ -532,12 +532,12 @@ export class BoardRenderer {
       "ivory-white": matMirrorSoccer
     };
 
-    // Sombra de contacto mínima pegada a la base de la pelota (solo en Parquet, sin sombra diagonal larga)
+    // Micro-sombra de contacto mínima pegada a la base de la pelota (solo en Parquet, sin sombra diagonal larga)
     this.texSoftBallShadow = this._createSoftBallShadowTexture();
     this.matParquetBallShadow = new THREE.MeshBasicMaterial({
       map: this.texSoftBallShadow,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.36,
       depthWrite: false
     });
 
@@ -1335,8 +1335,10 @@ export class BoardRenderer {
   }
 
   /**
-   * Pre-renderiza en un canvas offscreen la capa estática del Parquet (madera + líneas + reflejos
-   * verticales cortos de todos los clavos, postes y marco interior + sombras de contacto mínimas).
+   * Pre-renderiza en un canvas offscreen la capa estática del Parquet:
+   * madera + líneas base (1 drawImage) + micro-sombras de contacto (1–2 px) + reflejos verticales
+   * luminosos unificados (globalCompositeOperation = "lighter", scale(1, -0.45)) de todos los clavos
+   * de jugadores, clavos de contorno, postes, arcos y marco interior.
    * Solo se regenera si cambia fieldType, formación, boardSeed, perspectiva (3D/2D) u orientación.
    */
   _rebuildParquetStaticCacheIfNeeded(force = false) {
@@ -1354,138 +1356,281 @@ export class BoardRenderer {
 
     // 1. Copiar de un solo drawImage el piso de madera y líneas base desde el canvas oculto
     ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = 1;
     ctx.drawImage(this.parquetBaseCanvas, 0, 0);
 
     ctx.save();
     ctx.scale(scale, scale);
 
-    // Dirección estrictamente vertical hacia abajo en pantalla (coherente con cámara 3D/2D y orientación)
+    // Mapeo exacto al plano de la cancha (PlaneGeometry mide BOARD_W_3D - 0.06 x BOARD_H_3D - 0.06)
+    const toTexX = (bx) => ((bx - 3) / (BOARD.W - 6)) * BOARD.W;
+    const toTexY = (by) => ((by - 3) / (BOARD.H - 6)) * BOARD.H;
+
+    // Dirección estrictamente vertical hacia abajo en pantalla (landscape = +Y, portrait = -X)
     const isPortrait = this.orientation === "portrait";
     const is2D = this.viewMode === "2d";
-    const dirX = isPortrait ? -1 : 0;
-    const dirY = isPortrait ? 0 : 1;
-    const lenScale = is2D ? 0.25 : 1.0;
+    const screenDownRot = isPortrait ? Math.PI * 0.5 : 0;
+    const vScale = is2D ? -0.14 : -0.45;
+    const lenFactor = is2D ? 0.3 : 1.0;
 
-    // 2. Reflejo sutil del borde interior del marco de madera sobre el barniz
-    const innerL = 36;
-    const innerR = BOARD.W - 36;
-    const innerT = 38;
-    const innerB = BOARD.H - 38;
-    const frameReflDepth = 15 * lenScale;
+    const innerL = toTexX(36);
+    const innerR = toTexX(BOARD.W - 36);
+    const innerT = toTexY(38);
+    const innerB = toTexY(BOARD.H - 38);
+
+    // ==================== PASE A: MICRO-SOMBRAS DE CONTACTO (1–2 px, sin sombras diagonales) ====================
+    ctx.globalCompositeOperation = "source-over";
+
+    // Sutil línea de contacto oscura (2 px) donde el marco de madera se apoya sobre el parquet
+    const crease = 2.4;
+    const drawCreaseH = (y0, y1) => {
+      const g = ctx.createLinearGradient(0, y0, 0, y1);
+      g.addColorStop(0, "rgba(22, 10, 2, 0.30)");
+      g.addColorStop(1, "rgba(22, 10, 2, 0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(innerL, Math.min(y0, y1), innerR - innerL, Math.abs(y1 - y0));
+    };
+    const drawCreaseV = (x0, x1) => {
+      const g = ctx.createLinearGradient(x0, 0, x1, 0);
+      g.addColorStop(0, "rgba(22, 10, 2, 0.24)");
+      g.addColorStop(1, "rgba(22, 10, 2, 0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(Math.min(x0, x1), innerT, Math.abs(x1 - x0), innerB - innerT);
+    };
+    drawCreaseH(innerT, innerT + crease);
+    drawCreaseH(innerB, innerB - crease);
+    drawCreaseV(innerL, innerL + crease);
+    drawCreaseV(innerR, innerR - crease);
+
+    const paintContactDot = (tx, ty, innerR0, outerR, peakAlpha) => {
+      const cg = ctx.createRadialGradient(tx, ty, innerR0, tx, ty, outerR);
+      cg.addColorStop(0, `rgba(18, 9, 2, ${peakAlpha})`);
+      cg.addColorStop(0.76, `rgba(18, 9, 2, ${(peakAlpha * 0.55).toFixed(3)})`);
+      cg.addColorStop(1, "rgba(18, 9, 2, 0)");
+      ctx.fillStyle = cg;
+      ctx.beginPath();
+      ctx.arc(tx, ty, outerR, 0, Math.PI * 2);
+      ctx.fill();
+    };
+
+    for (const p of this.world.posts) {
+      const tx = toTexX(p.x);
+      const ty = toTexY(p.y);
+      if (p.isGoalPost) {
+        paintContactDot(tx, ty, 6.2, 10.6, 0.44);
+      } else {
+        paintContactDot(tx, ty, 2.2, 5.2, 0.46);
+      }
+    }
+    for (const np of this.world.netPosts) {
+      paintContactDot(toTexX(np.x), toTexY(np.y), 1.8, 4.4, 0.42);
+    }
+    for (const n of this.world.nails) {
+      const vp = physicsToVisual(n.x, n.y, this.flipPerspective);
+      paintContactDot(toTexX(vp.x), toTexY(vp.y), 5.8, 10.2, 0.44);
+    }
+
+    // ==================== PASE B: REFLEJOS LUMINOSOS UNIFICADOS SOBRE BARNIZ ("lighter") ====================
+    // Usa mezcla aditiva ("lighter") igual que el reflejo dinámico de la pelota (AdditiveBlending)
+    // para que clavos, arandelas, postes, arcos y marco compartan exactamente la misma luminosidad de barniz.
+    ctx.globalCompositeOperation = "lighter";
+
+    // 2. Reflejo luminoso corto del marco interior de madera (alpha ~0.15–0.17)
+    const frameReflDepth = 14 * lenFactor;
     if (frameReflDepth > 2) {
-      // Borde interior superior (o derecho en portrait) frente a la cámara
       if (!isPortrait) {
         const gTop = ctx.createLinearGradient(0, innerT, 0, innerT + frameReflDepth);
-        gTop.addColorStop(0, "rgba(138, 82, 34, 0.19)");
-        gTop.addColorStop(0.55, "rgba(148, 92, 42, 0.08)");
-        gTop.addColorStop(1, "rgba(148, 92, 42, 0)");
+        gTop.addColorStop(0, "rgba(255, 218, 156, 0.17)");
+        gTop.addColorStop(0.5, "rgba(255, 210, 142, 0.08)");
+        gTop.addColorStop(1, "rgba(255, 210, 142, 0)");
         ctx.fillStyle = gTop;
         ctx.fillRect(innerL, innerT, innerR - innerL, frameReflDepth);
       } else {
         const gRight = ctx.createLinearGradient(innerR, 0, innerR - frameReflDepth, 0);
-        gRight.addColorStop(0, "rgba(138, 82, 34, 0.19)");
-        gRight.addColorStop(0.55, "rgba(148, 92, 42, 0.08)");
-        gRight.addColorStop(1, "rgba(148, 92, 42, 0)");
+        gRight.addColorStop(0, "rgba(255, 218, 156, 0.17)");
+        gRight.addColorStop(0.5, "rgba(255, 210, 142, 0.08)");
+        gRight.addColorStop(1, "rgba(255, 210, 142, 0)");
         ctx.fillStyle = gRight;
         ctx.fillRect(innerR - frameReflDepth, innerT, frameReflDepth, innerB - innerT);
       }
-      // Borde interior lateral sutil
-      const sideDepth = frameReflDepth * 0.65;
+      const sideDepth = frameReflDepth * 0.62;
       const gLeft = ctx.createLinearGradient(innerL, 0, innerL + sideDepth, 0);
-      gLeft.addColorStop(0, "rgba(132, 78, 32, 0.12)");
-      gLeft.addColorStop(1, "rgba(132, 78, 32, 0)");
+      gLeft.addColorStop(0, "rgba(255, 214, 150, 0.11)");
+      gLeft.addColorStop(1, "rgba(255, 214, 150, 0)");
       ctx.fillStyle = gLeft;
       ctx.fillRect(innerL, innerT, sideDepth, innerB - innerT);
 
       if (!isPortrait) {
         const gSideR = ctx.createLinearGradient(innerR, 0, innerR - sideDepth, 0);
-        gSideR.addColorStop(0, "rgba(132, 78, 32, 0.12)");
-        gSideR.addColorStop(1, "rgba(132, 78, 32, 0)");
+        gSideR.addColorStop(0, "rgba(255, 214, 150, 0.11)");
+        gSideR.addColorStop(1, "rgba(255, 214, 150, 0)");
         ctx.fillStyle = gSideR;
         ctx.fillRect(innerR - sideDepth, innerT, sideDepth, innerB - innerT);
       }
     }
 
-    // Helper para pintar reflejo vertical corto + sombra de contacto mínima (1–2 px) de cada clavo/poste
-    const paintNailReflectionAndContact = (vx, vy, ringRgb, shaftW, reflLen, contactR) => {
-      const len = reflLen * lenScale;
+    // 3. Reflejo luminoso vertical corto de los arcos (travesaños y redes laterales, alpha ~0.15–0.17)
+    const goalReflLen = 13 * lenFactor;
+    if (goalReflLen > 2) {
+      const gxL0 = toTexX(BOARD.FIELD_X - BOARD.GOAL_DEPTH);
+      const gxL1 = toTexX(BOARD.FIELD_X);
+      const gxR0 = toTexX(BOARD.FIELD_RIGHT);
+      const gxR1 = toTexX(BOARD.FIELD_RIGHT + BOARD.GOAL_DEPTH);
+      const gyTop = toTexY(BOARD.GOAL_TOP);
+      const gyBot = toTexY(BOARD.GOAL_BOTTOM);
 
-      // a) Reflejo vertical limpio y corto hacia abajo (arandela + vástago metálico)
-      if (len > 1.5) {
-        const ex = vx + dirX * len;
-        const ey = vy + dirY * len;
+      const paintGoalRailRefl = (x0, x1, yRef, alpha) => {
+        ctx.save();
+        if (!isPortrait) {
+          const gg = ctx.createLinearGradient(0, yRef, 0, yRef + goalReflLen);
+          gg.addColorStop(0, `rgba(255, 248, 234, ${alpha})`);
+          gg.addColorStop(0.5, `rgba(255, 242, 220, ${(alpha * 0.42).toFixed(3)})`);
+          gg.addColorStop(1, "rgba(255, 242, 220, 0)");
+          ctx.fillStyle = gg;
+          ctx.fillRect(x0, yRef, x1 - x0, goalReflLen);
+        } else {
+          const gg = ctx.createLinearGradient(x1, 0, x1 - goalReflLen, 0);
+          gg.addColorStop(0, `rgba(255, 248, 234, ${alpha})`);
+          gg.addColorStop(0.5, `rgba(255, 242, 220, ${(alpha * 0.42).toFixed(3)})`);
+          gg.addColorStop(1, "rgba(255, 242, 220, 0)");
+          ctx.fillStyle = gg;
+          ctx.fillRect(x1 - goalReflLen, gyTop, goalReflLen, gyBot - gyTop);
+        }
+        ctx.restore();
+      };
 
-        // Arandela reflejada justo debajo de la base (gradiente radial suave, sin bordes duros)
-        const rx = vx + dirX * Math.min(4.5, len * 0.28);
-        const ry = vy + dirY * Math.min(4.5, len * 0.28);
-        const rRad = contactR * 0.92;
-        const rg = ctx.createRadialGradient(rx, ry, 1, rx, ry, rRad);
-        rg.addColorStop(0, `rgba(${ringRgb}, 0.20)`);
-        rg.addColorStop(0.55, `rgba(${ringRgb}, 0.10)`);
-        rg.addColorStop(1, `rgba(${ringRgb}, 0)`);
-        ctx.fillStyle = rg;
+      // Laterales superiores/inferiores de ambos arcos + barras traseras
+      paintGoalRailRefl(gxL0, gxL1, gyTop, 0.16);
+      paintGoalRailRefl(gxL0, gxL1, gyBot, 0.14);
+      paintGoalRailRefl(gxR0, gxR1, gyTop, 0.16);
+      paintGoalRailRefl(gxR0, gxR1, gyBot, 0.14);
+    }
+
+    // Helper unificado de reflejo invertido vertical: ctx.scale(1, -0.45) hacia abajo en pantalla
+    const paintLuminousNailReflection = (tx, ty, {
+      washerRgb = null,
+      washerR = 0,
+      shaftW = 6.0,
+      heightPx = 32,
+      shaftAlpha = 0.21,
+      washerAlpha = 0.21,
+      hasStringWrap = false
+    }) => {
+      ctx.save();
+      ctx.translate(tx, ty);
+      if (screenDownRot) ctx.rotate(screenDownRot);
+      // Inversión vertical real con compresión de perspectiva de piso barnizado: scale(1, -0.45)
+      ctx.scale(1, vScale);
+
+      // a) Arandela de color reflejada justo debajo de la base (invertida en Y negativo -> proyecta hacia abajo)
+      if (washerRgb && washerR > 0) {
+        const wy = -washerR * 1.48;
+        const wr = washerR * 1.28;
+        const wg = ctx.createRadialGradient(0, wy, 1, 0, wy, wr);
+        wg.addColorStop(0, `rgba(${washerRgb}, ${washerAlpha})`);
+        wg.addColorStop(0.52, `rgba(${washerRgb}, ${(washerAlpha * 0.48).toFixed(3)})`);
+        wg.addColorStop(1, `rgba(${washerRgb}, 0)`);
+        ctx.fillStyle = wg;
         ctx.beginPath();
-        ctx.arc(rx, ry, rRad, 0, Math.PI * 2);
+        ctx.ellipse(0, wy, washerR * 1.15, wr * 0.95, 0, 0, Math.PI * 2);
         ctx.fill();
-
-        // Vástago metálico reflejado con desvanecimiento lineal continuo hasta 0
-        const sg = ctx.createLinearGradient(vx, vy, ex, ey);
-        sg.addColorStop(0, "rgba(238, 232, 220, 0.19)");
-        sg.addColorStop(0.45, "rgba(232, 224, 210, 0.10)");
-        sg.addColorStop(1, "rgba(232, 224, 210, 0)");
-
-        ctx.strokeStyle = sg;
-        ctx.lineCap = "round";
-        ctx.lineWidth = shaftW * 1.45;
-        ctx.beginPath();
-        ctx.moveTo(vx + dirX * 2, vy + dirY * 2);
-        ctx.lineTo(ex, ey);
-        ctx.stroke();
-
-        // Núcleo metálico especular muy fino en el primer tramo
-        const cg = ctx.createLinearGradient(vx, vy, vx + dirX * (len * 0.7), vy + dirY * (len * 0.7));
-        cg.addColorStop(0, "rgba(255, 250, 240, 0.16)");
-        cg.addColorStop(1, "rgba(255, 250, 240, 0)");
-        ctx.strokeStyle = cg;
-        ctx.lineWidth = shaftW * 0.65;
-        ctx.beginPath();
-        ctx.moveTo(vx + dirX * 1.5, vy + dirY * 1.5);
-        ctx.lineTo(vx + dirX * (len * 0.7), vy + dirY * (len * 0.7));
-        ctx.stroke();
       }
 
-      // b) Sombra de contacto mínima pegada a la base (1–2 px alrededor de la arandela para asentar el objeto)
-      const cg = ctx.createRadialGradient(vx, vy, contactR * 0.35, vx, vy, contactR);
-      cg.addColorStop(0, "rgba(24, 12, 3, 0.40)");
-      cg.addColorStop(0.72, "rgba(24, 12, 3, 0.20)");
-      cg.addColorStop(1, "rgba(24, 12, 3, 0)");
-      ctx.fillStyle = cg;
+      // b) Vástago metálico reflejado hacia abajo con brillo luminoso y desvanecimiento rápido hasta 0.0
+      const startY = washerR > 0 ? -washerR * 0.72 : -2.5;
+      const endY = -heightPx;
+      const sg = ctx.createLinearGradient(0, startY, 0, endY);
+      sg.addColorStop(0, `rgba(255, 248, 234, ${shaftAlpha})`);
+      sg.addColorStop(0.45, `rgba(255, 242, 222, ${(shaftAlpha * 0.48).toFixed(3)})`);
+      sg.addColorStop(1, "rgba(255, 242, 222, 0)");
+
+      ctx.strokeStyle = sg;
+      ctx.lineCap = "round";
+      ctx.lineWidth = shaftW;
       ctx.beginPath();
-      ctx.arc(vx, vy, contactR, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.moveTo(0, startY);
+      ctx.lineTo(0, endY);
+      ctx.stroke();
+
+      // c) Filamento especular brillante central del acero sobre el barniz
+      const coreEndY = -heightPx * 0.72;
+      const cg = ctx.createLinearGradient(0, startY, 0, coreEndY);
+      cg.addColorStop(0, `rgba(255, 253, 246, ${(shaftAlpha * 0.92).toFixed(3)})`);
+      cg.addColorStop(1, "rgba(255, 253, 246, 0)");
+      ctx.strokeStyle = cg;
+      ctx.lineWidth = Math.max(1.8, shaftW * 0.42);
+      ctx.beginPath();
+      ctx.moveTo(0, startY);
+      ctx.lineTo(0, coreEndY);
+      ctx.stroke();
+
+      // d) Destello sutil del amarre de liga blanca en postes del perímetro
+      if (hasStringWrap) {
+        const sy = -heightPx * 0.48;
+        const eg = ctx.createRadialGradient(0, sy, 0.5, 0, sy, shaftW * 1.15);
+        eg.addColorStop(0, "rgba(255, 250, 240, 0.16)");
+        eg.addColorStop(1, "rgba(255, 250, 240, 0)");
+        ctx.fillStyle = eg;
+        ctx.beginPath();
+        ctx.arc(0, sy, shaftW * 1.15, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
     };
 
-    // 3. Postes perimetrales y palos de ambos arcos (mismas coordenadas visuales)
+    // 4. Clavos perimetrales y postes de ambos arcos (alpha ~0.18–0.21, tramo ~13–15 px tras scale -0.45)
     for (const p of this.world.posts) {
-      const ringRgb = p.isGoalPost
-        ? p.goalSide === 1
-          ? "48, 134, 224"
-          : "224, 72, 56"
-        : "242, 236, 222";
-      paintNailReflectionAndContact(p.x, p.y, ringRgb, 4.6, 21, 10.8);
+      const tx = toTexX(p.x);
+      const ty = toTexY(p.y);
+      if (p.isGoalPost) {
+        const washerRgb = p.goalSide === 1 ? "88, 184, 255" : "255, 110, 88";
+        paintLuminousNailReflection(tx, ty, {
+          washerRgb,
+          washerR: 9.2,
+          shaftW: 6.4,
+          heightPx: 33,
+          shaftAlpha: 0.21,
+          washerAlpha: 0.21,
+          hasStringWrap: false
+        });
+      } else {
+        paintLuminousNailReflection(tx, ty, {
+          washerRgb: null,
+          washerR: 0,
+          shaftW: 6.2,
+          heightPx: 31,
+          shaftAlpha: 0.2,
+          hasStringWrap: true
+        });
+      }
     }
 
-    // 4. Postes traseros de los arcos
+    // 5. Postes traseros de los arcos (alpha ~0.16–0.18, tramo ~11–12 px tras scale -0.45)
     for (const np of this.world.netPosts) {
-      paintNailReflectionAndContact(np.x, np.y, "235, 228, 214", 3.6, 16, 7.6);
+      paintLuminousNailReflection(toTexX(np.x), toTexY(np.y), {
+        washerRgb: null,
+        washerR: 0,
+        shaftW: 4.8,
+        heightPx: 27,
+        shaftAlpha: 0.17
+      });
     }
 
-    // 5. Clavos de todos los jugadores (respetando flipPerspective para Jugador 2 online)
+    // 6. Todos los clavos de jugadores (respetando flipPerspective online, alpha ~0.20–0.22, tramo ~12–14 px)
     for (const n of this.world.nails) {
       const vp = physicsToVisual(n.x, n.y, this.flipPerspective);
       const isBlue = this.flipPerspective ? n.team === 2 : n.team === 1;
-      const ringRgb = isBlue ? "48, 134, 224" : "224, 72, 56";
-      paintNailReflectionAndContact(vp.x, vp.y, ringRgb, 4.2, 19, 10.2);
+      const washerRgb = isBlue ? "88, 184, 255" : "255, 110, 88";
+      paintLuminousNailReflection(toTexX(vp.x), toTexY(vp.y), {
+        washerRgb,
+        washerR: 8.8,
+        shaftW: 6.0,
+        heightPx: 31,
+        shaftAlpha: 0.22,
+        washerAlpha: 0.22
+      });
     }
 
     ctx.restore();
@@ -3204,13 +3349,16 @@ export class BoardRenderer {
   _syncParquetReflections() {
     const isParquet = this.fieldType === "parquet";
 
-    // Iluminación cenital difusa de gimnasio en Parquet: sin sombras diagonales largas (y ahorra el shadow-pass en móvil)
+    // Iluminación cenital difusa de gimnasio en Parquet: elimina sombras diagonales largas (y ahorra el shadow-pass en móvil)
     if (this.mainLight) {
       this.mainLight.castShadow = !isParquet;
-      this.mainLight.intensity = isParquet ? 1.95 : 2.35;
+      this.mainLight.intensity = isParquet ? 1.92 : 2.35;
     }
     if (this.hemiLight) {
-      this.hemiLight.intensity = isParquet ? 0.62 : 0.34;
+      this.hemiLight.intensity = isParquet ? 0.64 : 0.34;
+    }
+    if (this.pitchMesh) {
+      this.pitchMesh.receiveShadow = !isParquet;
     }
     if (this.matPitchNailWear) {
       this.matPitchNailWear.visible = !isParquet;
@@ -3226,6 +3374,9 @@ export class BoardRenderer {
     }
     if (this.ballMesh) {
       this.ballMesh.castShadow = !isParquet;
+    }
+    if (this.paddleMesh) {
+      this.paddleMesh.castShadow = !isParquet;
     }
     if (this.parquetBallShadowMesh) {
       this.parquetBallShadowMesh.visible = isParquet;
@@ -3288,8 +3439,8 @@ export class BoardRenderer {
     this.scene.add(this.ballMesh);
     this.currentMarbleStyle = "classic-soccer";
 
-    // Sombra de contacto mínima pegada al punto de apoyo de la pelota (solo Parquet, sin sombra diagonal larga)
-    const softShadowGeo = new THREE.PlaneGeometry(BALL_R * 1.72, BALL_R * 1.72);
+    // Micro-sombra de contacto mínima pegada al punto de apoyo de la pelota (solo Parquet, 1–2 px sin sombra diagonal)
+    const softShadowGeo = new THREE.PlaneGeometry(BALL_R * 1.56, BALL_R * 1.56);
     softShadowGeo.rotateX(-Math.PI / 2);
     this.parquetBallShadowMesh = new THREE.Mesh(softShadowGeo, this.matParquetBallShadow);
     this.parquetBallShadowMesh.position.set(0, 0.0038, 0);
@@ -3297,11 +3448,11 @@ export class BoardRenderer {
     this.parquetBallShadowMesh.renderOrder = -2;
     this.scene.add(this.parquetBallShadowMesh);
 
-    // Reflejo luminoso ligeramente más largo (~0.6 r visible) que asoma limpio bajo la sombra de contacto
+    // Reflejo vertical luminoso corto (~12px, scale equivalente ~0.95 x -0.36 en cámara 3D) coherente con los clavos
     const mirrorGeo = new THREE.SphereGeometry(BALL_R, 24, 16);
     this.ballMirrorMesh = new THREE.Mesh(mirrorGeo, this.mirrorBallMaterials["classic-soccer"]);
-    this.ballMirrorMesh.scale.set(0.95, 0.94, 0.95);
-    this.ballMirrorMesh.position.set(0, BALL_R * 0.94, 0);
+    this.ballMirrorMesh.scale.set(0.95, 0.86, 0.95);
+    this.ballMirrorMesh.position.set(0, BALL_R * 0.88, 0);
     this.ballMirrorMesh.renderOrder = -1;
     this.parquetMirrorGroup.add(this.ballMirrorMesh);
   }
@@ -3362,7 +3513,7 @@ export class BoardRenderer {
     this.stickPivot = new THREE.Group();
 
     this.paddleMesh = new THREE.Mesh(stickGeo, this.paddleMat);
-    this.paddleMesh.castShadow = true;
+    this.paddleMesh.castShadow = this.fieldType !== "parquet";
     this.paddleMesh.receiveShadow = true;
     this.stickPivot.add(this.paddleMesh);
 
@@ -4222,10 +4373,10 @@ export class BoardRenderer {
     const ballWorldZ = toWorldZ(ballVis.y);
     this.ballMesh.position.set(ballWorldX, BALL_R, ballWorldZ);
 
-    // Elementos dinámicos exclusivos de Parquet: reflejo luminoso + sombra de contacto mínima centrada bajo la pelota
+    // Elementos dinámicos exclusivos de Parquet: reflejo luminoso + micro-sombra de contacto centrada bajo la pelota
     if (this.fieldType === "parquet") {
       if (this.ballMirrorMesh) {
-        this.ballMirrorMesh.position.set(ballWorldX, BALL_R * 0.94, ballWorldZ);
+        this.ballMirrorMesh.position.set(ballWorldX, BALL_R * 0.88, ballWorldZ);
         this.ballMirrorMesh.quaternion.copy(this.ballMesh.quaternion);
       }
       if (this.parquetBallShadowMesh) {
