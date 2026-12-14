@@ -11,6 +11,7 @@
 import { firebaseConfig, isFirebaseConfigured } from "../firebase-config.js";
 
 const FIREBASE_VERSION = "10.12.5";
+export const APP_VERSION = "10";
 
 export class OnlineMultiplayer {
   constructor() {
@@ -84,6 +85,7 @@ export class OnlineMultiplayer {
     if (code) {
       url.searchParams.set("sala", code);
     }
+    url.searchParams.set("v", APP_VERSION);
     return url.toString();
   }
 
@@ -268,8 +270,7 @@ export class OnlineMultiplayer {
    */
   sendAim({ active, angle = 0, power = 0 }) {
     if (!this.roomRef || !this.fbDb || !this.roomCode) return;
-    const { ref, set } = this.fbDb;
-    const aimRef = ref(this.db, `salas/${this.roomCode}/aim`);
+    const { update } = this.fbDb;
 
     if (!active) {
       if (this._aimTimer) {
@@ -278,19 +279,22 @@ export class OnlineMultiplayer {
       }
       this._pendingAimPayload = null;
       this._lastAimSentAt = Date.now();
-      set(aimRef, { active: false, player: this.playerNum, angle: 0, power: 0 }).catch(() => {});
+      update(this.roomRef, {
+        aim: { active: false, player: this.playerNum, angle: 0, power: 0, ts: Date.now() }
+      }).catch((err) => console.warn("[Online aim clear]", err));
       return;
     }
 
     const normalizedAngle = Math.atan2(Math.sin(angle), Math.cos(angle));
+    const now = Date.now();
     const payload = {
       active: true,
       player: this.playerNum,
       angle: Number(normalizedAngle.toFixed(4)),
-      power: Number(Math.max(0, Math.min(1, power)).toFixed(3))
+      power: Number(Math.max(0, Math.min(1, power)).toFixed(3)),
+      ts: now
     };
 
-    const now = Date.now();
     const elapsed = now - this._lastAimSentAt;
     if (elapsed >= this._aimThrottleMs) {
       if (this._aimTimer) {
@@ -299,7 +303,7 @@ export class OnlineMultiplayer {
       }
       this._pendingAimPayload = null;
       this._lastAimSentAt = now;
-      set(aimRef, payload).catch(() => {});
+      update(this.roomRef, { aim: payload }).catch((err) => console.warn("[Online aim]", err));
     } else {
       this._pendingAimPayload = payload;
       if (!this._aimTimer) {
@@ -310,7 +314,7 @@ export class OnlineMultiplayer {
           const nextPayload = this._pendingAimPayload;
           this._pendingAimPayload = null;
           this._lastAimSentAt = Date.now();
-          set(ref(this.db, `salas/${this.roomCode}/aim`), nextPayload).catch(() => {});
+          update(this.roomRef, { aim: nextPayload }).catch((err) => console.warn("[Online aim]", err));
         }, waitMs);
       }
     }
@@ -318,17 +322,17 @@ export class OnlineMultiplayer {
 
   /**
    * Publica el disparo del jugador actual en coordenadas canónicas de FÍSICA
-   * (startX, startY, angle normalizado a [-PI, PI], power) para que ambos clientes
-   * simulen exactamente la misma trayectoria y la rendericen según su propia perspectiva.
+   * junto con su trayectoria autoritativa compacta (traj) para que ambos clientes
+   * reproduzcan exactamente el mismo recorrido y punto final sin saltos.
    */
-  async sendShot({ seq, startX, startY, angle, power }) {
+  async sendShot({ seq, startX, startY, angle, power, traj = null }) {
     if (!this.roomRef || !this.fbDb) return;
     this.lastProcessedSeq = Math.max(this.lastProcessedSeq, seq);
     const normalizedAngle = Math.atan2(Math.sin(angle), Math.cos(angle));
     const { update } = this.fbDb;
     await update(this.roomRef, {
       actionSeq: seq,
-      aim: { active: false, player: this.playerNum, angle: 0, power: 0 },
+      aim: { active: false, player: this.playerNum, angle: 0, power: 0, ts: Date.now() },
       lastAction: {
         seq,
         type: "shot",
@@ -337,6 +341,7 @@ export class OnlineMultiplayer {
         startY: Number(startY.toFixed(2)),
         angle: Number(normalizedAngle.toFixed(5)),
         power: Number(power.toFixed(4)),
+        traj: traj || null,
         timestamp: Date.now()
       }
     });

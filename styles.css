@@ -350,6 +350,17 @@ body {
   pointer-events: auto;
 }
 
+.version-tag {
+  position: absolute;
+  bottom: max(8px, env(safe-area-inset-bottom));
+  right: max(12px, env(safe-area-inset-right));
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: rgba(255, 248, 234, 0.58);
+  pointer-events: none;
+}
+
 .menu-center {
   width: 100%;
   max-width: 400px;

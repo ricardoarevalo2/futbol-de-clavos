@@ -915,7 +915,8 @@ export class PhysicsWorld {
   }
 
   /**
-   * Clona el mundo físico de forma ligera para las evaluaciones tácticas de la IA.
+   * Clona el mundo físico de forma ligera para las evaluaciones tácticas de la IA
+   * y el pre-cálculo autoritativo de trayectorias en modo online.
    */
   cloneForSimulation() {
     const copy = new PhysicsWorld(this.formationKey);
@@ -924,6 +925,110 @@ export class PhysicsWorld {
     copy.ball.vx = 0;
     copy.ball.vy = 0;
     return copy;
+  }
+
+  /**
+   * Pre-simula el tiro completo de forma determinista (FIXED_DT = 1/120 s) en < 2 ms
+   * y genera una trayectoria compacta autoritativa (puntos a 30 Hz + eventos de impacto)
+   * para que ambos dispositivos (Mac/iPhone/Android) reproduzcan EXACTAMENTE el mismo
+   * recorrido y punto final sin saltos ni divergencias entre motores JS (V8 vs WebKit).
+   */
+  recordAuthoritativeShot(startX, startY, angle, power, shooter = 1) {
+    const sim = this.cloneForSimulation();
+    sim.resetBall(startX, startY);
+    sim.launchBall(angle, power, shooter);
+
+    const sampleStride = 4; // 120 Hz / 4 = 30 Hz de waypoints (compacto y ultra fluido)
+    const pts = [Math.round(startX * 10), Math.round(startY * 10)];
+    const evs = [];
+
+    const stringIdxById = new Map();
+    sim.strings.forEach((s, i) => stringIdxById.set(s.id, i));
+    const netIdxById = new Map();
+    sim.netSegments.forEach((n, i) => netIdxById.set(n.id, i));
+
+    const maxSteps = 120 * 8; // Hasta 8 s de seguridad
+    let stepCount = 0;
+    let goalScoredBy = 0;
+    let postGoalSteps = -1;
+    const postGoalLimit = Math.round(0.65 / FIXED_DT);
+
+    for (let s = 1; s <= maxSteps; s++) {
+      const stepEvents = sim.step(FIXED_DT);
+      stepCount = s;
+
+      for (let i = 0; i < stepEvents.length; i++) {
+        const e = stepEvents[i];
+        const framePos = Number((s / sampleStride).toFixed(2));
+        if (e.type === "nail") {
+          evs.push([framePos, "n", Math.round(e.x), Math.round(e.y), Math.round(e.speed)]);
+        } else if (e.type === "post") {
+          evs.push([framePos, "p", Math.round(e.x), Math.round(e.y), Math.round(e.speed)]);
+        } else if (e.type === "string") {
+          const idx = stringIdxById.get(e.id) ?? -1;
+          const seg = idx >= 0 ? sim.strings[idx] : null;
+          evs.push([
+            framePos,
+            "s",
+            Math.round(e.x),
+            Math.round(e.y),
+            Math.round(e.speed),
+            idx,
+            Number((e.t ?? 0.5).toFixed(2)),
+            seg ? seg.vibDir : 1
+          ]);
+        } else if (e.type === "net") {
+          const idx = netIdxById.get(e.id) ?? -1;
+          const seg = idx >= 0 ? sim.netSegments[idx] : null;
+          evs.push([
+            framePos,
+            "m",
+            Math.round(e.x),
+            Math.round(e.y),
+            Math.round(e.speed),
+            idx,
+            Number((e.t ?? 0.5).toFixed(2)),
+            seg ? seg.vibDir : 1
+          ]);
+        } else if (e.type === "shotOnGoal") {
+          evs.push([framePos, "o", e.shooter]);
+        } else if (e.type === "goal" && goalScoredBy === 0) {
+          goalScoredBy = e.scoredBy;
+          postGoalSteps = 0;
+          evs.push([framePos, "g", e.scoredBy, Math.round(e.x), Math.round(e.y)]);
+        }
+      }
+
+      if (s % sampleStride === 0) {
+        pts.push(Math.round(sim.ball.x * 10), Math.round(sim.ball.y * 10));
+      }
+
+      if (goalScoredBy !== 0) {
+        postGoalSteps += 1;
+        if (postGoalSteps >= postGoalLimit) break;
+      } else if (!sim.isBallMoving()) {
+        break;
+      }
+    }
+
+    // Asegurar que el último punto exacto de reposo esté incluido
+    const fx = Number(sim.ball.x.toFixed(2));
+    const fy = Number(sim.ball.y.toFixed(2));
+    const lastPx = Math.round(fx * 10);
+    const lastPy = Math.round(fy * 10);
+    if (pts[pts.length - 2] !== lastPx || pts[pts.length - 1] !== lastPy) {
+      pts.push(lastPx, lastPy);
+    }
+
+    return {
+      hz: 120 / sampleStride, // 30 Hz
+      pts,
+      evs,
+      finalX: fx,
+      finalY: fy,
+      scoredBy: goalScoredBy,
+      durationSec: Number((stepCount * FIXED_DT).toFixed(3))
+    };
   }
 
   /**

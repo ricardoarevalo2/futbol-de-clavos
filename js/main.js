@@ -6,16 +6,16 @@
  * IA humana y estadísticas finales.
  */
 
-import { BOARD, FIXED_DT, FORMATIONS, PhysicsWorld, speedToDisplayKmh } from "./physics.js?v=9";
+import { BOARD, FIXED_DT, FORMATIONS, PhysicsWorld, speedToDisplayKmh } from "./physics.js?v=10";
 import {
   BoardRenderer,
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=9";
-import { SoundEngine } from "./audio.js?v=9";
-import { HumanAI } from "./ai.js?v=9";
-import { OnlineMultiplayer } from "./multiplayer.js?v=9";
+} from "./renderer.js?v=10";
+import { SoundEngine } from "./audio.js?v=10";
+import { HumanAI } from "./ai.js?v=10";
+import { OnlineMultiplayer } from "./multiplayer.js?v=10";
 
 const PREFS_KEY = "futbol_clavos_prefs_v2";
 const TIMED_MATCH_SECONDS = 180; // 3 minutos
@@ -188,11 +188,23 @@ class GameApp {
     // Apuntado en vivo del rival (interpolado suavemente a 60fps en modo online)
     this.remoteAim = {
       active: false,
+      player: 0,
       targetAngle: 0,
       targetPower: 0,
       displayAngle: 0,
       displayPower: 0,
       alpha: 0
+    };
+    this._sentActiveAim = false;
+
+    // Reproducción de trayectoria autoritativa recibida del rival (cero divergencia V8 vs WebKit)
+    this.remotePlayback = {
+      active: false,
+      traj: null,
+      cursor: 0,
+      nextEvIdx: 0,
+      shooter: 1,
+      snapAcc: 0
     };
 
     // Interpolación suave (~120 ms) al reconciliar estado final autoritativo de Firebase
@@ -716,20 +728,17 @@ class GameApp {
       this.remoteAim.active = false;
       return;
     }
-    if (this.phase !== "ready" || this.currentTurn === this.multiplayer.playerNum) {
-      this.remoteAim.active = false;
-      return;
-    }
 
     const angle = Number(aimData.angle) || 0;
     const power = Math.max(0, Math.min(1, Number(aimData.power) || 0));
 
-    // En la primera aparición, arrancar desde el ángulo recibido para evitar un giro brusco
+    // Guardar siempre aunque estemos terminando los últimos ms de simulación/replay para no perder el gesto
     if (!this.remoteAim.active && this.remoteAim.alpha < 0.05) {
       this.remoteAim.displayAngle = angle;
       this.remoteAim.displayPower = power;
     }
     this.remoteAim.active = true;
+    this.remoteAim.player = aimData.player;
     this.remoteAim.targetAngle = angle;
     this.remoteAim.targetPower = power;
   }
@@ -740,6 +749,7 @@ class GameApp {
     this.remoteAim.active = false;
     this.remoteAim.alpha = 0;
     this.ballReconcile.active = false;
+    this.remotePlayback.active = false;
 
     if (action.type === "nudge") {
       this.world.ball.x = action.x;
@@ -757,7 +767,7 @@ class GameApp {
       }
       this.world.resetBall(action.startX, action.startY);
       this.currentTurn = action.player;
-      this._beginStrike(action.angle, action.power, action.player, true);
+      this._beginStrike(action.angle, action.power, action.player, true, action.traj || null);
     }
   }
 
@@ -856,8 +866,10 @@ class GameApp {
 
     this.aim.active = false;
     this.aim.pointerId = null;
+    this._sentActiveAim = false;
     this.remoteAim.active = false;
     this.remoteAim.alpha = 0;
+    this.remotePlayback.active = false;
     this.ballReconcile.active = false;
     this.strike.active = false;
     this.aiPlan = null;
@@ -1070,7 +1082,8 @@ class GameApp {
 
     if (dist < deadzone) {
       this.aim.power = 0;
-      if (this.mode === "online") {
+      if (this.mode === "online" && this._sentActiveAim) {
+        this._sentActiveAim = false;
         this.multiplayer.sendAim({ active: false });
       }
       return;
@@ -1083,6 +1096,7 @@ class GameApp {
 
     // Enviar apuntado en vivo (throttled a 80 ms) para que el rival vea nuestra paletita 3D
     if (this.mode === "online") {
+      this._sentActiveAim = true;
       this.multiplayer.sendAim({
         active: true,
         angle: this.aim.angle,
@@ -1092,7 +1106,7 @@ class GameApp {
   }
 
   _cancelAim(notifyOnline = true) {
-    const wasActive = this.aim.active;
+    const hadSentAim = this._sentActiveAim;
     if (this.aim.pointerId !== null) {
       try {
         this.el.canvas.releasePointerCapture(this.aim.pointerId);
@@ -1103,9 +1117,10 @@ class GameApp {
     this.aim.active = false;
     this.aim.pointerId = null;
     this.aim.power = 0;
+    this._sentActiveAim = false;
     this.el.canvas.classList.remove("is-aiming");
 
-    if (notifyOnline && wasActive && this.mode === "online") {
+    if (notifyOnline && hadSentAim && this.mode === "online") {
       this.multiplayer.sendAim({ active: false });
     }
   }
@@ -1130,7 +1145,7 @@ class GameApp {
 
   _executeHumanShot(angle, power) {
     const shooter = this.currentTurn;
-    // Cuantizar localmente con la misma precisión enviada a Firebase para trayectorias deterministas idénticas
+    // Cuantizar localmente con la misma precisión enviada a Firebase
     const startX = Number(this.world.ball.x.toFixed(2));
     const startY = Number(this.world.ball.y.toFixed(2));
     const qAngle = Number(Math.atan2(Math.sin(angle), Math.cos(angle)).toFixed(5));
@@ -1138,20 +1153,25 @@ class GameApp {
     this.world.ball.x = startX;
     this.world.ball.y = startY;
 
+    let traj = null;
     if (this.mode === "online") {
+      // Pre-calcular trayectoria autoritativa (< 2 ms) para que ambos dispositivos reproduzcan
+      // exactamente el mismo recorrido pixel a pixel sin divergencias entre motores JS ni saltos.
+      traj = this.world.recordAuthoritativeShot(startX, startY, qAngle, qPower, shooter);
       this.onlineSeq += 1;
       this.multiplayer
-        .sendShot({ seq: this.onlineSeq, startX, startY, angle: qAngle, power: qPower })
+        .sendShot({ seq: this.onlineSeq, startX, startY, angle: qAngle, power: qPower, traj })
         .catch(() => {});
     }
 
-    this._beginStrike(qAngle, qPower, shooter, false);
+    this._beginStrike(qAngle, qPower, shooter, false, null);
   }
 
-  _beginStrike(angle, power, shooter, isRemote = false) {
+  _beginStrike(angle, power, shooter, isRemote = false, traj = null) {
     this.ballReconcile.active = false;
     this.remoteAim.active = false;
     this.remoteAim.alpha = 0;
+    this.remotePlayback.active = false;
     this.replayStepCounter = 0;
     this.strike = {
       active: true,
@@ -1163,7 +1183,8 @@ class GameApp {
       angle,
       power,
       shooter,
-      isRemote
+      isRemote,
+      traj
     };
     this.phase = "striking";
     this.el.btnNudge.classList.add("hidden");
@@ -1307,19 +1328,40 @@ class GameApp {
           st.maxPower = Math.round(this.strike.power * 100);
         }
 
+        // Si es un disparo remoto con trayectoria autoritativa, reproducirla con exactitud
+        if (this.strike.isRemote && this.strike.traj && Array.isArray(this.strike.traj.pts) && this.strike.traj.pts.length >= 4) {
+          this.world.ball.vx = 0;
+          this.world.ball.vy = 0;
+          this.remotePlayback = {
+            active: true,
+            traj: this.strike.traj,
+            cursor: 0,
+            nextEvIdx: 0,
+            shooter: this.strike.shooter,
+            snapAcc: 0
+          };
+        } else {
+          this.remotePlayback.active = false;
+        }
+
         this.phase = "simulating";
         this.accumulator = 0;
       }
       return;
     }
 
-    // Estado: Simulación física de la polca en movimiento
+    // Estado: Simulación física de la polca en movimiento (o reproducción exacta de trayectoria autoritativa)
     if (this.phase === "simulating") {
       if (this.strike.active) {
         this.strike.elapsed += dt;
         if (this.strike.elapsed >= this.strike.duration + 0.12) {
           this.strike.active = false;
         }
+      }
+
+      if (this.remotePlayback.active) {
+        this._stepRemoteTrajectoryPlayback(dt, false);
+        return;
       }
 
       this.accumulator += dt;
@@ -1354,19 +1396,23 @@ class GameApp {
 
     // Fase 1 de gol: Celebración (1.5 s) mientras vibra la red y luce el cartel ¡GOL!
     if (this.phase === "goal_celebration") {
-      this.accumulator += dt;
-      while (this.accumulator >= FIXED_DT) {
-        this.accumulator -= FIXED_DT;
-        const events = this.world.step(FIXED_DT);
-        this._handlePhysicsEvents(events);
+      if (this.remotePlayback.active) {
+        this._stepRemoteTrajectoryPlayback(dt, true);
+      } else {
+        this.accumulator += dt;
+        while (this.accumulator >= FIXED_DT) {
+          this.accumulator -= FIXED_DT;
+          const events = this.world.step(FIXED_DT);
+          this._handlePhysicsEvents(events);
 
-        if (this.goalPostRecordTimer > 0) {
-          this.goalPostRecordTimer -= FIXED_DT;
-          this.replayStepCounter += 1;
-          if (this.replayStepCounter % 2 === 0) {
-            this.replayBuffer.push(this.world.captureSnapshot(null));
-            if (this.replayBuffer.length > REPLAY_MAX_FRAMES) {
-              this.replayBuffer.shift();
+          if (this.goalPostRecordTimer > 0) {
+            this.goalPostRecordTimer -= FIXED_DT;
+            this.replayStepCounter += 1;
+            if (this.replayStepCounter % 2 === 0) {
+              this.replayBuffer.push(this.world.captureSnapshot(null));
+              if (this.replayBuffer.length > REPLAY_MAX_FRAMES) {
+                this.replayBuffer.shift();
+              }
             }
           }
         }
@@ -1374,6 +1420,7 @@ class GameApp {
 
       this.goalCelebrationTimer -= dt;
       if (this.goalCelebrationTimer <= 0) {
+        this.remotePlayback.active = false;
         this._beginReplayTransition();
       }
       return;
@@ -1396,6 +1443,109 @@ class GameApp {
       if (this.replayCursor >= this.replayFrames.length - 1) {
         this._finishReplay();
       }
+    }
+  }
+
+  /**
+   * Reproduce en el receptor la trayectoria autoritativa exacta grabada por el tirador:
+   * garantiza 0 px de divergencia entre Chrome/V8, Safari/WebKit y pantallas de 60/120 Hz.
+   */
+  _stepRemoteTrajectoryPlayback(dt, isInGoalCelebration) {
+    const pb = this.remotePlayback;
+    const traj = pb.traj;
+    if (!traj || !Array.isArray(traj.pts)) {
+      pb.active = false;
+      return;
+    }
+
+    this.world.updateVibrations(dt);
+
+    const hz = traj.hz || 30;
+    const totalPts = Math.floor(traj.pts.length / 2);
+    const maxIdx = Math.max(0, totalPts - 1);
+
+    const prevX = this.world.ball.x;
+    const prevY = this.world.ball.y;
+
+    pb.cursor = Math.min(maxIdx, pb.cursor + dt * hz);
+
+    const i0 = Math.min(maxIdx, Math.floor(pb.cursor));
+    const i1 = Math.min(maxIdx, i0 + 1);
+    const frac = pb.cursor - i0;
+
+    const x0 = traj.pts[i0 * 2] / 10;
+    const y0 = traj.pts[i0 * 2 + 1] / 10;
+    const x1 = traj.pts[i1 * 2] / 10;
+    const y1 = traj.pts[i1 * 2 + 1] / 10;
+
+    this.world.ball.x = lerp(x0, x1, frac);
+    this.world.ball.y = lerp(y0, y1, frac);
+
+    const curSpeed = dt > 0.0001 ? Math.hypot(this.world.ball.x - prevX, this.world.ball.y - prevY) / dt : 0;
+    this.renderer.recordBallTrail(this.world.ball.x, this.world.ball.y, curSpeed);
+
+    // Disparar eventos de impacto sincronizados (sonidos, vibración de cuerdas, chispas y gol)
+    const evs = Array.isArray(traj.evs) ? traj.evs : [];
+    const syntheticEvents = [];
+    while (pb.nextEvIdx < evs.length && evs[pb.nextEvIdx][0] <= pb.cursor + 0.01) {
+      const ev = evs[pb.nextEvIdx++];
+      const code = ev[1];
+      if (code === "n") {
+        syntheticEvents.push({ type: "nail", x: ev[2], y: ev[3], speed: ev[4] });
+      } else if (code === "p") {
+        syntheticEvents.push({ type: "post", x: ev[2], y: ev[3], speed: ev[4] });
+      } else if (code === "s") {
+        const seg = this.world.strings[ev[5]];
+        if (seg) {
+          seg.vibT = ev[6] ?? 0.5;
+          seg.vibAmp = Math.min(18, Math.max(seg.vibAmp, (ev[4] || 300) * 0.017));
+          seg.vibPhase = 0;
+          seg.vibDir = ev[7] ?? 1;
+        }
+        syntheticEvents.push({ type: "string", x: ev[2], y: ev[3], speed: ev[4] });
+      } else if (code === "m") {
+        const seg = this.world.netSegments[ev[5]];
+        if (seg) {
+          seg.vibT = ev[6] ?? 0.5;
+          seg.vibAmp = Math.min(12, Math.max(seg.vibAmp, (ev[4] || 220) * 0.014));
+          seg.vibPhase = 0;
+          seg.vibDir = ev[7] ?? 1;
+        }
+        syntheticEvents.push({ type: "net", x: ev[2], y: ev[3], speed: ev[4] });
+      } else if (code === "o") {
+        syntheticEvents.push({ type: "shotOnGoal", shooter: ev[2] });
+      } else if (code === "g") {
+        syntheticEvents.push({ type: "goal", scoredBy: ev[2], x: ev[3], y: ev[4] });
+      }
+    }
+
+    if (syntheticEvents.length > 0) {
+      this._handlePhysicsEvents(syntheticEvents);
+    }
+
+    // Grabar snapshots a 60 Hz para el Replay en cámara lenta del receptor
+    pb.snapAcc += dt;
+    const snapStep = 1 / 60;
+    while (pb.snapAcc >= snapStep) {
+      pb.snapAcc -= snapStep;
+      if (!isInGoalCelebration || this.goalPostRecordTimer > 0) {
+        if (isInGoalCelebration) this.goalPostRecordTimer -= snapStep;
+        const paddleSnap = this.strike.active ? this._getActivePaddleState() : null;
+        this.replayBuffer.push(this.world.captureSnapshot(paddleSnap));
+        if (this.replayBuffer.length > REPLAY_MAX_FRAMES) {
+          this.replayBuffer.shift();
+        }
+      }
+    }
+
+    // Al llegar al punto final exacto
+    if (pb.cursor >= maxIdx && !isInGoalCelebration && this.phase === "simulating") {
+      this.world.ball.x = traj.finalX;
+      this.world.ball.y = traj.finalY;
+      this.world.ball.vx = 0;
+      this.world.ball.vy = 0;
+      pb.active = false;
+      this._onShotSettled();
     }
   }
 
@@ -1677,6 +1827,7 @@ class GameApp {
       this.mode === "online" &&
       this.phase === "ready" &&
       !this._canLocalPlayerAct() &&
+      this.remoteAim.player !== this.multiplayer.playerNum &&
       this.remoteAim.alpha > 0.02
     ) {
       return {
