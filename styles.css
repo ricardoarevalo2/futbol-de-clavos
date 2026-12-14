@@ -1269,8 +1269,10 @@ body {
   }
 
   .flip-team__name {
-    max-width: 78px;
-    font-size: 0.78rem;
+    max-width: none;
+    overflow: visible;
+    text-overflow: clip;
+    font-size: 0.82rem;
   }
 
   .flip-tile {

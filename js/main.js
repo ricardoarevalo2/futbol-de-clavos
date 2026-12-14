@@ -6,11 +6,11 @@
  * IA humana y estadísticas finales.
  */
 
-import { BOARD, FORMATIONS, PhysicsWorld, speedToDisplayKmh } from "./physics.js?v=5";
-import { BoardRenderer } from "./renderer.js?v=5";
-import { SoundEngine } from "./audio.js?v=5";
-import { HumanAI } from "./ai.js?v=5";
-import { OnlineMultiplayer } from "./multiplayer.js?v=5";
+import { BOARD, FORMATIONS, PhysicsWorld, speedToDisplayKmh } from "./physics.js?v=6";
+import { BoardRenderer } from "./renderer.js?v=6";
+import { SoundEngine } from "./audio.js?v=6";
+import { HumanAI } from "./ai.js?v=6";
+import { OnlineMultiplayer } from "./multiplayer.js?v=6";
 
 const PREFS_KEY = "futbol_clavos_prefs_v2";
 const TIMED_MATCH_SECONDS = 180; // 3 minutos
@@ -244,11 +244,12 @@ class GameApp {
   }
 
   _teamLabels() {
+    const isCompact = typeof window !== "undefined" && window.innerWidth <= 720;
     if (this.mode === "ai") {
-      return { blue: "Azul (Tú)", red: "Rojo (Máquina)" };
+      return isCompact ? { blue: "Tú", red: "Máquina" } : { blue: "Azul (Tú)", red: "Rojo (Máquina)" };
     }
     if (this.mode === "online") {
-      return { blue: "Azul (Tú)", red: "Rojo (Rival)" };
+      return isCompact ? { blue: "Tú", red: "Rival" } : { blue: "Azul (Tú)", red: "Rojo (Rival)" };
     }
     return { blue: "Azul", red: "Rojo" };
   }
@@ -835,6 +836,11 @@ class GameApp {
 
   _resizeBoard() {
     this.renderer.resize(this.el.canvasStage, this._isFlipped());
+    if (this.phase !== "menu") {
+      const labels = this._teamLabels();
+      this.el.labelBlue.textContent = labels.blue;
+      this.el.labelRed.textContent = labels.red;
+    }
   }
 
   /* ==================== CONTROLES MOUSE & TOUCH ==================== */
@@ -1003,8 +1009,9 @@ class GameApp {
     this.elapsedTime += rawDt;
 
     if (this.phase === "menu") {
-      // Mantener la cancha viva de fondo (desenfocada) en el menú
+      // Mantener la cancha 3D viva de fondo (desenfocada) en el menú
       this.world.updateVibrations(rawDt);
+      this.renderer.updateParticles(rawDt);
       this._renderFrame();
     } else {
       this._update(rawDt);

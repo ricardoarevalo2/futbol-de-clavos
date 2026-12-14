@@ -1,27 +1,32 @@
 /**
- * Renderizador artesanal con Perspectiva 3D real (punto de fuga + altura Z + Painter's Algorithm)
- * y modo clásico 2D cenital alternable al instante para "Fútbol de Clavos".
+ * Renderizador 3D real en WebGL usando Three.js (vía CDN ES Modules, sin build step)
+ * para "Fútbol de Clavos".
  *
- * Incluye:
- * - Proyección trapezoidal con punto de fuga y proyección inversa analítica exacta para apuntar
- * - Grosor físico frontal de la tabla de madera y sombra sobre la mesa
- * - Clavos con altura real (arandela de color en la madera + vástago metálico + cabeza elevada + sombra)
- * - Hilos elásticos elevados con vibración física y arcos 3D con malla en perspectiva
- * - Ordenamiento Painter's Algorithm (de atrás hacia adelante por Y) para oclusión real
- * - Efectos de impacto ("juice"): ondas/destellos metálicos, estela suave en tiros potentes,
- *   micro-vibración del tablero y confeti con color del equipo al meter gol
+ * - Escena artesanal: mesa de madera oscura cálida, tablero grueso de roble miel con marco
+ *   biselado y 4 tornillos de latón, cancha verde oliva pintada a mano con tiza en textura HD
+ * - Clavos 3D metálicos (vástago + cabeza brillante + arandela Azul/Rojo) con sombras reales
+ * - Postes perimetrales, hilos elásticos 3D que vibran físicamente en el impacto y arcos 3D con malla
+ * - Polca 3D con rodamiento físico real (cuaterniones) y 3 materiales: vidrio azul, acero y canica
+ * - Paletita de madera 3D interactiva con retroceso, vibración al 100% y golpe
+ * - Cámara PerspectiveCamera equilibrada (~57°) + transición suave a vista cenital 2D (90°)
+ * - Raycasting exacto sobre el plano y = 0 para apuntar con mouse y touch
+ * - Efectos 3D: ondas/destellos metálicos, estela suave en tiros potentes, micro-vibración y confeti 3D
  */
 
-import { BOARD } from "./physics.js?v=5";
+import * as THREE from "https://unpkg.com/three@0.160.0/build/three.module.js";
+import { BOARD } from "./physics.js?v=6";
 
-const HEIGHT = {
-  BOARD_SLAB: 28, // Grosor frontal de la tabla de madera
-  NAIL: 25,       // Altura de los clavos de campo
-  POST: 28,       // Altura de los postes perimetrales y de arco
-  NET_BACK: 25,   // Altura de los postes traseros del arco
-  STRING: 13,     // Altura del hilo elástico tensado (ecuador de la polca)
-  PADDLE: 16      // Altura de la paletita de madera sobre el tablero
-};
+const S = 0.01; // Escala de mundo: 100 px lógicos = 1 unidad Three.js (tablero = 11.2 x 6.8)
+const BOARD_W_3D = BOARD.W * S;
+const BOARD_H_3D = BOARD.H * S;
+const SLAB_THICKNESS = 0.36;
+const FRAME_RISE = 0.085;
+const NAIL_HEIGHT = 0.26;
+const POST_HEIGHT = 0.29;
+const NET_BACK_HEIGHT = 0.26;
+const STRING_Y = 0.135;
+const PADDLE_Y = 0.165;
+const BALL_R = BOARD.BALL_RADIUS * S;
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -34,38 +39,57 @@ function mulberry32(seed) {
   };
 }
 
+function toWorldX(lx) {
+  return (lx - BOARD.CENTER_X) * S;
+}
+
+function toWorldZ(ly) {
+  return (ly - BOARD.CENTER_Y) * S;
+}
+
+function toLogical(wx, wz) {
+  return {
+    x: wx / S + BOARD.CENTER_X,
+    y: wz / S + BOARD.CENTER_Y
+  };
+}
+
 export class BoardRenderer {
   constructor(canvas, world) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext("2d");
     this.world = world;
 
     this.viewMode = "3d"; // '3d' | '2d'
     this.orientation = "landscape"; // 'landscape' | 'landscape-flipped' | 'portrait-p1' | 'portrait-p2'
     this.flipPerspective = false;
 
-    this.viewW = BOARD.W;
-    this.viewH = BOARD.H;
     this.stageW = 900;
     this.stageH = 600;
-    this.dpr = 1;
 
-    // Parámetros de cámara en perspectiva
-    this.tilt = 0.44;
-    this.cosTilt = Math.cos(this.tilt);
-    this.sinTilt = Math.sin(this.tilt);
-    this.camDist = 1620;
-    this.camFocal = 1200;
-    this.camOriginX = 450;
-    this.camOriginY = 300;
+    // Estado suave de cámara (transición fluida 3D <-> 2D)
+    this.camElevation = THREE.MathUtils.degToRad(57);
+    this.targetElevation = THREE.MathUtils.degToRad(57);
+    this.camDist = 13.5;
+    this.targetCamDist = 13.5;
+    this.camFocusOffset = 0;
+    this.targetFocusOffset = 0;
 
-    // Cachés offscreen
-    this.flatBoardCache = null;      // Tablero plano en espacio lógico (BOARD.W x BOARD.H)
-    this.projectedBoardCache = null; // Tablero proyectado (3D con grosor frontal o 2D) al tamaño del canvas
-    this.cachedFormation = null;
-    this.cacheSignature = "";
+    // Raycaster y plano de la cancha (y = 0)
+    this.raycaster = new THREE.Raycaster();
+    this.boardPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    this._ndc = new THREE.Vector2();
+    this._hitPoint = new THREE.Vector3();
+    this._projVec = new THREE.Vector3();
+    this._rollAxis = new THREE.Vector3();
+    this._rollQuat = new THREE.Quaternion();
 
-    // Efectos "Juice"
+    // Control de estado dinámico
+    this.lastBallX = BOARD.CENTER_X;
+    this.lastBallY = BOARD.CENTER_Y;
+    this.currentMarbleStyle = null;
+    this.builtFormation = null;
+
+    // Efectos 3D ("Juice")
     this.particles = [];
     this.impactRings = [];
     this.ballTrail = [];
@@ -74,530 +98,308 @@ export class BoardRenderer {
     this.shakeDuration = 0.36;
     this.shakeAmp = 0;
 
-    this._buildFlatBoardCache();
+    // Inicializar Three.js
+    this._initRenderer();
+    this._initSceneAndLighting();
+    this._initMaterialsAndTextures();
+    this._buildTableAndBoard();
+    this._buildPerimeterAndGoals();
+    this._buildNails();
+    this._buildBall();
+    this._buildPaddle();
+    this._buildAimVisuals();
+    this._buildEffectPools();
   }
 
-  setWorld(world) {
-    this.world = world;
-    this.invalidateBoardCache();
+  /* ==================== INICIALIZACIÓN DE THREE.JS ==================== */
+
+  _initRenderer() {
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: this.canvas,
+      antialias: true,
+      alpha: true,
+      powerPreference: "high-performance"
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
   }
 
-  setViewMode(mode) {
-    const next = mode === "2d" ? "2d" : "3d";
-    if (this.viewMode === next) return;
-    this.viewMode = next;
-    this._recomputeCamera();
-    this.projectedBoardCache = null;
+  _initSceneAndLighting() {
+    this.scene = new THREE.Scene();
+
+    this.camera = new THREE.PerspectiveCamera(36, 1.5, 0.2, 80);
+    this.scene.add(this.camera);
+
+    // Entorno procedural cálido (taller artesanal) para reflejos reales en clavos y polca
+    this._buildStudioEnvironment();
+
+    // Luz hemisférica cálida para que las sombras nunca sean negras
+    this.hemiLight = new THREE.HemisphereLight(0xfff5e2, 0x3b2a1c, 0.72);
+    this.scene.add(this.hemiLight);
+
+    // Luz direccional cálida principal desde arriba/adelante proyectando sombras suaves
+    this.mainLight = new THREE.DirectionalLight(0xfff1d6, 1.75);
+    this.mainLight.position.set(3.2, 11.5, 4.6);
+    this.mainLight.castShadow = true;
+    this.mainLight.shadow.mapSize.width = 2048;
+    this.mainLight.shadow.mapSize.height = 2048;
+    this.mainLight.shadow.camera.near = 2;
+    this.mainLight.shadow.camera.far = 26;
+    const d = 7.4;
+    this.mainLight.shadow.camera.left = -d;
+    this.mainLight.shadow.camera.right = d;
+    this.mainLight.shadow.camera.top = d;
+    this.mainLight.shadow.camera.bottom = -d;
+    this.mainLight.shadow.bias = -0.00045;
+    this.mainLight.shadow.normalBias = 0.015;
+    this.scene.add(this.mainLight);
+
+    // Luz de relleno suave opuesta para esculpir el brillo lateral de los clavos y la polca
+    this.rimLight = new THREE.DirectionalLight(0xdbeaff, 0.42);
+    this.rimLight.position.set(-5.5, 6.2, -4.8);
+    this.scene.add(this.rimLight);
   }
 
-  getViewMode() {
-    return this.viewMode;
+  _buildStudioEnvironment() {
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const envScene = new THREE.Scene();
+    envScene.background = new THREE.Color(0x2a1f16);
+
+    // Caja de luz cenital cálida (crea reflejos realistas en metal y vidrio)
+    const ceilingLight = new THREE.Mesh(
+      new THREE.PlaneGeometry(16, 10),
+      new THREE.MeshBasicMaterial({ color: 0xfff4df, side: THREE.DoubleSide })
+    );
+    ceilingLight.position.set(0, 7, 1);
+    ceilingLight.rotation.x = Math.PI / 2;
+    envScene.add(ceilingLight);
+
+    // Ventana lateral suave fría (contraste cromado)
+    const sideWindow = new THREE.Mesh(
+      new THREE.PlaneGeometry(10, 6),
+      new THREE.MeshBasicMaterial({ color: 0xd6e9ff, side: THREE.DoubleSide })
+    );
+    sideWindow.position.set(-9, 3.5, -3);
+    sideWindow.rotation.y = Math.PI / 2;
+    envScene.add(sideWindow);
+
+    // Rebote cálido de madera opuesto
+    const warmBounce = new THREE.Mesh(
+      new THREE.PlaneGeometry(12, 5),
+      new THREE.MeshBasicMaterial({ color: 0x9c6a3c, side: THREE.DoubleSide })
+    );
+    warmBounce.position.set(8, 2, 4);
+    warmBounce.rotation.y = -Math.PI / 2;
+    envScene.add(warmBounce);
+
+    const rt = pmrem.fromScene(envScene, 0.04);
+    this.scene.environment = rt.texture;
+    pmrem.dispose();
   }
 
-  setPerspectiveFlip(flipped) {
-    const next = Boolean(flipped);
-    if (this.flipPerspective !== next) {
-      this.flipPerspective = next;
-      this.projectedBoardCache = null;
-    }
-  }
+  _initMaterialsAndTextures() {
+    const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
 
-  invalidateBoardCache() {
-    this.cachedFormation = null;
-    this.projectedBoardCache = null;
-  }
+    // Texturas procedurales de madera
+    this.texTableWood = this._createWoodTexture(512, 512, ["#3a2516", "#2c1b10", "#1f130b"], 101, 4);
+    this.texTableWood.wrapS = THREE.RepeatWrapping;
+    this.texTableWood.wrapT = THREE.RepeatWrapping;
+    this.texTableWood.repeat.set(3, 3);
+    this.texTableWood.anisotropy = maxAniso;
 
-  clearEffects() {
-    this.particles = [];
-    this.impactRings = [];
-    this.ballTrail = [];
-    this.confetti = [];
-    this.shakeTime = 0;
-    this.shakeAmp = 0;
-  }
+    this.texFrameWood = this._createWoodTexture(512, 256, ["#b5824d", "#9a6837", "#7f5226"], 202, 2);
+    this.texFrameWood.wrapS = THREE.RepeatWrapping;
+    this.texFrameWood.wrapT = THREE.RepeatWrapping;
+    this.texFrameWood.anisotropy = maxAniso;
 
-  /**
-   * Ajusta el canvas para llenar todo el stage (sin cortes ni franjas negras)
-   * y calcula la cámara óptima 3D o 2D para encuadrar el tablero completo.
-   */
-  resize(container, flipPerspective = false) {
-    this.flipPerspective = Boolean(flipPerspective);
-    const rect = container.getBoundingClientRect();
-    this.stageW = Math.max(260, Math.floor(rect.width));
-    this.stageH = Math.max(260, Math.floor(rect.height));
+    this.texPaddleWood = this._createWoodTexture(256, 128, ["#e7c796", "#d7ae77", "#c1925a"], 303, 1);
+    this.texPaddleWood.anisotropy = maxAniso;
 
-    const isCoarsePhone =
-      typeof window !== "undefined" &&
-      window.matchMedia &&
-      window.matchMedia("(pointer: coarse)").matches &&
-      Math.min(window.screen.width, window.screen.height) <= 560;
+    // Textura HD de la cancha verde oliva pintada a mano con líneas de tiza
+    this.texPitch = this._createPitchTexture();
+    this.texPitch.anisotropy = maxAniso;
 
-    const useVertical = isCoarsePhone || this.stageW < 720 || this.stageH > this.stageW * 1.12;
+    // Textura de malla blanca de los arcos
+    this.texNet = this._createNetTexture();
+    this.texNet.wrapS = THREE.RepeatWrapping;
+    this.texNet.wrapT = THREE.RepeatWrapping;
 
-    if (useVertical) {
-      this.orientation = this.flipPerspective ? "portrait-p2" : "portrait-p1";
-      this.viewW = BOARD.H;
-      this.viewH = BOARD.W;
-    } else {
-      this.orientation = this.flipPerspective ? "landscape-flipped" : "landscape";
-      this.viewW = BOARD.W;
-      this.viewH = BOARD.H;
-    }
+    // Materiales compartidos
+    this.matMetalNail = new THREE.MeshStandardMaterial({
+      color: 0xe4e9ef,
+      metalness: 0.88,
+      roughness: 0.22
+    });
 
-    this.dpr = Math.min(window.devicePixelRatio || 1, 2);
-    this.canvas.width = Math.round(this.stageW * this.dpr);
-    this.canvas.height = Math.round(this.stageH * this.dpr);
+    this.matMetalShaft = new THREE.MeshStandardMaterial({
+      color: 0xcbd2da,
+      metalness: 0.85,
+      roughness: 0.3
+    });
 
-    this._recomputeCamera();
-    this.projectedBoardCache = null;
-  }
+    this.matBrassScrew = new THREE.MeshStandardMaterial({
+      color: 0xdcb466,
+      metalness: 0.86,
+      roughness: 0.28
+    });
 
-  _recomputeCamera() {
-    const is3D = this.viewMode === "3d";
-    const isVertical = this.orientation === "portrait-p1" || this.orientation === "portrait-p2";
+    this.matTeamBlue = new THREE.MeshStandardMaterial({
+      color: 0x2368b0,
+      roughness: 0.42,
+      metalness: 0.12
+    });
 
-    this.tilt = is3D ? (isVertical ? 0.43 : 0.45) : 0;
-    this.cosTilt = Math.cos(this.tilt);
-    this.sinTilt = Math.sin(this.tilt);
-    this.camDist = isVertical ? 2360 : 1640;
+    this.matTeamRed = new THREE.MeshStandardMaterial({
+      color: 0xc93d30,
+      roughness: 0.42,
+      metalness: 0.12
+    });
 
-    // Calcular caja proyectada normalizada (con focal = 1) de todos los extremos 3D del tablero
-    const hw = this.viewW * 0.5;
-    const hh = this.viewH * 0.5;
-    const topZ = is3D ? HEIGHT.POST + 6 : 4;
-    const botZ = is3D ? -HEIGHT.BOARD_SLAB - 8 : -2;
+    this.matString = new THREE.MeshStandardMaterial({
+      color: 0xf6f1e6,
+      roughness: 0.72,
+      metalness: 0.02
+    });
 
-    const testPts = [
-      [-hw, -hh, 0],
-      [hw, -hh, 0],
-      [-hw, hh, 0],
-      [hw, hh, 0],
-      [-hw, -hh, topZ],
-      [hw, -hh, topZ],
-      [-hw, hh, botZ],
-      [hw, hh, botZ]
-    ];
+    this.matNetMesh = new THREE.MeshStandardMaterial({
+      map: this.texNet,
+      alphaMap: this.texNet,
+      transparent: true,
+      opacity: 0.82,
+      side: THREE.DoubleSide,
+      roughness: 0.8,
+      depthWrite: false
+    });
 
-    let minNx = Infinity;
-    let maxNx = -Infinity;
-    let minNy = Infinity;
-    let maxNy = -Infinity;
-
-    for (const [vx, vy, z] of testPts) {
-      const cy = vy * this.cosTilt - z * this.sinTilt;
-      const cz = this.camDist - vy * this.sinTilt - z * this.cosTilt;
-      const nx = vx / cz;
-      const ny = cy / cz;
-      if (nx < minNx) minNx = nx;
-      if (nx > maxNx) maxNx = nx;
-      if (ny < minNy) minNy = ny;
-      if (ny > maxNy) maxNy = ny;
-    }
-
-    const padX = Math.max(12, Math.min(28, this.stageW * 0.032));
-    const padY = Math.max(10, Math.min(24, this.stageH * 0.03));
-    const availW = Math.max(120, this.stageW - padX * 2);
-    const availH = Math.max(120, this.stageH - padY * 2);
-
-    const spanX = maxNx - minNx || 1;
-    const spanY = maxNy - minNy || 1;
-
-    this.camFocal = Math.min(availW / spanX, availH / spanY);
-    this.camOriginX = this.stageW * 0.5 - ((minNx + maxNx) * 0.5) * this.camFocal;
-    this.camOriginY = this.stageH * 0.5 - ((minNy + maxNy) * 0.5) * this.camFocal;
-  }
-
-  /* ==================== TRANSFORMACIONES 2D ↔ 3D EXACTAS ==================== */
-
-  logicalToView(lx, ly) {
-    if (this.orientation === "portrait-p1") {
-      return { vx: ly - BOARD.H * 0.5, vy: BOARD.W * 0.5 - lx };
-    }
-    if (this.orientation === "portrait-p2") {
-      return { vx: BOARD.H * 0.5 - ly, vy: lx - BOARD.W * 0.5 };
-    }
-    if (this.orientation === "landscape-flipped") {
-      return { vx: BOARD.W * 0.5 - lx, vy: BOARD.H * 0.5 - ly };
-    }
-    return { vx: lx - BOARD.W * 0.5, vy: ly - BOARD.H * 0.5 };
-  }
-
-  viewToLogical(vx, vy) {
-    if (this.orientation === "portrait-p1") {
-      return { x: BOARD.W * 0.5 - vy, y: vx + BOARD.H * 0.5 };
-    }
-    if (this.orientation === "portrait-p2") {
-      return { x: vy + BOARD.W * 0.5, y: BOARD.H * 0.5 - vx };
-    }
-    if (this.orientation === "landscape-flipped") {
-      return { x: BOARD.W * 0.5 - vx, y: BOARD.H * 0.5 - vy };
-    }
-    return { x: vx + BOARD.W * 0.5, y: vy + BOARD.H * 0.5 };
-  }
-
-  projectView(vx, vy, z = 0) {
-    const zEff = this.viewMode === "3d" ? z : 0;
-    const cy = vy * this.cosTilt - zEff * this.sinTilt;
-    const cz = Math.max(80, this.camDist - vy * this.sinTilt - zEff * this.cosTilt);
-    const scale = this.camFocal / cz;
-    return {
-      x: this.camOriginX + vx * scale,
-      y: this.camOriginY + cy * scale,
-      scale,
-      vx,
-      vy
+    // 3 materiales de polca
+    this.marbleMaterials = {
+      "glass-blue": new THREE.MeshPhysicalMaterial({
+        color: 0x3b93ec,
+        map: this._createMarbleSwirlTexture("blue"),
+        roughness: 0.06,
+        metalness: 0.08,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.04,
+        envMapIntensity: 1.65,
+        transparent: true,
+        opacity: 0.92
+      }),
+      "chrome-steel": new THREE.MeshStandardMaterial({
+        color: 0xf2f6fa,
+        metalness: 0.98,
+        roughness: 0.06
+      }),
+      "classic-marble": new THREE.MeshPhysicalMaterial({
+        color: 0xffffff,
+        map: this._createMarbleSwirlTexture("classic"),
+        roughness: 0.09,
+        metalness: 0.04,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.06
+      })
     };
   }
 
-  projectLogical(lx, ly, z = 0) {
-    const { vx, vy } = this.logicalToView(lx, ly);
-    return this.projectView(vx, vy, z);
-  }
+  _createWoodTexture(w, h, tones, seed, grainDensity = 2) {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext("2d");
+    const rand = mulberry32(seed);
 
-  /**
-   * Proyección inversa analítica exacta: convierte coordenadas del mouse/dedo en pantalla
-   * a coordenadas 2D lógicas del tablero (plano z = 0) tanto en vista 3D como 2D.
-   */
-  clientToLogical(clientX, clientY) {
-    const rect = this.canvas.getBoundingClientRect();
-    const sx = ((clientX - rect.left) / (rect.width || 1)) * this.stageW;
-    const sy = ((clientY - rect.top) / (rect.height || 1)) * this.stageH;
+    const grad = ctx.createLinearGradient(0, 0, w, h);
+    grad.addColorStop(0, tones[0]);
+    grad.addColorStop(0.5, tones[1]);
+    grad.addColorStop(1, tones[2]);
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
 
-    const dx = sx - this.camOriginX;
-    const dy = sy - this.camOriginY;
-
-    const denom = Math.max(40, this.camFocal * this.cosTilt + dy * this.sinTilt);
-    const vy = (dy * this.camDist) / denom;
-    const cz = Math.max(80, this.camDist - vy * this.sinTilt);
-    const vx = (dx * cz) / this.camFocal;
-
-    return this.viewToLogical(vx, vy);
-  }
-
-  /**
-   * Calcula la distancia en píxeles de pantalla entre el puntero y la polca proyectada
-   * (para que tocar/agarrar la polca en vista 3D sea 100% intuitivo).
-   */
-  screenDistToBall(clientX, clientY, ball) {
-    const rect = this.canvas.getBoundingClientRect();
-    const sx = ((clientX - rect.left) / (rect.width || 1)) * this.stageW;
-    const sy = ((clientY - rect.top) / (rect.height || 1)) * this.stageH;
-    const bp = this.projectLogical(ball.x, ball.y, BOARD.BALL_RADIUS);
-    return Math.hypot(sx - bp.x, sy - bp.y);
-  }
-
-  /* ==================== EFECTOS DE IMPACTO ("JUICE") ==================== */
-
-  spawnImpactParticles(x, y, kind = "nail", intensity = 0.6) {
-    const count = kind === "paddle" ? 7 : Math.max(3, Math.round(intensity * 8));
-    const color =
-      kind === "nail" || kind === "post"
-        ? "#fff1cf"
-        : kind === "string"
-        ? "#f8f4ea"
-        : "#e4be88";
-
-    for (let i = 0; i < count; i++) {
-      const ang = Math.random() * Math.PI * 2;
-      const spd = 45 + Math.random() * 155 * intensity;
-      this.particles.push({
-        x,
-        y,
-        z: BOARD.BALL_RADIUS + Math.random() * 6,
-        vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd,
-        vz: 40 + Math.random() * 90 * intensity,
-        r: 1.7 + Math.random() * 2.2,
-        life: 0.22 + Math.random() * 0.2,
-        maxLife: 0.42,
-        color
-      });
-    }
-
-    // Onda / destello metálico sutil al chocar fuerte contra clavo o poste
-    if ((kind === "nail" || kind === "post") && intensity >= 0.34) {
-      this.impactRings.push({
-        x,
-        y,
-        z: BOARD.BALL_RADIUS + 2,
-        life: 0,
-        maxLife: 0.26,
-        maxR: 16 + intensity * 22,
-        intensity
-      });
-    }
-  }
-
-  /**
-   * Activa micro-vibración del tablero y lluvia de confeti con el color del equipo anotador.
-   */
-  triggerGoalCelebration(scoredBy, goalX, goalY) {
-    this.shakeDuration = 0.38;
-    this.shakeTime = this.shakeDuration;
-    this.shakeAmp = 7.5;
-
-    const scoredIsBlue = this.flipPerspective ? scoredBy === 2 : scoredBy === 1;
-    const palette = scoredIsBlue
-      ? ["#2368b0", "#4da3f5", "#9ad0ff", "#fffdf7", "#f5c542"]
-      : ["#c93d30", "#f26355", "#ff9e94", "#fffdf7", "#f5c542"];
-
-    const originX = goalX || BOARD.CENTER_X;
-    const originY = goalY || BOARD.CENTER_Y;
-
-    for (let i = 0; i < 64; i++) {
-      const ang = Math.random() * Math.PI * 2;
-      const spd = 70 + Math.random() * 290;
-      this.confetti.push({
-        x: originX + (Math.random() - 0.5) * 60,
-        y: originY + (Math.random() - 0.5) * 110,
-        z: 18 + Math.random() * 32,
-        vx: Math.cos(ang) * spd,
-        vy: Math.sin(ang) * spd,
-        vz: 140 + Math.random() * 220,
-        w: 6 + Math.random() * 5,
-        h: 3.5 + Math.random() * 3,
-        rot: Math.random() * Math.PI * 2,
-        vrot: (Math.random() - 0.5) * 14,
-        color: palette[i % palette.length],
-        life: 1.55 + Math.random() * 0.75,
-        maxLife: 2.3
-      });
-    }
-  }
-
-  recordBallTrail(x, y, speed) {
-    if (speed < 480) return;
-    const strength = Math.min(1, (speed - 480) / 820);
-    this.ballTrail.push({
-      x,
-      y,
-      strength,
-      life: 0.19,
-      maxLife: 0.19
-    });
-    if (this.ballTrail.length > 16) {
-      this.ballTrail.shift();
-    }
-  }
-
-  clearBallTrail() {
-    this.ballTrail = [];
-  }
-
-  updateParticles(dt) {
-    // Partículas de impacto
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i];
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.z = Math.max(1, p.z + p.vz * dt);
-      p.vz -= 260 * dt;
-      p.vx *= Math.exp(-6 * dt);
-      p.vy *= Math.exp(-6 * dt);
-      p.life -= dt;
-      if (p.life <= 0) this.particles.splice(i, 1);
-    }
-
-    // Ondas metálicas
-    for (let i = this.impactRings.length - 1; i >= 0; i--) {
-      const r = this.impactRings[i];
-      r.life += dt;
-      if (r.life >= r.maxLife) this.impactRings.splice(i, 1);
-    }
-
-    // Estela de polca
-    for (let i = this.ballTrail.length - 1; i >= 0; i--) {
-      const tr = this.ballTrail[i];
-      tr.life -= dt;
-      if (tr.life <= 0) this.ballTrail.splice(i, 1);
-    }
-
-    // Confeti de gol
-    for (let i = this.confetti.length - 1; i >= 0; i--) {
-      const c = this.confetti[i];
-      c.x += c.vx * dt;
-      c.y += c.vy * dt;
-      c.z += c.vz * dt;
-      c.vz -= 340 * dt;
-      if (c.z < 2) {
-        c.z = 2;
-        c.vz = 0;
-        c.vx *= 0.85;
-        c.vy *= 0.85;
-      } else {
-        c.vx *= Math.exp(-1.6 * dt);
-        c.vy *= Math.exp(-1.6 * dt);
-      }
-      c.rot += c.vrot * dt;
-      c.life -= dt;
-      if (c.life <= 0) this.confetti.splice(i, 1);
-    }
-
-    // Micro-vibración del tablero
-    if (this.shakeTime > 0) {
-      this.shakeTime = Math.max(0, this.shakeTime - dt);
-    }
-  }
-
-  /* ==================== CACHÉ DEL TABLERO ARTESANAL (PLANO + PROYECTADO 3D) ==================== */
-
-  _buildFlatBoardCache() {
-    const cache = document.createElement("canvas");
-    cache.width = BOARD.W;
-    cache.height = BOARD.H;
-    const ctx = cache.getContext("2d");
-    const rand = mulberry32(19780421);
-
-    // 1. Marco exterior de madera natural cálida (roble miel)
-    const frameGrad = ctx.createLinearGradient(0, 0, BOARD.W, BOARD.H);
-    frameGrad.addColorStop(0, "#b6834e");
-    frameGrad.addColorStop(0.35, "#9f6d3b");
-    frameGrad.addColorStop(0.7, "#8b5c2f");
-    frameGrad.addColorStop(1, "#784d24");
-    ctx.fillStyle = frameGrad;
-    ctx.fillRect(0, 0, BOARD.W, BOARD.H);
-
-    // Vetas de madera en el marco
-    ctx.save();
-    for (let i = 0; i < 160; i++) {
-      const y = rand() * BOARD.H;
-      const alpha = 0.04 + rand() * 0.075;
-      ctx.strokeStyle =
-        rand() > 0.4 ? `rgba(42, 22, 9, ${alpha})` : `rgba(232, 188, 134, ${alpha * 0.7})`;
-      ctx.lineWidth = 0.8 + rand() * 2.2;
+    const lines = Math.floor(95 * grainDensity);
+    for (let i = 0; i < lines; i++) {
+      const y = rand() * h;
+      const alpha = 0.05 + rand() * 0.09;
+      ctx.strokeStyle = rand() > 0.38 ? `rgba(18, 9, 3, ${alpha})` : `rgba(255, 224, 178, ${alpha * 0.55})`;
+      ctx.lineWidth = 0.8 + rand() * 2.4;
       ctx.beginPath();
       ctx.moveTo(0, y);
-      for (let x = 80; x <= BOARD.W; x += 80) {
-        ctx.lineTo(x, y + (rand() - 0.5) * 4);
+      for (let x = 40; x <= w; x += 40) {
+        ctx.lineTo(x, y + (rand() - 0.5) * 3.5);
       }
       ctx.stroke();
     }
-    ctx.restore();
 
-    // Juntas en inglete en las 4 esquinas
-    ctx.strokeStyle = "rgba(42, 22, 9, 0.44)";
-    ctx.lineWidth = 2;
-    const cornerLines = [
-      [0, 0, BOARD.FIELD_X - 24, BOARD.FIELD_Y - 16],
-      [BOARD.W, 0, BOARD.FIELD_RIGHT + 24, BOARD.FIELD_Y - 16],
-      [0, BOARD.H, BOARD.FIELD_X - 24, BOARD.FIELD_BOTTOM + 16],
-      [BOARD.W, BOARD.H, BOARD.FIELD_RIGHT + 24, BOARD.FIELD_BOTTOM + 16]
-    ];
-    for (const [x1, y1, x2, y2] of cornerLines) {
-      ctx.beginPath();
-      ctx.moveTo(x1, y1);
-      ctx.lineTo(x2, y2);
-      ctx.stroke();
-    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
 
-    // Bisel luminoso superior
-    ctx.strokeStyle = "rgba(255, 232, 198, 0.28)";
-    ctx.lineWidth = 4;
-    ctx.strokeRect(2, 2, BOARD.W - 4, BOARD.H - 4);
+  _createPitchTexture() {
+    const scale = 1.6;
+    const w = Math.round(BOARD.W * scale);
+    const h = Math.round(BOARD.H * scale);
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext("2d");
+    ctx.scale(scale, scale);
 
-    // Tornillos de latón en las 4 esquinas del marco
-    const screws = [
-      [24, 24],
-      [BOARD.W - 24, 24],
-      [24, BOARD.H - 24],
-      [BOARD.W - 24, BOARD.H - 24]
-    ];
-    for (const [sx, sy] of screws) {
-      const sg = ctx.createRadialGradient(sx - 2, sy - 2, 1, sx, sy, 7);
-      sg.addColorStop(0, "#f0d798");
-      sg.addColorStop(0.65, "#a68342");
-      sg.addColorStop(1, "#4d3917");
-      ctx.fillStyle = sg;
-      ctx.beginPath();
-      ctx.arc(sx, sy, 6.5, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = "rgba(45, 30, 10, 0.65)";
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(sx - 4, sy - 1.5);
-      ctx.lineTo(sx + 4, sy + 1.5);
-      ctx.stroke();
-    }
+    const rand = mulberry32(19780421);
 
-    // 2. Superficie pintada verde artesanal luminosa y fresca
-    const padX = 56;
-    const padY = 26;
-    const boardX = BOARD.FIELD_X - padX;
-    const boardY = BOARD.FIELD_Y - padY;
-    const boardW = BOARD.FIELD_W + padX * 2;
-    const boardH = BOARD.FIELD_H + padY * 2;
-
-    ctx.fillStyle = "#312316";
-    ctx.fillRect(boardX - 3, boardY - 3, boardW + 6, boardH + 6);
-
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(boardX, boardY, boardW, boardH);
-    ctx.clip();
-
+    // Base verde oliva artesanal luminoso pintado a mano
     const oliveGrad = ctx.createRadialGradient(
-      BOARD.CENTER_X - 80,
-      BOARD.CENTER_Y - 70,
-      40,
+      BOARD.CENTER_X - 70,
+      BOARD.CENTER_Y - 50,
+      30,
       BOARD.CENTER_X,
       BOARD.CENTER_Y,
-      680
+      640
     );
-    oliveGrad.addColorStop(0, "#759950");
+    oliveGrad.addColorStop(0, "#769a51");
     oliveGrad.addColorStop(0.55, "#618341");
-    oliveGrad.addColorStop(1, "#4e6d32");
+    oliveGrad.addColorStop(1, "#4c6a31");
     ctx.fillStyle = oliveGrad;
-    ctx.fillRect(boardX, boardY, boardW, boardH);
+    ctx.fillRect(0, 0, BOARD.W, BOARD.H);
 
-    // Pinceladas artesanales sobre madera
-    for (let i = 0; i < 240; i++) {
-      const x = boardX + rand() * boardW;
-      const y = boardY + rand() * boardH;
-      const w = 45 + rand() * 140;
-      const h = 4 + rand() * 14;
+    // Pinceladas artesanales
+    for (let i = 0; i < 260; i++) {
+      const x = rand() * BOARD.W;
+      const y = rand() * BOARD.H;
+      const pw = 45 + rand() * 140;
+      const ph = 4 + rand() * 14;
       ctx.fillStyle =
         rand() > 0.5
-          ? `rgba(170, 204, 122, ${0.032 + rand() * 0.036})`
-          : `rgba(42, 62, 24, ${0.024 + rand() * 0.03})`;
-      ctx.fillRect(x, y, w, h);
+          ? `rgba(174, 208, 124, ${0.032 + rand() * 0.035})`
+          : `rgba(38, 56, 22, ${0.025 + rand() * 0.03})`;
+      ctx.fillRect(x, y, pw, ph);
     }
 
-    // Vetas sutiles de la madera bajo la pintura verde
-    for (let i = 0; i < 130; i++) {
-      const y = boardY + rand() * boardH;
-      ctx.strokeStyle = `rgba(28, 40, 18, ${0.042 + rand() * 0.05})`;
+    // Vetas finas de madera bajo la pintura verde
+    for (let i = 0; i < 150; i++) {
+      const y = rand() * BOARD.H;
+      ctx.strokeStyle = `rgba(26, 38, 16, ${0.045 + rand() * 0.05})`;
       ctx.lineWidth = 0.7 + rand() * 1.4;
       ctx.beginPath();
-      ctx.moveTo(boardX, y);
-      for (let x = boardX + 60; x <= boardX + boardW; x += 60) {
+      ctx.moveTo(0, y);
+      for (let x = 60; x <= BOARD.W; x += 60) {
         ctx.lineTo(x, y + (rand() - 0.5) * 3.5);
       }
       ctx.stroke();
     }
 
     // Textura granulada
-    for (let i = 0; i < 1500; i++) {
-      const gx = boardX + rand() * boardW;
-      const gy = boardY + rand() * boardH;
+    for (let i = 0; i < 1600; i++) {
+      const gx = rand() * BOARD.W;
+      const gy = rand() * BOARD.H;
       ctx.fillStyle = rand() > 0.5 ? "rgba(255,250,235,0.035)" : "rgba(18,24,14,0.04)";
       ctx.fillRect(gx, gy, 1.5, 1.5);
     }
 
-    // Sombra suave del marco interior
-    const innerShadowTop = ctx.createLinearGradient(0, boardY, 0, boardY + 20);
-    innerShadowTop.addColorStop(0, "rgba(18, 14, 9, 0.36)");
-    innerShadowTop.addColorStop(1, "rgba(18, 14, 9, 0)");
-    ctx.fillStyle = innerShadowTop;
-    ctx.fillRect(boardX, boardY, boardW, 20);
-
-    const innerShadowLeft = ctx.createLinearGradient(boardX, 0, boardX + 18, 0);
-    innerShadowLeft.addColorStop(0, "rgba(18, 14, 9, 0.3)");
-    innerShadowLeft.addColorStop(1, "rgba(18, 14, 9, 0)");
-    ctx.fillStyle = innerShadowLeft;
-    ctx.fillRect(boardX, boardY, 18, boardH);
-
-    // Suelo de los arcos
-    ctx.fillStyle = "rgba(24, 34, 16, 0.42)";
+    // Suelo oscurecido dentro de los arcos
+    ctx.fillStyle = "rgba(22, 32, 14, 0.36)";
     ctx.beginPath();
     ctx.moveTo(BOARD.FIELD_X, BOARD.GOAL_TOP);
     ctx.lineTo(BOARD.FIELD_X - BOARD.GOAL_DEPTH, BOARD.GOAL_TOP + 8);
@@ -614,209 +416,98 @@ export class BoardRenderer {
     ctx.closePath();
     ctx.fill();
 
-    // Líneas blancas irregulares de tiza
+    // Líneas blancas irregulares estilo tiza
     this._drawFieldChalkMarkings(ctx, rand);
 
-    // Hendiduras de madera bajo clavos y postes
-    if (this.world) {
-      for (const n of this.world.nails) {
-        ctx.fillStyle = "rgba(20, 28, 14, 0.38)";
-        ctx.beginPath();
-        ctx.arc(n.x, n.y, n.r + 1.2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      for (const p of this.world.posts) {
-        ctx.fillStyle = "rgba(20, 28, 14, 0.44)";
-        ctx.beginPath();
-        ctx.arc(p.x, p.y, p.r + 1.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-
-    ctx.restore();
-
-    this.flatBoardCache = cache;
-    this.cachedFormation = this.world ? this.world.formationKey : null;
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
   }
 
-  /**
-   * Pre-renderiza el tablero completo en perspectiva 3D (o 2D) incluyendo la sombra sobre la mesa
-   * y el grosor físico frontal de la tabla de madera, para dibujar todo el fondo en 1 solo drawImage.
-   */
-  _ensureProjectedBoardCache() {
-    if (!this.flatBoardCache || this.cachedFormation !== this.world.formationKey) {
-      this._buildFlatBoardCache();
-    }
+  _createNetTexture() {
+    const s = 128;
+    const c = document.createElement("canvas");
+    c.width = s;
+    c.height = s;
+    const ctx = c.getContext("2d");
+    ctx.clearRect(0, 0, s, s);
 
-    const sig = `${this.stageW}x${this.stageH}@${this.dpr}|${this.orientation}|${this.viewMode}|${this.cachedFormation}`;
-    if (this.projectedBoardCache && this.cacheSignature === sig) {
-      return;
-    }
-
-    // 1. Preparar lienzo plano rotado a espacio de vista (viewW x viewH)
-    const viewFlat = document.createElement("canvas");
-    viewFlat.width = this.viewW;
-    viewFlat.height = this.viewH;
-    const vctx = viewFlat.getContext("2d");
-    vctx.save();
-    if (this.orientation === "portrait-p1") {
-      vctx.translate(0, BOARD.W);
-      vctx.rotate(-Math.PI / 2);
-    } else if (this.orientation === "portrait-p2") {
-      vctx.translate(BOARD.H, 0);
-      vctx.rotate(Math.PI / 2);
-    } else if (this.orientation === "landscape-flipped") {
-      vctx.translate(BOARD.W, BOARD.H);
-      vctx.rotate(Math.PI);
-    }
-    vctx.drawImage(this.flatBoardCache, 0, 0);
-    vctx.restore();
-
-    // 2. Renderizar el tablero proyectado al tamaño exacto del canvas principal
-    const out = document.createElement("canvas");
-    out.width = this.canvas.width;
-    out.height = this.canvas.height;
-    const ctx = out.getContext("2d");
-    ctx.scale(this.dpr, this.dpr);
-
-    const hw = this.viewW * 0.5;
-    const hh = this.viewH * 0.5;
-    const is3D = this.viewMode === "3d";
-
-    const tl = this.projectView(-hw, -hh, 0);
-    const tr = this.projectView(hw, -hh, 0);
-    const br = this.projectView(hw, hh, 0);
-    const bl = this.projectView(-hw, hh, 0);
-
-    // A) Sombra de contacto del tablero apoyado sobre la mesa de madera oscura
-    ctx.save();
-    const shZ = is3D ? -HEIGHT.BOARD_SLAB : 0;
-    const stl = this.projectView(-hw - 6, -hh + 8, shZ);
-    const str = this.projectView(hw + 10, -hh + 8, shZ);
-    const sbr = this.projectView(hw + 14, hh + 14, shZ);
-    const sbl = this.projectView(-hw - 10, hh + 14, shZ);
-    ctx.shadowColor = "rgba(5, 2, 0, 0.72)";
-    ctx.shadowBlur = is3D ? 28 : 22;
-    ctx.shadowOffsetY = is3D ? 10 : 8;
-    ctx.fillStyle = "rgba(10, 5, 2, 0.72)";
-    ctx.beginPath();
-    ctx.moveTo(stl.x, stl.y);
-    ctx.lineTo(str.x, str.y);
-    ctx.lineTo(sbr.x, sbr.y);
-    ctx.lineTo(sbl.x, sbl.y);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-
-    // B) Grosor frontal 3D de la tabla de madera (solo en modo 3D)
-    if (is3D) {
-      const fbl = this.projectView(-hw, hh, -HEIGHT.BOARD_SLAB);
-      const fbr = this.projectView(hw, hh, -HEIGHT.BOARD_SLAB);
-
-      ctx.save();
+    ctx.strokeStyle = "#f7f3e8";
+    ctx.lineWidth = 4.5;
+    const step = 32;
+    for (let i = -s; i <= s * 2; i += step) {
       ctx.beginPath();
-      ctx.moveTo(bl.x, bl.y);
-      ctx.lineTo(br.x, br.y);
-      ctx.lineTo(fbr.x, fbr.y);
-      ctx.lineTo(fbl.x, fbl.y);
-      ctx.closePath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i + s, s);
+      ctx.stroke();
 
-      const slabGrad = ctx.createLinearGradient(0, bl.y, 0, fbl.y);
-      slabGrad.addColorStop(0, "#7c4e24");
-      slabGrad.addColorStop(0.32, "#663e1b");
-      slabGrad.addColorStop(0.75, "#4f2e12");
-      slabGrad.addColorStop(1, "#3b210b");
-      ctx.fillStyle = slabGrad;
-      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(i, s);
+      ctx.lineTo(i + s, 0);
+      ctx.stroke();
+    }
 
-      // Vetas horizontales sutiles en el canto frontal de madera
-      ctx.clip();
-      const slabH = Math.max(6, fbl.y - bl.y);
-      for (let i = 1; i <= 5; i++) {
-        const yLine = bl.y + (slabH * i) / 6;
-        ctx.strokeStyle = i % 2 === 0 ? "rgba(255, 215, 165, 0.08)" : "rgba(22, 10, 2, 0.22)";
-        ctx.lineWidth = 1.2;
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  _createMarbleSwirlTexture(kind) {
+    const w = 256;
+    const h = 128;
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext("2d");
+
+    if (kind === "blue") {
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, "#143e70");
+      g.addColorStop(0.45, "#2b7fd1");
+      g.addColorStop(0.6, "#6cc4ff");
+      g.addColorStop(1, "#12345e");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.strokeStyle = "rgba(198, 238, 255, 0.55)";
+      ctx.lineWidth = 10;
+      ctx.beginPath();
+      for (let x = 0; x <= w; x += 8) {
+        const y = h * 0.5 + Math.sin((x / w) * Math.PI * 4) * 28;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    } else {
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, "#d7efeb");
+      g.addColorStop(0.5, "#f2faf8");
+      g.addColorStop(1, "#9cc8c2");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+
+      const ribbons = [
+        { color: "#cc422d", off: -16, w: 14 },
+        { color: "#eab03c", off: 0, w: 12 },
+        { color: "#2c8a5a", off: 14, w: 11 },
+        { color: "#ffffff", off: -5, w: 6 }
+      ];
+      for (const rib of ribbons) {
+        ctx.strokeStyle = rib.color;
+        ctx.lineWidth = rib.w;
         ctx.beginPath();
-        ctx.moveTo(fbl.x - 4, yLine);
-        ctx.lineTo(fbr.x + 4, yLine);
+        for (let x = 0; x <= w; x += 8) {
+          const y = h * 0.5 + rib.off + Math.sin((x / w) * Math.PI * 2) * 24;
+          if (x === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
         ctx.stroke();
       }
-      ctx.restore();
-
-      // Arista biselada luminosa entre la cara superior y el canto frontal
-      ctx.strokeStyle = "rgba(255, 224, 180, 0.34)";
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(bl.x, bl.y);
-      ctx.lineTo(br.x, br.y);
-      ctx.stroke();
-
-      // Borde inferior oscuro del canto
-      ctx.strokeStyle = "rgba(18, 9, 2, 0.65)";
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.moveTo(fbl.x, fbl.y);
-      ctx.lineTo(fbr.x, fbr.y);
-      ctx.stroke();
     }
 
-    // C) Cara superior del tablero (proyección trapezoidal por franjas en 3D o directa en 2D)
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(tl.x, tl.y);
-    ctx.lineTo(tr.x, tr.y);
-    ctx.lineTo(br.x, br.y);
-    ctx.lineTo(bl.x, bl.y);
-    ctx.closePath();
-    ctx.clip();
-
-    if (!is3D) {
-      ctx.drawImage(viewFlat, tl.x, tl.y, br.x - tl.x, br.y - tl.y);
-    } else {
-      const strips = 72;
-      for (let i = 0; i < strips; i++) {
-        const u0 = i / strips;
-        const u1 = (i + 1) / strips;
-        const vy0 = -hh + u0 * this.viewH;
-        const vy1 = -hh + u1 * this.viewH;
-        const pL0 = this.projectView(-hw, vy0, 0);
-        const pR0 = this.projectView(hw, vy0, 0);
-        const pL1 = this.projectView(-hw, vy1, 0);
-        const pR1 = this.projectView(hw, vy1, 0);
-
-        const dstX = Math.min(pL0.x, pL1.x);
-        const dstW = Math.max(pR0.x, pR1.x) - dstX;
-        const dstY = pL0.y;
-        const dstH = Math.max(1, pL1.y - pL0.y + 0.9);
-
-        const srcY = u0 * this.viewH;
-        const srcH = Math.max(1, (u1 - u0) * this.viewH);
-        ctx.drawImage(viewFlat, 0, srcY, this.viewW, srcH, dstX, dstY, dstW, dstH);
-      }
-
-      // Sutil gradiente de profundidad atmosférica en el borde superior lejano
-      const depthGrad = ctx.createLinearGradient(0, tl.y, 0, bl.y);
-      depthGrad.addColorStop(0, "rgba(18, 24, 12, 0.14)");
-      depthGrad.addColorStop(0.35, "rgba(255, 250, 232, 0.03)");
-      depthGrad.addColorStop(1, "rgba(255, 244, 218, 0.06)");
-      ctx.fillStyle = depthGrad;
-      ctx.fillRect(bl.x - 10, tl.y - 4, br.x - bl.x + 20, bl.y - tl.y + 8);
-    }
-    ctx.restore();
-
-    // Contorno exterior fino del marco superior
-    ctx.strokeStyle = "rgba(46, 25, 9, 0.45)";
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(tl.x, tl.y);
-    ctx.lineTo(tr.x, tr.y);
-    ctx.lineTo(br.x, br.y);
-    ctx.lineTo(bl.x, bl.y);
-    ctx.closePath();
-    ctx.stroke();
-
-    this.projectedBoardCache = out;
-    this.cacheSignature = sig;
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
   }
 
   _drawFieldChalkMarkings(ctx, rand) {
@@ -870,14 +561,11 @@ export class BoardRenderer {
   _drawChalkLine(ctx, x1, y1, x2, y2, rand, baseWidth = 2.8) {
     const dist = Math.hypot(x2 - x1, y2 - y1);
     const steps = Math.max(8, Math.floor(dist / 10));
-
     for (let pass = 0; pass < 2; pass++) {
       ctx.beginPath();
-      ctx.strokeStyle = pass === 0 ? "rgba(252, 249, 241, 0.76)" : "rgba(255, 253, 246, 0.42)";
+      ctx.strokeStyle = pass === 0 ? "rgba(252, 249, 241, 0.78)" : "rgba(255, 253, 246, 0.44)";
       ctx.lineWidth = pass === 0 ? baseWidth : baseWidth * 0.58;
       ctx.lineCap = "round";
-      ctx.lineJoin = "round";
-
       for (let i = 0; i <= steps; i++) {
         const t = i / steps;
         const jx = (rand() - 0.5) * (pass === 0 ? 1.3 : 1.9);
@@ -889,27 +577,16 @@ export class BoardRenderer {
       }
       ctx.stroke();
     }
-
-    const speckles = Math.floor(dist / 18);
-    ctx.fillStyle = "rgba(250, 246, 236, 0.36)";
-    for (let i = 0; i < speckles; i++) {
-      const t = rand();
-      const sx = x1 + (x2 - x1) * t + (rand() - 0.5) * 4.5;
-      const sy = y1 + (y2 - y1) * t + (rand() - 0.5) * 4.5;
-      ctx.fillRect(sx, sy, 1.4, 1.4);
-    }
   }
 
   _drawChalkArc(ctx, cx, cy, r, aStart, aEnd, rand, baseWidth = 2.6) {
     const arcLen = Math.abs(aEnd - aStart) * r;
     const steps = Math.max(12, Math.floor(arcLen / 8));
-
     for (let pass = 0; pass < 2; pass++) {
       ctx.beginPath();
-      ctx.strokeStyle = pass === 0 ? "rgba(252, 249, 241, 0.74)" : "rgba(255, 253, 246, 0.38)";
+      ctx.strokeStyle = pass === 0 ? "rgba(252, 249, 241, 0.76)" : "rgba(255, 253, 246, 0.4)";
       ctx.lineWidth = pass === 0 ? baseWidth : baseWidth * 0.55;
       ctx.lineCap = "round";
-
       for (let i = 0; i <= steps; i++) {
         const a = aStart + ((aEnd - aStart) * i) / steps;
         const jitterR = r + (rand() - 0.5) * 1.4;
@@ -923,370 +600,260 @@ export class BoardRenderer {
   }
 
   _drawChalkSpot(ctx, cx, cy, r, rand) {
-    ctx.fillStyle = "rgba(252, 249, 241, 0.8)";
+    ctx.fillStyle = "rgba(252, 249, 241, 0.84)";
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.fill();
-    for (let i = 0; i < 6; i++) {
-      ctx.fillStyle = "rgba(255, 253, 246, 0.36)";
+    for (let i = 0; i < 5; i++) {
+      ctx.fillStyle = "rgba(255, 253, 246, 0.35)";
       ctx.beginPath();
-      ctx.arc(cx + (rand() - 0.5) * 2.5, cy + (rand() - 0.5) * 2.5, r * 0.6, 0, Math.PI * 2);
+      ctx.arc(cx + (rand() - 0.5) * 2.4, cy + (rand() - 0.5) * 2.4, r * 0.6, 0, Math.PI * 2);
       ctx.fill();
     }
   }
 
-  /* ==================== RENDERIZADO FRAME A FRAME (PAINTER'S ALGORITHM) ==================== */
+  /* ==================== CONSTRUCCIÓN DE MESA, TABLERO, CLAVOS Y ARCOS ==================== */
 
-  render(state) {
-    if (!this.world) return;
-    this._ensureProjectedBoardCache();
+  _buildTableAndBoard() {
+    // 1. Mesa de madera oscura cálida de fondo
+    const tableMat = new THREE.MeshStandardMaterial({
+      map: this.texTableWood,
+      roughness: 0.78,
+      metalness: 0.04
+    });
+    const tableMesh = new THREE.Mesh(new THREE.PlaneGeometry(52, 52), tableMat);
+    tableMesh.rotation.x = -Math.PI / 2;
+    tableMesh.position.y = -SLAB_THICKNESS - 0.004;
+    tableMesh.receiveShadow = true;
+    this.scene.add(tableMesh);
 
-    const ctx = this.ctx;
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    // 2. Cuerpo sólido grueso del tablero de madera
+    const woodMat = new THREE.MeshStandardMaterial({
+      map: this.texFrameWood,
+      roughness: 0.58,
+      metalness: 0.05
+    });
+    const slabMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(BOARD_W_3D, SLAB_THICKNESS, BOARD_H_3D),
+      woodMat
+    );
+    slabMesh.position.y = -SLAB_THICKNESS * 0.5;
+    slabMesh.castShadow = true;
+    slabMesh.receiveShadow = true;
+    this.scene.add(slabMesh);
 
-    // Aplicar micro-vibración del tablero al anotar un gol
-    let shakeX = 0;
-    let shakeY = 0;
-    if (this.shakeTime > 0 && !state.replaySnapshot) {
-      const k = this.shakeTime / this.shakeDuration;
-      const amp = this.shakeAmp * k * k;
-      shakeX = (Math.random() - 0.5) * 2 * amp;
-      shakeY = (Math.random() - 0.5) * 2 * amp;
-    }
+    // 3. Superficie pintada verde oliva con líneas de tiza (plano interior del marco)
+    const railThickX = 0.36;
+    const railThickZ = 0.38;
+    const innerW = BOARD_W_3D - railThickX * 2;
+    const innerH = BOARD_H_3D - railThickZ * 2;
 
-    ctx.scale(this.dpr, this.dpr);
-    ctx.translate(shakeX, shakeY);
+    const pitchMat = new THREE.MeshStandardMaterial({
+      map: this.texPitch,
+      roughness: 0.78,
+      metalness: 0.02
+    });
+    const pitchMesh = new THREE.Mesh(new THREE.PlaneGeometry(BOARD_W_3D, BOARD_H_3D), pitchMat);
+    pitchMesh.rotation.x = -Math.PI / 2;
+    pitchMesh.position.y = 0.002;
+    pitchMesh.receiveShadow = true;
+    this.scene.add(pitchMesh);
 
-    // 1. Tablero proyectado (3D con grosor frontal o 2D) desde caché
-    ctx.drawImage(this.projectedBoardCache, 0, 0, this.stageW, this.stageH);
-
-    const snap = state.replaySnapshot || null;
-    const ball = snap
-      ? {
-          x: snap.bx,
-          y: snap.by,
-          r: BOARD.BALL_RADIUS,
-          rollX: snap.rollX,
-          rollY: snap.rollY,
-          spinAngle: snap.spinAngle
-        }
-      : this.world.ball;
-
-    const stringStates = snap ? snap.strings : this.world.strings;
-    const netStates = snap ? snap.nets : this.world.netSegments;
-
-    // 2. Elementos planos sobre la madera (z = 0): sombras proyectadas, guía, anillo y estela
-    this._drawGroundShadows(ctx, ball, stringStates);
-
-    if (!snap && state.aim && state.aim.active && state.aim.power >= 0.03) {
-      this._drawAimGuide(ctx, state.aim, state.aimGuideMode || "short");
-    }
-
-    if (!snap && state.showReadyRing && !state.aim?.active) {
-      this._drawReadyRing(ctx, ball, state.currentTurn, state.timeSec || 0);
-    }
-
-    if (!snap && this.ballTrail.length > 0) {
-      this._drawBallTrail(ctx, state.marbleStyle || "glass-blue");
-    }
-
-    // 3. Cola ordenada de atrás hacia adelante (Painter's Algorithm por coordenada vy)
-    const drawQueue = [];
-
-    // Arcos (mallas laterales y traseras con altura 3D)
-    for (let i = 0; i < this.world.netSegments.length; i++) {
-      const seg = this.world.netSegments[i];
-      const st = netStates[i] || seg;
-      const v1 = this.logicalToView(seg.x1, seg.y1);
-      const v2 = this.logicalToView(seg.x2, seg.y2);
-      drawQueue.push({
-        sortVy: (v1.vy + v2.vy) * 0.5 - 2,
-        draw: () => this._drawGoalNetWall3D(ctx, seg, st)
-      });
-    }
-
-    // Postes traseros del arco
-    for (const np of this.world.netPosts) {
-      const { vy } = this.logicalToView(np.x, np.y);
-      drawQueue.push({
-        sortVy: vy,
-        draw: () => this._draw3DNailOrPost(ctx, np.x, np.y, np.r, HEIGHT.NET_BACK, 0, false, 0, false)
-      });
-    }
-
-    // Hilos elásticos perimetrales elevados
-    for (let i = 0; i < this.world.strings.length; i++) {
-      const seg = this.world.strings[i];
-      const st = stringStates[i] || seg;
-      const v1 = this.logicalToView(seg.x1, seg.y1);
-      const v2 = this.logicalToView(seg.x2, seg.y2);
-      drawQueue.push({
-        sortVy: (v1.vy + v2.vy) * 0.5,
-        draw: () => this._drawElasticString3D(ctx, seg, st)
-      });
-    }
-
-    // Postes perimetrales (incluye palos de arco)
-    for (const p of this.world.posts) {
-      const { vy } = this.logicalToView(p.x, p.y);
-      drawQueue.push({
-        sortVy: vy,
-        draw: () => this._draw3DNailOrPost(ctx, p.x, p.y, p.r, HEIGHT.POST, 0, p.isGoalPost, p.goalSide, true)
-      });
-    }
-
-    // Clavos de campo con altura real
-    for (const n of this.world.nails) {
-      const { vy } = this.logicalToView(n.x, n.y);
-      drawQueue.push({
-        sortVy: vy,
-        draw: () => this._draw3DNailOrPost(ctx, n.x, n.y, n.r, HEIGHT.NAIL, n.team, false, 0, false)
-      });
-    }
-
-    // Polca (ordenada según su vy para pasar detrás o delante de los clavos)
-    const ballView = this.logicalToView(ball.x, ball.y);
-    drawQueue.push({
-      sortVy: ballView.vy,
-      draw: () => this._drawMarble3D(ctx, ball, state.marbleStyle || "glass-blue")
+    // 4. Marco de madera elevado con relieve/bisel en los 4 lados
+    const railMat = new THREE.MeshStandardMaterial({
+      map: this.texFrameWood,
+      roughness: 0.48,
+      metalness: 0.06
     });
 
-    // Paletita de madera interactiva
-    const paddle = snap ? snap.paddle : state.paddle;
-    if (paddle && paddle.visible) {
-      const padView = this.logicalToView(paddle.bx, paddle.by);
-      drawQueue.push({
-        sortVy: padView.vy + 14,
-        draw: () => this._drawWoodenPaddle3D(ctx, paddle, state.timeSec || 0)
-      });
-    }
-
-    // Ordenar estrictamente de atrás hacia adelante
-    drawQueue.sort((a, b) => a.sortVy - b.sortVy);
-    for (let i = 0; i < drawQueue.length; i++) {
-      drawQueue[i].draw();
-    }
-
-    // 4. Efectos "Juice" en primer plano (ondas metálicas, chispas, confeti)
-    if (!snap) {
-      this._drawImpactRings(ctx);
-      this._drawParticles(ctx);
-      this._drawConfetti(ctx);
-    }
-
-    // 5. Viñeta cálida cinematográfica en modo Repetición
-    if (snap) {
-      const grad = ctx.createRadialGradient(
-        this.stageW * 0.5,
-        this.stageH * 0.5,
-        Math.min(this.stageW, this.stageH) * 0.28,
-        this.stageW * 0.5,
-        this.stageH * 0.5,
-        Math.max(this.stageW, this.stageH) * 0.65
-      );
-      grad.addColorStop(0, "rgba(0,0,0,0)");
-      grad.addColorStop(1, "rgba(22, 14, 7, 0.42)");
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, this.stageW, this.stageH);
-    }
-
-    ctx.restore();
-  }
-
-  /* ==================== SOMBRAS SOBRE LA MADERA (Z = 0) ==================== */
-
-  _drawGroundShadows(ctx, ball, stringStates) {
-    const is3D = this.viewMode === "3d";
-    const shDx = 7;
-    const shDy = 9;
-
-    // Sombras de los clavos y postes (bastón inclinado + cabeza sobre la madera)
-    ctx.save();
-    const drawPinShadow = (lx, ly, r, h) => {
-      const base = this.projectLogical(lx, ly, 0);
-      const tip = this.projectLogical(lx + (h * 0.36), ly + (h * 0.44), 0);
-      ctx.strokeStyle = "rgba(16, 22, 10, 0.34)";
-      ctx.lineWidth = Math.max(2, r * 0.62 * base.scale);
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.moveTo(base.x, base.y);
-      ctx.lineTo(tip.x, tip.y);
-      ctx.stroke();
-
-      ctx.fillStyle = "rgba(16, 22, 10, 0.32)";
-      ctx.beginPath();
-      ctx.ellipse(
-        tip.x,
-        tip.y,
-        r * 1.05 * tip.scale,
-        r * (is3D ? 0.88 : 1.0) * tip.scale,
-        0,
-        0,
-        Math.PI * 2
-      );
-      ctx.fill();
+    const addRail = (w, d, x, z) => {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, FRAME_RISE, d), railMat);
+      m.position.set(x, FRAME_RISE * 0.5, z);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      this.scene.add(m);
     };
 
-    for (const n of this.world.nails) drawPinShadow(n.x, n.y, n.r, HEIGHT.NAIL);
-    for (const p of this.world.posts) drawPinShadow(p.x, p.y, p.r, HEIGHT.POST);
-    for (const np of this.world.netPosts) drawPinShadow(np.x, np.y, np.r, HEIGHT.NET_BACK);
+    // Riel superior e inferior
+    addRail(BOARD_W_3D + 0.04, railThickZ, 0, -(BOARD_H_3D - railThickZ) * 0.5);
+    addRail(BOARD_W_3D + 0.04, railThickZ, 0, (BOARD_H_3D - railThickZ) * 0.5);
+    // Riel izquierdo y derecho
+    addRail(railThickX, innerH + 0.02, -(BOARD_W_3D - railThickX) * 0.5, 0);
+    addRail(railThickX, innerH + 0.02, (BOARD_W_3D - railThickX) * 0.5, 0);
 
-    // Sombras de los hilos sobre la cancha
-    ctx.strokeStyle = "rgba(16, 22, 10, 0.25)";
-    ctx.lineCap = "round";
-    for (let i = 0; i < this.world.strings.length; i++) {
-      const seg = this.world.strings[i];
-      const st = stringStates[i] || seg;
-      const p1 = this.projectLogical(seg.x1 + 4, seg.y1 + 6, 0);
-      const p2 = this.projectLogical(seg.x2 + 4, seg.y2 + 6, 0);
-      ctx.lineWidth = Math.max(1.5, 2.8 * ((p1.scale + p2.scale) * 0.5));
-      ctx.beginPath();
-      if ((st.vibAmp || 0) > 0.1) {
-        const mid = this._sampleVibratingPoint(seg, st, 0.5, 0.7);
-        const pm = this.projectLogical(mid.x + 4, mid.y + 6, 0);
-        ctx.moveTo(p1.x, p1.y);
-        ctx.quadraticCurveTo(pm.x, pm.y, p2.x, p2.y);
-      } else {
-        ctx.moveTo(p1.x, p1.y);
-        ctx.lineTo(p2.x, p2.y);
-      }
-      ctx.stroke();
+    // 5. 4 tornillos metálicos de latón en las esquinas del marco
+    const screwGeo = new THREE.CylinderGeometry(0.068, 0.068, 0.016, 16);
+    const slotGeo = new THREE.BoxGeometry(0.095, 0.006, 0.014);
+    const slotMat = new THREE.MeshStandardMaterial({ color: 0x3b2810, roughness: 0.9 });
+
+    const cornerX = (BOARD_W_3D - railThickX) * 0.5;
+    const cornerZ = (BOARD_H_3D - railThickZ) * 0.5;
+    const corners = [
+      [-cornerX, -cornerZ],
+      [cornerX, -cornerZ],
+      [-cornerX, cornerZ],
+      [cornerX, cornerZ]
+    ];
+    for (const [cx, cz] of corners) {
+      const screw = new THREE.Mesh(screwGeo, this.matBrassScrew);
+      screw.position.set(cx, FRAME_RISE + 0.008, cz);
+      screw.castShadow = true;
+      this.scene.add(screw);
+
+      const slot = new THREE.Mesh(slotGeo, slotMat);
+      slot.position.set(cx, FRAME_RISE + 0.017, cz);
+      slot.rotation.y = 0.45;
+      this.scene.add(slot);
     }
-
-    // Sombra de contacto de la polca sobre la madera
-    const bGround = this.projectLogical(ball.x + shDx * 0.42, ball.y + shDy * 0.42, 0);
-    const rx = ball.r * 1.18 * bGround.scale;
-    const ry = ball.r * (is3D ? 0.96 : 1.15) * bGround.scale;
-    const shGrad = ctx.createRadialGradient(bGround.x, bGround.y, rx * 0.15, bGround.x, bGround.y, rx);
-    shGrad.addColorStop(0, "rgba(12, 18, 8, 0.5)");
-    shGrad.addColorStop(0.65, "rgba(12, 18, 8, 0.22)");
-    shGrad.addColorStop(1, "rgba(12, 18, 8, 0)");
-    ctx.fillStyle = shGrad;
-    ctx.beginPath();
-    ctx.ellipse(bGround.x, bGround.y, rx, ry, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.restore();
   }
 
-  /* ==================== CLAVOS Y POSTES 3D CON ALTURA REAL ==================== */
+  _buildPerimeterAndGoals() {
+    this.goalPostRings = [];
 
-  _draw3DNailOrPost(ctx, lx, ly, r, height, team = 0, isGoalPost = false, goalSide = 0, isPerimeterPost = false) {
-    const is3D = this.viewMode === "3d";
-    const base = this.projectLogical(lx, ly, 0);
-    const top = this.projectLogical(lx, ly, height);
-    const headRx = r * top.scale;
-    const headRy = r * (is3D ? this.cosTilt : 1) * top.scale;
+    // 1. Postes perimetrales (incluyendo los 4 palos de arco)
+    const shaftGeo = new THREE.CylinderGeometry(0.038, 0.042, POST_HEIGHT, 12);
+    const headGeo = new THREE.CylinderGeometry(0.096, 0.092, 0.028, 18);
+    const wrapGeo = new THREE.TorusGeometry(0.048, 0.014, 8, 16);
+    const ringGeo = new THREE.CylinderGeometry(0.115, 0.12, 0.018, 18);
 
-    // 1. Arandela / collar pintado en la base (z = 0) para distinguir equipo Azul vs Rojo
-    if (team === 1 || team === 2 || isGoalPost) {
-      let color = "#d1aa5c";
-      if (team === 1 || team === 2) {
-        const isBlue = this.flipPerspective ? team === 2 : team === 1;
-        color = isBlue ? "#2368b0" : "#c93d30";
-      } else if (isGoalPost && goalSide) {
-        const isBlueGoal = this.flipPerspective ? goalSide === 2 : goalSide === 1;
-        color = isBlueGoal ? "#2368b0" : "#c93d30";
+    for (const p of this.world.posts) {
+      const grp = new THREE.Group();
+      grp.position.set(toWorldX(p.x), 0, toWorldZ(p.y));
+
+      const shaft = new THREE.Mesh(shaftGeo, this.matMetalShaft);
+      shaft.position.y = POST_HEIGHT * 0.5;
+      shaft.castShadow = true;
+      shaft.receiveShadow = true;
+      grp.add(shaft);
+
+      const head = new THREE.Mesh(headGeo, this.matMetalNail);
+      head.position.y = POST_HEIGHT;
+      head.castShadow = true;
+      grp.add(head);
+
+      const wrap = new THREE.Mesh(wrapGeo, this.matString);
+      wrap.rotation.x = Math.PI / 2;
+      wrap.position.y = STRING_Y;
+      grp.add(wrap);
+
+      if (p.isGoalPost) {
+        const ring = new THREE.Mesh(ringGeo, p.goalSide === 1 ? this.matTeamBlue : this.matTeamRed);
+        ring.position.y = 0.01;
+        ring.receiveShadow = true;
+        grp.add(ring);
+        this.goalPostRings.push({ mesh: ring, goalSide: p.goalSide });
       }
 
-      const washRx = (r + (is3D ? 2.6 : 1.8)) * base.scale;
-      const washRy = washRx * (is3D ? this.cosTilt : 1);
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.ellipse(base.x, base.y, washRx, washRy, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = "rgba(15, 18, 12, 0.35)";
-      ctx.lineWidth = Math.max(0.8, 1.0 * base.scale);
-      ctx.stroke();
+      this.scene.add(grp);
     }
 
-    // 2. Vástago metálico cilíndrico desde la madera (z=0) hasta la cabeza (z=height) en 3D
-    if (is3D) {
-      const shaftHalfW = Math.max(1.8, r * (isPerimeterPost ? 0.54 : 0.42) * base.scale);
-      const shaftGrad = ctx.createLinearGradient(base.x - shaftHalfW, 0, base.x + shaftHalfW, 0);
-      shaftGrad.addColorStop(0, "#687078");
-      shaftGrad.addColorStop(0.32, "#e8edf2");
-      shaftGrad.addColorStop(0.7, "#8d959e");
-      shaftGrad.addColorStop(1, "#3b4148");
+    // 2. Postes traseros de los arcos + travesaños superiores
+    const backShaftGeo = new THREE.CylinderGeometry(0.028, 0.032, NET_BACK_HEIGHT, 10);
+    const backHeadGeo = new THREE.CylinderGeometry(0.068, 0.065, 0.022, 14);
+    for (const np of this.world.netPosts) {
+      const grp = new THREE.Group();
+      grp.position.set(toWorldX(np.x), 0, toWorldZ(np.y));
 
-      ctx.fillStyle = shaftGrad;
-      ctx.beginPath();
-      ctx.moveTo(base.x - shaftHalfW, base.y);
-      ctx.lineTo(top.x - shaftHalfW * 0.92, top.y);
-      ctx.lineTo(top.x + shaftHalfW * 0.92, top.y);
-      ctx.lineTo(base.x + shaftHalfW, base.y);
-      ctx.closePath();
-      ctx.fill();
+      const shaft = new THREE.Mesh(backShaftGeo, this.matMetalShaft);
+      shaft.position.y = NET_BACK_HEIGHT * 0.5;
+      shaft.castShadow = true;
+      grp.add(shaft);
 
-      // Amarre de hilo blanco a media altura en los postes perimetrales
-      if (isPerimeterPost) {
-        const mid = this.projectLogical(lx, ly, HEIGHT.STRING);
-        ctx.strokeStyle = "rgba(248, 244, 234, 0.92)";
-        ctx.lineWidth = Math.max(1.8, 2.8 * mid.scale);
-        ctx.beginPath();
-        ctx.moveTo(mid.x - shaftHalfW * 1.18, mid.y);
-        ctx.lineTo(mid.x + shaftHalfW * 1.18, mid.y);
-        ctx.stroke();
-      }
+      const head = new THREE.Mesh(backHeadGeo, this.matMetalNail);
+      head.position.y = NET_BACK_HEIGHT;
+      head.castShadow = true;
+      grp.add(head);
 
-      // Canto inferior metálico de la cabeza del clavo (da grosor a la cabeza)
-      ctx.fillStyle = "#484f57";
-      ctx.beginPath();
-      ctx.ellipse(top.x, top.y + Math.max(1.2, 2.2 * top.scale), headRx, headRy, 0, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (isPerimeterPost) {
-      // Amarre blanco en modo 2D
-      ctx.strokeStyle = "rgba(246, 241, 230, 0.88)";
-      ctx.lineWidth = Math.max(1.6, 2.4 * top.scale);
-      ctx.beginPath();
-      ctx.arc(top.x, top.y, headRx + 0.8 * top.scale, 0, Math.PI * 2);
-      ctx.stroke();
+      this.scene.add(grp);
     }
 
-    // 3. Cabeza metálica redondeada brillante (z = height)
-    const metalGrad = ctx.createRadialGradient(
-      top.x - headRx * 0.34,
-      top.y - headRy * 0.34,
-      headRx * 0.08,
-      top.x,
-      top.y,
-      headRx * 1.05
-    );
-    metalGrad.addColorStop(0, "#ffffff");
-    metalGrad.addColorStop(0.28, "#e3e8ec");
-    metalGrad.addColorStop(0.66, "#9da4ac");
-    metalGrad.addColorStop(0.92, "#5b626a");
-    metalGrad.addColorStop(1, "#393f46");
+    // Travesaños frontales de ambos arcos (conectan los 2 palos de cada arco arriba)
+    const addBar = (x1, y1, z1, x2, y2, z2, r = 0.022, mat = this.matMetalNail) => {
+      const v1 = new THREE.Vector3(x1, y1, z1);
+      const v2 = new THREE.Vector3(x2, y2, z2);
+      const len = v1.distanceTo(v2);
+      const bar = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 10), mat);
+      bar.position.copy(v1).add(v2).multiplyScalar(0.5);
+      bar.quaternion.setFromUnitVectors(
+        new THREE.Vector3(0, 1, 0),
+        v2.clone().sub(v1).normalize()
+      );
+      bar.castShadow = true;
+      this.scene.add(bar);
+    };
 
-    ctx.fillStyle = metalGrad;
-    ctx.beginPath();
-    ctx.ellipse(top.x, top.y, headRx, headRy, 0, 0, Math.PI * 2);
-    ctx.fill();
+    const lx = toWorldX(BOARD.FIELD_X);
+    const rx = toWorldX(BOARD.FIELD_RIGHT);
+    const gt = toWorldZ(BOARD.GOAL_TOP);
+    const gb = toWorldZ(BOARD.GOAL_BOTTOM);
+    addBar(lx, POST_HEIGHT - 0.015, gt, lx, POST_HEIGHT - 0.015, gb, 0.024, this.matMetalNail);
+    addBar(rx, POST_HEIGHT - 0.015, gt, rx, POST_HEIGHT - 0.015, gb, 0.024, this.matMetalNail);
 
-    ctx.strokeStyle = "rgba(30, 34, 38, 0.58)";
-    ctx.lineWidth = Math.max(0.8, 0.95 * top.scale);
-    ctx.stroke();
+    // 3. Hilos elásticos perimetrales 3D (mallas tubulares dinámicas deformables al vibrar)
+    this.stringMeshes = [];
+    for (const seg of this.world.strings) {
+      const ribbon = this._createDynamicTubeRibbon(12, 0.018, this.matString);
+      this._updateStringGeometry(ribbon, seg, seg, STRING_Y);
+      this.scene.add(ribbon.mesh);
+      this.stringMeshes.push({ seg, ribbon });
+    }
 
-    // Brillo especular sutil de martillado
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
-    ctx.lineWidth = Math.max(0.7, 0.85 * top.scale);
-    ctx.beginPath();
-    ctx.ellipse(top.x - headRx * 0.1, top.y - headRy * 0.1, headRx * 0.42, headRy * 0.42, 0, -2.5, -0.35);
-    ctx.stroke();
+    // 4. Paredes de malla blanca de los arcos (se ondulan al recibir gol)
+    this.netWalls = [];
+    for (const seg of this.world.netSegments) {
+      const segsX = 8;
+      const geo = new THREE.PlaneGeometry(1, NET_BACK_HEIGHT, segsX, 2);
+      const mesh = new THREE.Mesh(geo, this.matNetMesh);
+      mesh.castShadow = false;
+      this.scene.add(mesh);
+
+      // Borde superior de hilo en cada pared del arco
+      const topCord = this._createDynamicTubeRibbon(8, 0.015, this.matString);
+      this.scene.add(topCord.mesh);
+
+      const entry = { seg, mesh, geo, segsX, topCord };
+      this._updateNetWallGeometry(entry, seg);
+      this.netWalls.push(entry);
+    }
   }
 
-  /* ==================== HILOS ELÁSTICOS Y ARCOS CON ALTURA 3D ==================== */
+  /**
+   * Crea un tubo 3D deformable con `segments` tramos y 6 caras radiales para los hilos elásticos.
+   */
+  _createDynamicTubeRibbon(segments, radius, material) {
+    const radial = 6;
+    const vertCount = (segments + 1) * radial;
+    const positions = new Float32Array(vertCount * 3);
+    const indices = [];
 
-  _sampleVibratingPoint(seg, st, u, scaleMult = 1) {
+    for (let i = 0; i < segments; i++) {
+      for (let j = 0; j < radial; j++) {
+        const nextJ = (j + 1) % radial;
+        const a = i * radial + j;
+        const b = (i + 1) * radial + j;
+        const c = (i + 1) * radial + nextJ;
+        const d = i * radial + nextJ;
+        indices.push(a, b, d, b, c, d);
+      }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geo.setIndex(indices);
+    const mesh = new THREE.Mesh(geo, material);
+    mesh.castShadow = true;
+
+    return { mesh, geo, positions, segments, radial, radius, dirty: true };
+  }
+
+  _sampleVibratingLogical(seg, st, u) {
     const amp = st.vibAmp || 0;
     let d = 0;
-    if (amp > 0.08) {
+    if (amp > 0.06) {
       const vibT = st.vibT !== undefined ? st.vibT : 0.5;
       const env = u <= vibT ? u / Math.max(0.05, vibT) : (1 - u) / Math.max(0.05, 1 - vibT);
       const smoothEnv = Math.sin(env * Math.PI * 0.5);
-      d = Math.sin(st.vibPhase || 0) * amp * scaleMult * smoothEnv * (st.vibDir || 1);
+      d = Math.sin(st.vibPhase || 0) * amp * smoothEnv * (st.vibDir || 1);
     }
     return {
       x: seg.x1 + (seg.x2 - seg.x1) * u + seg.nx * d,
@@ -1294,348 +861,852 @@ export class BoardRenderer {
     };
   }
 
-  _drawElasticString3D(ctx, seg, st) {
-    const amp = st.vibAmp || 0;
-    const samples = amp > 0.08 ? 16 : 2;
-    const pts = [];
-    for (let i = 0; i <= samples; i++) {
-      const u = i / samples;
-      const lp = this._sampleVibratingPoint(seg, st, u, 1);
-      pts.push(this.projectLogical(lp.x, lp.y, HEIGHT.STRING));
+  _updateStringGeometry(ribbon, seg, st, yHeight) {
+    const { positions, segments, radial, radius, geo } = ribbon;
+    const nx = seg.nx;
+    const nz = seg.ny;
+
+    let ptr = 0;
+    for (let i = 0; i <= segments; i++) {
+      const u = i / segments;
+      const lp = this._sampleVibratingLogical(seg, st, u);
+      const cx = toWorldX(lp.x);
+      const cz = toWorldZ(lp.y);
+
+      for (let j = 0; j < radial; j++) {
+        const ang = (j / radial) * Math.PI * 2;
+        const cosA = Math.cos(ang) * radius;
+        const sinA = Math.sin(ang) * radius;
+        positions[ptr++] = cx + nx * cosA;
+        positions[ptr++] = yHeight + sinA;
+        positions[ptr++] = cz + nz * cosA;
+      }
     }
 
-    const avgScale = (pts[0].scale + pts[pts.length - 1].scale) * 0.5;
-    const lineW = Math.max(1.8, 3.3 * avgScale);
+    geo.attributes.position.needsUpdate = true;
+    geo.computeVertexNormals();
+    ribbon.dirty = false;
+  }
 
-    // Estela de vibración elástica al rebotar fuerte
-    if (amp > 1.8) {
-      ctx.strokeStyle = "rgba(255, 252, 244, 0.28)";
-      ctx.lineWidth = lineW + 1.5;
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      for (let i = 0; i <= samples; i++) {
-        const u = i / samples;
-        const lp = this._sampleVibratingPoint(
+  _updateNetWallGeometry(entry, st) {
+    const { seg, geo, segsX, topCord } = entry;
+    const pos = geo.attributes.position;
+    const rows = 2;
+
+    for (let r = 0; r <= rows; r++) {
+      const yFrac = 1 - r / rows; // 1 = arriba, 0 = abajo
+      const wy = yFrac * NET_BACK_HEIGHT + 0.005;
+      for (let c = 0; c <= segsX; c++) {
+        const u = c / segsX;
+        const lp = this._sampleVibratingLogical(
           seg,
-          { ...st, vibPhase: (st.vibPhase || 0) + Math.PI * 0.62 },
-          u,
-          0.74
+          { ...st, vibAmp: (st.vibAmp || 0) * (0.25 + 0.75 * yFrac) },
+          u
         );
-        const pp = this.projectLogical(lp.x, lp.y, HEIGHT.STRING);
-        if (i === 0) ctx.moveTo(pp.x, pp.y);
-        else ctx.lineTo(pp.x, pp.y);
-      }
-      ctx.stroke();
-    }
-
-    // Hilo principal tensado
-    ctx.strokeStyle = "#f5f0e5";
-    ctx.lineWidth = lineW;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    for (let i = 0; i < pts.length; i++) {
-      if (i === 0) ctx.moveTo(pts[i].x, pts[i].y);
-      else ctx.lineTo(pts[i].x, pts[i].y);
-    }
-    ctx.stroke();
-
-    // Brillo de fibra superior
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.62)";
-    ctx.lineWidth = Math.max(0.8, lineW * 0.34);
-    ctx.beginPath();
-    for (let i = 0; i < pts.length; i++) {
-      if (i === 0) ctx.moveTo(pts[i].x, pts[i].y - 0.5);
-      else ctx.lineTo(pts[i].x, pts[i].y - 0.5);
-    }
-    ctx.stroke();
-  }
-
-  _drawGoalNetWall3D(ctx, seg, st) {
-    const is3D = this.viewMode === "3d";
-    const hTop = HEIGHT.NET_BACK;
-
-    // 4 esquinas de la pared de red (en z=0 y en z=hTop)
-    const b1 = this.projectLogical(seg.x1, seg.y1, 0);
-    const b2 = this.projectLogical(seg.x2, seg.y2, 0);
-    const t1 = this.projectLogical(seg.x1, seg.y1, hTop);
-    const t2 = this.projectLogical(seg.x2, seg.y2, hTop);
-
-    // Malla tejida en perspectiva desde la madera hasta la parte superior del arco
-    const cols = Math.max(4, Math.round(seg.len / 14));
-    const rows = is3D ? 4 : 2;
-
-    ctx.save();
-    ctx.strokeStyle = "rgba(246, 240, 226, 0.52)";
-    ctx.lineWidth = Math.max(0.9, 1.25 * ((b1.scale + b2.scale) * 0.5));
-
-    // Cuerdas verticales de la red (con ondulación si recibió gol)
-    for (let c = 0; c <= cols; c++) {
-      const u = c / cols;
-      const lp = this._sampleVibratingPoint(seg, st, u, 0.9);
-      const pBot = this.projectLogical(lp.x, lp.y, 0);
-      const pTop = this.projectLogical(lp.x, lp.y, hTop);
-      ctx.beginPath();
-      ctx.moveTo(pBot.x, pBot.y);
-      ctx.lineTo(pTop.x, pTop.y);
-      ctx.stroke();
-    }
-
-    // Cuerdas horizontales de la red en distintas alturas Z
-    for (let r = 1; r <= rows; r++) {
-      const z = (hTop * r) / rows;
-      const samples = (st.vibAmp || 0) > 0.1 ? 10 : 2;
-      ctx.beginPath();
-      for (let i = 0; i <= samples; i++) {
-        const u = i / samples;
-        const lp = this._sampleVibratingPoint(seg, st, u, 0.9 * (r / rows));
-        const pp = this.projectLogical(lp.x, lp.y, z);
-        if (i === 0) ctx.moveTo(pp.x, pp.y);
-        else ctx.lineTo(pp.x, pp.y);
-      }
-      ctx.stroke();
-    }
-
-    // Cuerda superior más gruesa que tensa la boca/borde del arco
-    ctx.strokeStyle = "#ede6d6";
-    ctx.lineWidth = Math.max(1.6, 2.5 * ((t1.scale + t2.scale) * 0.5));
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(t1.x, t1.y);
-    ctx.lineTo(t2.x, t2.y);
-    ctx.stroke();
-
-    // Base de la red
-    if (is3D) {
-      ctx.strokeStyle = "rgba(230, 222, 206, 0.65)";
-      ctx.lineWidth = Math.max(1.1, 1.7 * ((b1.scale + b2.scale) * 0.5));
-      ctx.beginPath();
-      ctx.moveTo(b1.x, b1.y);
-      ctx.lineTo(b2.x, b2.y);
-      ctx.stroke();
-    }
-
-    ctx.restore();
-  }
-
-  /* ==================== POLCA 3D, ESTELA, GUÍA Y PALETITA ==================== */
-
-  _drawBallTrail(ctx, marbleStyle) {
-    const color =
-      marbleStyle === "chrome-steel"
-        ? "224, 232, 240"
-        : marbleStyle === "classic-marble"
-        ? "240, 224, 186"
-        : "126, 200, 255";
-
-    ctx.save();
-    for (let i = 0; i < this.ballTrail.length; i++) {
-      const tr = this.ballTrail[i];
-      const frac = Math.max(0, tr.life / tr.maxLife);
-      const p = this.projectLogical(tr.x, tr.y, BOARD.BALL_RADIUS * 0.72);
-      const r = BOARD.BALL_RADIUS * (0.42 + frac * 0.45) * p.scale;
-      ctx.fillStyle = `rgba(${color}, ${frac * tr.strength * 0.28})`;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.restore();
-  }
-
-  _drawReadyRing(ctx, ball, currentTurn, timeSec) {
-    const pulse = 0.5 + 0.5 * Math.sin(timeSec * 4.2);
-    const isBlueTurn = this.flipPerspective ? currentTurn === 2 : currentTurn === 1;
-    const color = isBlueTurn ? "rgba(56, 148, 240," : "rgba(232, 82, 68,";
-    const p = this.projectLogical(ball.x, ball.y, 1);
-    const rx = (ball.r + 7 + pulse * 3) * p.scale;
-    const ry = rx * (this.viewMode === "3d" ? this.cosTilt : 1);
-
-    ctx.save();
-    ctx.strokeStyle = `${color} ${0.42 + pulse * 0.36})`;
-    ctx.lineWidth = Math.max(1.6, 2.4 * p.scale);
-    ctx.setLineDash([5, 5]);
-    ctx.beginPath();
-    ctx.ellipse(p.x, p.y, rx, ry, 0, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  _drawAimGuide(ctx, aim, mode) {
-    if (mode === "none") return;
-    const prediction = this.world.predictAimPath(aim.angle, aim.power, mode);
-    if (!prediction) return;
-
-    ctx.save();
-    for (const seg of prediction.segments) {
-      const dist = Math.hypot(seg.x2 - seg.x1, seg.y2 - seg.y1);
-      const spacing = seg.isBounce ? 11 : 10;
-      const count = Math.max(2, Math.floor(dist / spacing));
-      const baseAlpha = seg.isBounce ? 0.58 : 0.88;
-
-      for (let i = 1; i <= count; i++) {
-        const t = i / count;
-        const lx = seg.x1 + (seg.x2 - seg.x1) * t;
-        const ly = seg.y1 + (seg.y2 - seg.y1) * t;
-        const pp = this.projectLogical(lx, ly, 2);
-        const alpha = baseAlpha * (1 - t * 0.65);
-        const radius = Math.max(1.2, (seg.isBounce ? 2.2 : 2.7 - t * 0.7) * pp.scale);
-
-        ctx.fillStyle = `rgba(255, 250, 238, ${alpha})`;
-        ctx.beginPath();
-        ctx.arc(pp.x, pp.y, radius, 0, Math.PI * 2);
-        ctx.fill();
+        const idx = r * (segsX + 1) + c;
+        pos.setXYZ(idx, toWorldX(lp.x), wy, toWorldZ(lp.y));
       }
     }
+    pos.needsUpdate = true;
+    geo.computeVertexNormals();
 
-    if (mode === "full" && prediction.hitPoint) {
-      const hp = this.projectLogical(prediction.hitPoint.x, prediction.hitPoint.y, 2);
-      const r = 6 * hp.scale;
-      ctx.strokeStyle = "rgba(255, 250, 238, 0.82)";
-      ctx.lineWidth = Math.max(1.3, 1.8 * hp.scale);
-      ctx.beginPath();
-      ctx.ellipse(hp.x, hp.y, r, r * (this.viewMode === "3d" ? this.cosTilt : 1), 0, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    ctx.restore();
+    this._updateStringGeometry(topCord, seg, st, NET_BACK_HEIGHT);
   }
 
-  _drawMarble3D(ctx, ball, style) {
-    const p = this.projectLogical(ball.x, ball.y, BOARD.BALL_RADIUS);
-    const x = p.x;
-    const y = p.y;
-    const r = ball.r * p.scale;
+  _buildNails() {
+    if (this.nailsGroup) {
+      this.scene.remove(this.nailsGroup);
+    }
+    this.nailsGroup = new THREE.Group();
+    this.nailRingEntries = [];
 
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.clip();
+    const shaftGeo = new THREE.CylinderGeometry(0.031, 0.034, NAIL_HEIGHT, 12);
+    const headGeo = new THREE.CylinderGeometry(0.088, 0.084, 0.024, 18);
+    const capGeo = new THREE.SphereGeometry(0.088, 16, 8, 0, Math.PI * 2, 0, Math.PI * 0.35);
+    const ringGeo = new THREE.CylinderGeometry(0.106, 0.112, 0.018, 18);
 
-    if (style === "chrome-steel") {
-      const chrome = ctx.createRadialGradient(x - r * 0.35, y - r * 0.38, r * 0.08, x, y, r * 1.15);
-      chrome.addColorStop(0, "#ffffff");
-      chrome.addColorStop(0.24, "#eef2f5");
-      chrome.addColorStop(0.52, "#8f98a2");
-      chrome.addColorStop(0.76, "#3b424a");
-      chrome.addColorStop(0.92, "#9aa3ad");
-      chrome.addColorStop(1, "#cfd6dc");
-      ctx.fillStyle = chrome;
-      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+    for (const n of this.world.nails) {
+      const grp = new THREE.Group();
+      grp.position.set(toWorldX(n.x), 0, toWorldZ(n.y));
 
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(ball.spinAngle * 0.35);
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.28)";
-      ctx.lineWidth = Math.max(1.5, r * 0.24);
-      ctx.beginPath();
-      ctx.arc(0, 0, r * 0.62, -0.4, 1.3);
-      ctx.stroke();
-      ctx.restore();
-    } else if (style === "classic-marble") {
-      const glassBase = ctx.createRadialGradient(x - r * 0.3, y - r * 0.3, r * 0.1, x, y, r);
-      glassBase.addColorStop(0, "#eef9f7");
-      glassBase.addColorStop(0.55, "#b7d9d3");
-      glassBase.addColorStop(0.88, "#5d8c86");
-      glassBase.addColorStop(1, "#355551");
-      ctx.fillStyle = glassBase;
-      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      // Aro pintado en la base (Azul vs Rojo)
+      const ring = new THREE.Mesh(ringGeo, this._teamMaterial(n.team));
+      ring.position.y = 0.01;
+      ring.receiveShadow = true;
+      grp.add(ring);
+      this.nailRingEntries.push({ mesh: ring, team: n.team });
 
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(ball.spinAngle * 0.9);
-      const ox = Math.sin(ball.rollX * 0.5) * r * 0.22;
-      const oy = Math.sin(ball.rollY * 0.5) * r * 0.22;
-      const ribbons = [
-        { color: "#c9442f", w: r * 0.34, off: -r * 0.17 },
-        { color: "#e8a538", w: r * 0.27, off: r * 0.05 },
-        { color: "#2c8257", w: r * 0.24, off: r * 0.21 },
-        { color: "#faf5e6", w: r * 0.14, off: -r * 0.05 }
-      ];
-      for (const rib of ribbons) {
-        ctx.strokeStyle = rib.color;
-        ctx.lineWidth = rib.w;
-        ctx.lineCap = "round";
-        ctx.beginPath();
-        ctx.moveTo(-r * 0.85, ox + rib.off);
-        ctx.bezierCurveTo(
-          -r * 0.2,
-          oy - r * 0.45 + rib.off,
-          r * 0.2,
-          oy + r * 0.45 + rib.off,
-          r * 0.85,
-          -ox + rib.off
-        );
-        ctx.stroke();
+      // Vástago cilíndrico metálico
+      const shaft = new THREE.Mesh(shaftGeo, this.matMetalShaft);
+      shaft.position.y = NAIL_HEIGHT * 0.5;
+      shaft.castShadow = true;
+      shaft.receiveShadow = true;
+      grp.add(shaft);
+
+      // Cabeza redonda metálica con brillo
+      const head = new THREE.Mesh(headGeo, this.matMetalNail);
+      head.position.y = NAIL_HEIGHT;
+      head.castShadow = true;
+      grp.add(head);
+
+      const cap = new THREE.Mesh(capGeo, this.matMetalNail);
+      cap.scale.y = 0.28;
+      cap.position.y = NAIL_HEIGHT + 0.008;
+      grp.add(cap);
+
+      this.nailsGroup.add(grp);
+    }
+
+    this.scene.add(this.nailsGroup);
+    this.builtFormation = this.world.formationKey;
+  }
+
+  _teamMaterial(team) {
+    const isBlue = this.flipPerspective ? team === 2 : team === 1;
+    return isBlue ? this.matTeamBlue : this.matTeamRed;
+  }
+
+  _refreshTeamColors() {
+    if (this.nailRingEntries) {
+      for (const item of this.nailRingEntries) {
+        item.mesh.material = this._teamMaterial(item.team);
       }
-      ctx.restore();
+    }
+    if (this.goalPostRings) {
+      for (const item of this.goalPostRings) {
+        item.mesh.material = this._teamMaterial(item.goalSide);
+      }
+    }
+  }
 
-      const caustic = ctx.createRadialGradient(x + r * 0.38, y + r * 0.42, 0.5, x + r * 0.38, y + r * 0.42, r * 0.6);
-      caustic.addColorStop(0, "rgba(235, 255, 248, 0.65)");
-      caustic.addColorStop(1, "rgba(235, 255, 248, 0)");
-      ctx.fillStyle = caustic;
-      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+  _buildBall() {
+    const geo = new THREE.SphereGeometry(BALL_R, 36, 26);
+    this.ballMesh = new THREE.Mesh(geo, this.marbleMaterials["glass-blue"]);
+    this.ballMesh.position.set(0, BALL_R, 0);
+    this.ballMesh.castShadow = true;
+    this.ballMesh.receiveShadow = true;
+    this.scene.add(this.ballMesh);
+    this.currentMarbleStyle = "glass-blue";
+  }
+
+  _buildPaddle() {
+    // Paletita artesanal de madera 3D (extrusión de silueta redondeada)
+    const shape = new THREE.Shape();
+    const len = 0.78;
+    const headHW = 0.145;
+    const handleHW = 0.075;
+
+    shape.moveTo(0, -headHW + 0.03);
+    shape.quadraticCurveTo(0.025, 0, 0, headHW - 0.03);
+    shape.quadraticCurveTo(-0.01, headHW, -0.05, headHW);
+    shape.lineTo(-0.2, headHW - 0.015);
+    shape.quadraticCurveTo(-0.29, handleHW + 0.01, -0.36, handleHW);
+    shape.lineTo(-len + handleHW, handleHW);
+    shape.absarc(-len + handleHW, 0, handleHW, Math.PI * 0.5, Math.PI * 1.5, false);
+    shape.lineTo(-0.36, -handleHW);
+    shape.quadraticCurveTo(-0.29, -handleHW - 0.01, -0.2, -(headHW - 0.015));
+    shape.lineTo(-0.05, -headHW);
+    shape.quadraticCurveTo(-0.01, -headHW, 0, -headHW + 0.03);
+
+    const extrudeGeo = new THREE.ExtrudeGeometry(shape, {
+      depth: 0.034,
+      bevelEnabled: true,
+      bevelSegments: 2,
+      steps: 1,
+      bevelSize: 0.008,
+      bevelThickness: 0.008
+    });
+    // Acostar la paletita horizontalmente (plano XZ)
+    extrudeGeo.rotateX(Math.PI / 2);
+
+    const paddleMat = new THREE.MeshStandardMaterial({
+      map: this.texPaddleWood,
+      roughness: 0.52,
+      metalness: 0.04
+    });
+
+    this.paddleGroup = new THREE.Group();
+    this.paddleMesh = new THREE.Mesh(extrudeGeo, paddleMat);
+    this.paddleMesh.castShadow = true;
+    this.paddleMesh.receiveShadow = true;
+    this.paddleGroup.add(this.paddleMesh);
+
+    // Banda decorativa azul en el mango
+    const band = new THREE.Mesh(
+      new THREE.BoxGeometry(0.055, 0.052, handleHW * 2 + 0.012),
+      this.matTeamBlue
+    );
+    band.position.set(-len + 0.17, -0.017, 0);
+    this.paddleGroup.add(band);
+
+    this.paddleGroup.visible = false;
+    this.scene.add(this.paddleGroup);
+  }
+
+  _buildAimVisuals() {
+    // Pool de puntos de tiza sobre el plano de la cancha (y = 0.012)
+    this.aimDotPool = [];
+    const dotGeo = new THREE.CircleGeometry(0.028, 12);
+    dotGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 65; i++) {
+      const m = new THREE.Mesh(
+        dotGeo,
+        new THREE.MeshBasicMaterial({ color: 0xfffaf0, transparent: true, opacity: 0.85 })
+      );
+      m.visible = false;
+      m.position.y = 0.014;
+      this.scene.add(m);
+      this.aimDotPool.push(m);
+    }
+
+    // Aro de punto de impacto previsto (Guía completa)
+    const hitGeo = new THREE.RingGeometry(0.045, 0.068, 22);
+    hitGeo.rotateX(-Math.PI / 2);
+    this.aimHitRing = new THREE.Mesh(
+      hitGeo,
+      new THREE.MeshBasicMaterial({ color: 0xfffaf0, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
+    );
+    this.aimHitRing.position.y = 0.015;
+    this.aimHitRing.visible = false;
+    this.scene.add(this.aimHitRing);
+
+    // Arco indicador discreto de potencia detrás de la polca
+    this.powerArcGroup = new THREE.Group();
+    this.powerArcDots = [];
+    const pDotGeo = new THREE.CircleGeometry(0.022, 10);
+    pDotGeo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 15; i++) {
+      const m = new THREE.Mesh(
+        pDotGeo,
+        new THREE.MeshBasicMaterial({ color: 0xf4ead4, transparent: true, opacity: 0.85 })
+      );
+      m.position.y = 0.015;
+      this.powerArcGroup.add(m);
+      this.powerArcDots.push(m);
+    }
+    this.powerArcGroup.visible = false;
+    this.scene.add(this.powerArcGroup);
+
+    // Anillo pulsante de turno listo alrededor de la polca
+    const readyGeo = new THREE.RingGeometry(BALL_R + 0.065, BALL_R + 0.095, 32);
+    readyGeo.rotateX(-Math.PI / 2);
+    this.readyRing = new THREE.Mesh(
+      readyGeo,
+      new THREE.MeshBasicMaterial({ color: 0x3894f0, transparent: true, opacity: 0.65, side: THREE.DoubleSide })
+    );
+    this.readyRing.position.y = 0.013;
+    this.readyRing.visible = false;
+    this.scene.add(this.readyRing);
+  }
+
+  _buildEffectPools() {
+    this.effectsGroup = new THREE.Group();
+    this.scene.add(this.effectsGroup);
+
+    // Pool de esferas para la estela de velocidad
+    this.trailPool = [];
+    const trailGeo = new THREE.SphereGeometry(BALL_R * 0.7, 12, 10);
+    for (let i = 0; i < 16; i++) {
+      const m = new THREE.Mesh(
+        trailGeo,
+        new THREE.MeshBasicMaterial({ color: 0x8ed2ff, transparent: true, opacity: 0, depthWrite: false })
+      );
+      m.visible = false;
+      this.effectsGroup.add(m);
+      this.trailPool.push(m);
+    }
+
+    // Geometrías reutilizables para partículas, ondas y confeti 3D
+    this.geoSpark = new THREE.SphereGeometry(0.02, 6, 6);
+    this.geoRing = new THREE.RingGeometry(0.06, 0.095, 24);
+    this.geoRing.rotateX(-Math.PI / 2);
+    this.geoConfetti = new THREE.PlaneGeometry(0.09, 0.055);
+  }
+
+  /* ==================== API PÚBLICA Y CÁMARA 3D / 2D ==================== */
+
+  setWorld(world) {
+    this.world = world;
+    this.invalidateBoardCache();
+  }
+
+  setViewMode(mode) {
+    const next = mode === "2d" ? "2d" : "3d";
+    if (this.viewMode === next) return;
+    this.viewMode = next;
+    this._computeTargetCamera();
+  }
+
+  getViewMode() {
+    return this.viewMode;
+  }
+
+  setPerspectiveFlip(flipped) {
+    const next = Boolean(flipped);
+    if (this.flipPerspective !== next) {
+      this.flipPerspective = next;
+      this._refreshTeamColors();
+    }
+  }
+
+  invalidateBoardCache() {
+    this.builtFormation = null;
+  }
+
+  clearEffects() {
+    this.ballTrail = [];
+    for (const m of this.trailPool) m.visible = false;
+
+    for (const p of this.particles) this.effectsGroup.remove(p.mesh);
+    this.particles = [];
+
+    for (const r of this.impactRings) this.effectsGroup.remove(r.mesh);
+    this.impactRings = [];
+
+    for (const c of this.confetti) this.effectsGroup.remove(c.mesh);
+    this.confetti = [];
+
+    this.shakeTime = 0;
+    this.shakeAmp = 0;
+  }
+
+  resize(container, flipPerspective = false) {
+    this.flipPerspective = Boolean(flipPerspective);
+    this._refreshTeamColors();
+
+    const rect = container.getBoundingClientRect();
+    this.stageW = Math.max(260, Math.floor(rect.width));
+    this.stageH = Math.max(260, Math.floor(rect.height));
+
+    const isCoarsePhone =
+      typeof window !== "undefined" &&
+      window.matchMedia &&
+      window.matchMedia("(pointer: coarse)").matches &&
+      Math.min(window.screen.width, window.screen.height) <= 560;
+
+    const useVertical = isCoarsePhone || this.stageW < 720 || this.stageH > this.stageW * 1.12;
+    if (useVertical) {
+      this.orientation = this.flipPerspective ? "portrait-p2" : "portrait-p1";
     } else {
-      // Vidrio azul translúcido
-      const blueGlass = ctx.createRadialGradient(x - r * 0.28, y - r * 0.3, r * 0.1, x, y, r * 1.05);
-      blueGlass.addColorStop(0, "#97d8ff");
-      blueGlass.addColorStop(0.38, "#2e7bc4");
-      blueGlass.addColorStop(0.78, "#184678");
-      blueGlass.addColorStop(1, "#0d2644");
-      ctx.fillStyle = blueGlass;
-      ctx.fillRect(x - r, y - r, r * 2, r * 2);
-
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(ball.spinAngle * 0.8);
-      ctx.strokeStyle = "rgba(182, 232, 255, 0.42)";
-      ctx.lineWidth = Math.max(1.5, r * 0.28);
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      ctx.arc(Math.sin(ball.rollX * 0.4) * r * 0.14, Math.cos(ball.rollY * 0.4) * r * 0.14, r * 0.52, 0.3, 2.5);
-      ctx.stroke();
-      ctx.restore();
-
-      const caustic = ctx.createRadialGradient(x + r * 0.36, y + r * 0.42, 0.5, x + r * 0.36, y + r * 0.42, r * 0.65);
-      caustic.addColorStop(0, "rgba(148, 224, 255, 0.76)");
-      caustic.addColorStop(1, "rgba(148, 224, 255, 0)");
-      ctx.fillStyle = caustic;
-      ctx.fillRect(x - r, y - r, r * 2, r * 2);
+      this.orientation = this.flipPerspective ? "landscape-flipped" : "landscape";
     }
 
-    // Destellos especulares
-    ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
-    ctx.beginPath();
-    ctx.ellipse(x - r * 0.36, y - r * 0.38, r * 0.28, r * 0.17, -0.65, 0, Math.PI * 2);
-    ctx.fill();
+    this.renderer.setSize(this.stageW, this.stageH, false);
+    this.camera.aspect = this.stageW / this.stageH;
+    this.camera.updateProjectionMatrix();
 
-    ctx.fillStyle = "rgba(255, 255, 255, 0.52)";
-    ctx.beginPath();
-    ctx.arc(x - r * 0.14, y - r * 0.56, r * 0.08, 0, Math.PI * 2);
-    ctx.fill();
+    this._computeTargetCamera(true);
+  }
 
-    ctx.restore();
-
-    ctx.strokeStyle = "rgba(12, 18, 26, 0.48)";
-    ctx.lineWidth = Math.max(0.9, 1.1 * p.scale);
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.stroke();
+  _cameraBasisForOrientation() {
+    // Devuelve (backDir, upVec) en el plano XZ para que el encuadre sea libre de gimbal lock hasta 90°
+    if (this.orientation === "portrait-p1") {
+      return { backX: -1, backZ: 0, upX: 1, upZ: 0 };
+    }
+    if (this.orientation === "portrait-p2") {
+      return { backX: 1, backZ: 0, upX: -1, upZ: 0 };
+    }
+    if (this.orientation === "landscape-flipped") {
+      return { backX: 0, backZ: -1, upX: 0, upZ: 1 };
+    }
+    return { backX: 0, backZ: 1, upX: 0, upZ: -1 };
   }
 
   /**
-   * Dibuja la paletita artesanal de madera proyectada en 3D (o 2D) detrás de la polca.
+   * Calcula por búsqueda binaria la distancia exacta y el desplazamiento vertical de enfoque
+   * para que el tablero 3D completo quede centrado y sin recortes en cualquier pantalla.
    */
-  _drawWoodenPaddle3D(ctx, paddle, timeSec) {
-    const { bx, by, angle, power, strikeProgress = 0, alpha = 1, isStriking = false } = paddle;
+  _computeTargetCamera(snapImmediate = false) {
+    const is3D = this.viewMode === "3d";
+    const isVert = this.orientation === "portrait-p1" || this.orientation === "portrait-p2";
+    const elev = is3D ? THREE.MathUtils.degToRad(isVert ? 56 : 58) : Math.PI * 0.5;
+    this.targetElevation = elev;
+
+    const { backX, backZ, upX, upZ } = this._cameraBasisForOrientation();
+    const hw = BOARD_W_3D * 0.5 + 0.14;
+    const hh = BOARD_H_3D * 0.5 + 0.14;
+    const corners = [
+      new THREE.Vector3(-hw, -SLAB_THICKNESS, -hh),
+      new THREE.Vector3(hw, -SLAB_THICKNESS, -hh),
+      new THREE.Vector3(-hw, -SLAB_THICKNESS, hh),
+      new THREE.Vector3(hw, -SLAB_THICKNESS, hh),
+      new THREE.Vector3(-hw, POST_HEIGHT + 0.08, -hh),
+      new THREE.Vector3(hw, POST_HEIGHT + 0.08, -hh),
+      new THREE.Vector3(-hw, POST_HEIGHT + 0.08, hh),
+      new THREE.Vector3(hw, POST_HEIGHT + 0.08, hh)
+    ];
+
+    const testCam = this.camera.clone();
+    testCam.up.set(upX, 0, upZ);
+
+    const measureBounds = (dist, focusOff) => {
+      const cosE = Math.cos(elev);
+      const sinE = Math.sin(elev);
+      const tx = backX * focusOff;
+      const tz = backZ * focusOff;
+      testCam.position.set(tx + backX * dist * cosE, dist * sinE, tz + backZ * dist * cosE);
+      testCam.lookAt(tx, 0, tz);
+      testCam.updateMatrixWorld();
+
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (let i = 0; i < corners.length; i++) {
+        const p = corners[i].clone().project(testCam);
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+      return { minX, maxX, minY, maxY, spanX: maxX - minX, spanY: maxY - minY };
+    };
+
+    // 1. Búsqueda binaria de distancia para encuadrar con margen limpio (~91% del viewport)
+    let lo = 6;
+    let hi = 36;
+    const targetFill = 1.82; // en NDC (-1..1 = 2.0) -> 91%
+    for (let iter = 0; iter < 15; iter++) {
+      const mid = (lo + hi) * 0.5;
+      const b = measureBounds(mid, 0);
+      if (Math.max(b.spanX, b.spanY) > targetFill) lo = mid;
+      else hi = mid;
+    }
+    const bestDist = hi;
+
+    // 2. Pequeño ajuste de enfoque para centrar verticalmente el trapecio 3D en pantalla
+    let bestOffset = 0;
+    if (is3D) {
+      let oLo = -1.2;
+      let oHi = 1.2;
+      for (let iter = 0; iter < 12; iter++) {
+        const oMid = (oLo + oHi) * 0.5;
+        const b = measureBounds(bestDist, oMid);
+        const centerY = (b.minY + b.maxY) * 0.5;
+        if (centerY > 0) oHi = oMid;
+        else oLo = oMid;
+      }
+      bestOffset = (oLo + oHi) * 0.5;
+    }
+
+    this.targetCamDist = bestDist;
+    this.targetFocusOffset = bestOffset;
+
+    if (snapImmediate) {
+      this.camElevation = this.targetElevation;
+      this.camDist = this.targetCamDist;
+      this.camFocusOffset = this.targetFocusOffset;
+      this._applyCameraPose(0, 0);
+    }
+  }
+
+  _applyCameraPose(shakeX, shakeZ) {
+    const { backX, backZ, upX, upZ } = this._cameraBasisForOrientation();
+    const cosE = Math.cos(this.camElevation);
+    const sinE = Math.sin(this.camElevation);
+    const tx = backX * this.camFocusOffset + shakeX;
+    const tz = backZ * this.camFocusOffset + shakeZ;
+
+    this.camera.up.set(upX, 0, upZ);
+    this.camera.position.set(
+      tx + backX * this.camDist * cosE,
+      this.camDist * sinE,
+      tz + backZ * this.camDist * cosE
+    );
+    this.camera.lookAt(tx, 0, tz);
+    this.camera.updateMatrixWorld();
+  }
+
+  /* ==================== RAYCASTING EXACTO (MOUSE / TOUCH -> 2D LÓGICO) ==================== */
+
+  clientToLogical(clientX, clientY) {
+    const rect = this.canvas.getBoundingClientRect();
+    const u = (clientX - rect.left) / (rect.width || 1);
+    const v = (clientY - rect.top) / (rect.height || 1);
+
+    this._ndc.set(u * 2 - 1, -(v * 2 - 1));
+    this.raycaster.setFromCamera(this._ndc, this.camera);
+    const hit = this.raycaster.ray.intersectPlane(this.boardPlane, this._hitPoint);
+    if (!hit) {
+      return { x: BOARD.CENTER_X, y: BOARD.CENTER_Y };
+    }
+    return toLogical(this._hitPoint.x, this._hitPoint.z);
+  }
+
+  screenDistToBall(clientX, clientY, ball) {
+    const rect = this.canvas.getBoundingClientRect();
+    const sx = clientX - rect.left;
+    const sy = clientY - rect.top;
+
+    this._projVec.set(toWorldX(ball.x), BALL_R, toWorldZ(ball.y)).project(this.camera);
+    const bx = (this._projVec.x * 0.5 + 0.5) * rect.width;
+    const by = (-this._projVec.y * 0.5 + 0.5) * rect.height;
+    return Math.hypot(sx - bx, sy - by);
+  }
+
+  /* ==================== EFECTOS 3D ("JUICE") ==================== */
+
+  spawnImpactParticles(x, y, kind = "nail", intensity = 0.6) {
+    const wx = toWorldX(x);
+    const wz = toWorldZ(y);
+    const count = kind === "paddle" ? 6 : Math.max(3, Math.round(intensity * 7));
+    const colorHex =
+      kind === "nail" || kind === "post" ? 0xfff1cc : kind === "string" ? 0xf8f4ea : 0xe4be88;
+
+    for (let i = 0; i < count; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 0.9 });
+      const mesh = new THREE.Mesh(this.geoSpark, mat);
+      mesh.position.set(wx, BALL_R + 0.02, wz);
+      this.effectsGroup.add(mesh);
+
+      const ang = Math.random() * Math.PI * 2;
+      const spd = (0.55 + Math.random() * 1.55) * intensity;
+      this.particles.push({
+        mesh,
+        mat,
+        vx: Math.cos(ang) * spd,
+        vy: 0.7 + Math.random() * 1.1 * intensity,
+        vz: Math.sin(ang) * spd,
+        life: 0.24 + Math.random() * 0.18,
+        maxLife: 0.42
+      });
+    }
+
+    // Onda / destello metálico 3D al chocar fuerte contra clavo o poste
+    if ((kind === "nail" || kind === "post") && intensity >= 0.34) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xfff6d8,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      const mesh = new THREE.Mesh(this.geoRing, mat);
+      mesh.position.set(wx, BALL_R + 0.02, wz);
+      this.effectsGroup.add(mesh);
+
+      this.impactRings.push({
+        mesh,
+        mat,
+        life: 0,
+        maxLife: 0.28,
+        maxScale: 1.8 + intensity * 2.2
+      });
+    }
+  }
+
+  triggerGoalCelebration(scoredBy, goalX, goalY) {
+    this.shakeDuration = 0.38;
+    this.shakeTime = this.shakeDuration;
+    this.shakeAmp = 0.11;
+
+    const scoredIsBlue = this.flipPerspective ? scoredBy === 2 : scoredBy === 1;
+    const palette = scoredIsBlue
+      ? [0x2368b0, 0x4da3f5, 0x9ad0ff, 0xfffdf7, 0xf5c542]
+      : [0xc93d30, 0xf26355, 0xff9e94, 0xfffdf7, 0xf5c542];
+
+    const ox = toWorldX(goalX || BOARD.CENTER_X);
+    const oz = toWorldZ(goalY || BOARD.CENTER_Y);
+
+    for (let i = 0; i < 68; i++) {
+      const mat = new THREE.MeshStandardMaterial({
+        color: palette[i % palette.length],
+        roughness: 0.45,
+        metalness: 0.1,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 1
+      });
+      const mesh = new THREE.Mesh(this.geoConfetti, mat);
+      mesh.position.set(
+        ox + (Math.random() - 0.5) * 0.65,
+        0.25 + Math.random() * 0.35,
+        oz + (Math.random() - 0.5) * 1.15
+      );
+      mesh.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
+      this.effectsGroup.add(mesh);
+
+      const ang = Math.random() * Math.PI * 2;
+      const spd = 0.65 + Math.random() * 2.8;
+      this.confetti.push({
+        mesh,
+        mat,
+        vx: Math.cos(ang) * spd,
+        vy: 1.7 + Math.random() * 2.3,
+        vz: Math.sin(ang) * spd,
+        rx: (Math.random() - 0.5) * 11,
+        ry: (Math.random() - 0.5) * 11,
+        rz: (Math.random() - 0.5) * 11,
+        life: 1.8 + Math.random() * 0.9,
+        maxLife: 2.7
+      });
+    }
+  }
+
+  recordBallTrail(x, y, speed) {
+    if (speed < 480) return;
+    const strength = Math.min(1, (speed - 480) / 820);
+    this.ballTrail.push({
+      wx: toWorldX(x),
+      wz: toWorldZ(y),
+      strength,
+      life: 0.19,
+      maxLife: 0.19
+    });
+    if (this.ballTrail.length > this.trailPool.length) {
+      this.ballTrail.shift();
+    }
+  }
+
+  clearBallTrail() {
+    this.ballTrail = [];
+    for (const m of this.trailPool) m.visible = false;
+  }
+
+  updateParticles(dt) {
+    // Interpolación suave de la cámara al alternar 3D <-> 2D
+    const camLerp = 1 - Math.exp(-9.5 * dt);
+    this.camElevation = THREE.MathUtils.lerp(this.camElevation, this.targetElevation, camLerp);
+    this.camDist = THREE.MathUtils.lerp(this.camDist, this.targetCamDist, camLerp);
+    this.camFocusOffset = THREE.MathUtils.lerp(this.camFocusOffset, this.targetFocusOffset, camLerp);
+
+    // Chispas 3D
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.mesh.position.x += p.vx * dt;
+      p.mesh.position.y = Math.max(0.02, p.mesh.position.y + p.vy * dt);
+      p.mesh.position.z += p.vz * dt;
+      p.vy -= 3.2 * dt;
+      p.vx *= Math.exp(-5.5 * dt);
+      p.vz *= Math.exp(-5.5 * dt);
+      p.life -= dt;
+      const frac = Math.max(0, p.life / p.maxLife);
+      p.mat.opacity = frac;
+      p.mesh.scale.setScalar(0.4 + frac * 0.7);
+      if (p.life <= 0) {
+        this.effectsGroup.remove(p.mesh);
+        p.mat.dispose();
+        this.particles.splice(i, 1);
+      }
+    }
+
+    // Ondas metálicas 3D
+    for (let i = this.impactRings.length - 1; i >= 0; i--) {
+      const r = this.impactRings[i];
+      r.life += dt;
+      const u = Math.min(1, r.life / r.maxLife);
+      const ease = 1 - Math.pow(1 - u, 2.4);
+      r.mesh.scale.setScalar(0.6 + r.maxScale * ease);
+      r.mat.opacity = (1 - u) * 0.82;
+      if (r.life >= r.maxLife) {
+        this.effectsGroup.remove(r.mesh);
+        r.mat.dispose();
+        this.impactRings.splice(i, 1);
+      }
+    }
+
+    // Estela de la polca
+    for (let i = this.ballTrail.length - 1; i >= 0; i--) {
+      this.ballTrail[i].life -= dt;
+      if (this.ballTrail[i].life <= 0) this.ballTrail.splice(i, 1);
+    }
+
+    // Confeti 3D con gravedad y rotación
+    for (let i = this.confetti.length - 1; i >= 0; i--) {
+      const c = this.confetti[i];
+      c.mesh.position.x += c.vx * dt;
+      c.mesh.position.y += c.vy * dt;
+      c.mesh.position.z += c.vz * dt;
+      c.vy -= 3.6 * dt;
+
+      if (c.mesh.position.y < 0.015) {
+        c.mesh.position.y = 0.015;
+        c.vy = 0;
+        c.vx *= 0.82;
+        c.vz *= 0.82;
+        c.mesh.rotation.x = Math.PI / 2;
+      } else {
+        c.vx *= Math.exp(-1.5 * dt);
+        c.vz *= Math.exp(-1.5 * dt);
+        c.mesh.rotation.x += c.rx * dt;
+        c.mesh.rotation.y += c.ry * dt;
+        c.mesh.rotation.z += c.rz * dt;
+      }
+
+      c.life -= dt;
+      c.mat.opacity = Math.min(1, c.life / 0.55);
+      if (c.life <= 0) {
+        this.effectsGroup.remove(c.mesh);
+        c.mat.dispose();
+        this.confetti.splice(i, 1);
+      }
+    }
+
+    if (this.shakeTime > 0) {
+      this.shakeTime = Math.max(0, this.shakeTime - dt);
+    }
+  }
+
+  /* ==================== RENDER FRAME A FRAME ==================== */
+
+  render(state) {
+    if (!this.world) return;
+
+    if (this.builtFormation !== this.world.formationKey) {
+      this._buildNails();
+    }
+
+    const snap = state.replaySnapshot || null;
+
+    // 1. Cámara con micro-vibración en gol
+    let shakeX = 0;
+    let shakeZ = 0;
+    if (this.shakeTime > 0 && !snap) {
+      const k = this.shakeTime / this.shakeDuration;
+      const amp = this.shakeAmp * k * k;
+      shakeX = (Math.random() - 0.5) * 2 * amp;
+      shakeZ = (Math.random() - 0.5) * 2 * amp;
+    }
+    this._applyCameraPose(shakeX, shakeZ);
+
+    // 2. Actualizar polca 3D (posición, material elegido y rodamiento físico real)
+    const bx = snap ? snap.bx : this.world.ball.x;
+    const by = snap ? snap.by : this.world.ball.y;
+    const style = state.marbleStyle || "glass-blue";
+    if (this.currentMarbleStyle !== style && this.marbleMaterials[style]) {
+      this.ballMesh.material = this.marbleMaterials[style];
+      this.currentMarbleStyle = style;
+    }
+
+    const dx = (bx - this.lastBallX) * S;
+    const dz = (by - this.lastBallY) * S;
+    const moveDist = Math.hypot(dx, dz);
+    if (moveDist > 0.0001 && moveDist < 2.0) {
+      // Eje perpendicular al desplazamiento en el plano XZ -> rodamiento físico exacto
+      this._rollAxis.set(dz / moveDist, 0, -dx / moveDist);
+      this._rollQuat.setFromAxisAngle(this._rollAxis, moveDist / BALL_R);
+      this.ballMesh.quaternion.premultiply(this._rollQuat);
+    }
+    this.lastBallX = bx;
+    this.lastBallY = by;
+    this.ballMesh.position.set(toWorldX(bx), BALL_R, toWorldZ(by));
+
+    // 3. Actualizar hilos elásticos 3D y mallas de los arcos
+    const stringStates = snap ? snap.strings : this.world.strings;
+    for (let i = 0; i < this.stringMeshes.length; i++) {
+      const item = this.stringMeshes[i];
+      const st = stringStates[i] || item.seg;
+      if ((st.vibAmp || 0) > 0.05 || item.ribbon.dirty || snap) {
+        this._updateStringGeometry(item.ribbon, item.seg, st, STRING_Y);
+        item.ribbon.dirty = (st.vibAmp || 0) > 0.05;
+      }
+    }
+
+    const netStates = snap ? snap.nets : this.world.netSegments;
+    for (let i = 0; i < this.netWalls.length; i++) {
+      const entry = this.netWalls[i];
+      const st = netStates[i] || entry.seg;
+      if ((st.vibAmp || 0) > 0.05 || entry.topCord.dirty || snap) {
+        this._updateNetWallGeometry(entry, st);
+        entry.topCord.dirty = (st.vibAmp || 0) > 0.05;
+      }
+    }
+
+    // 4. Actualizar estela de velocidad
+    const trailColor =
+      style === "chrome-steel" ? 0xe0e8f0 : style === "classic-marble" ? 0xf2e2ba : 0x7ec8ff;
+    for (let i = 0; i < this.trailPool.length; i++) {
+      const m = this.trailPool[i];
+      const tr = !snap && i < this.ballTrail.length ? this.ballTrail[i] : null;
+      if (tr) {
+        const frac = Math.max(0, tr.life / tr.maxLife);
+        m.visible = true;
+        m.position.set(tr.wx, BALL_R * 0.85, tr.wz);
+        m.scale.setScalar(0.45 + frac * 0.55);
+        m.material.color.setHex(trailColor);
+        m.material.opacity = frac * tr.strength * 0.28;
+      } else {
+        m.visible = false;
+      }
+    }
+
+    // 5. Anillo de turno listo
+    if (!snap && state.showReadyRing && !state.aim?.active) {
+      const pulse = 0.5 + 0.5 * Math.sin((state.timeSec || 0) * 4.2);
+      const isBlueTurn = this.flipPerspective ? state.currentTurn === 2 : state.currentTurn === 1;
+      this.readyRing.visible = true;
+      this.readyRing.position.set(toWorldX(bx), 0.014, toWorldZ(by));
+      this.readyRing.scale.setScalar(0.95 + pulse * 0.14);
+      this.readyRing.material.color.setHex(isBlueTurn ? 0x3894f0 : 0xe85244);
+      this.readyRing.material.opacity = 0.42 + pulse * 0.36;
+    } else {
+      this.readyRing.visible = false;
+    }
+
+    // 6. Guía de puntería sobre el plano de la cancha
+    this._updateAimGuide(snap ? null : state.aim, state.aimGuideMode || "short");
+
+    // 7. Paletita de madera 3D
+    const paddle = snap ? snap.paddle : state.paddle;
+    this._updatePaddle3D(paddle, state.timeSec || 0);
+
+    // 8. Renderizar escena WebGL
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  _updateAimGuide(aim, mode) {
+    let dotIdx = 0;
+    this.aimHitRing.visible = false;
+
+    if (aim && aim.active && aim.power >= 0.03 && mode !== "none") {
+      const pred = this.world.predictAimPath(aim.angle, aim.power, mode);
+      if (pred) {
+        for (const seg of pred.segments) {
+          const dist = Math.hypot(seg.x2 - seg.x1, seg.y2 - seg.y1);
+          const spacing = seg.isBounce ? 14 : 13;
+          const count = Math.max(2, Math.floor(dist / spacing));
+          const baseAlpha = seg.isBounce ? 0.58 : 0.9;
+
+          for (let i = 1; i <= count && dotIdx < this.aimDotPool.length; i++) {
+            const t = i / count;
+            const lx = seg.x1 + (seg.x2 - seg.x1) * t;
+            const ly = seg.y1 + (seg.y2 - seg.y1) * t;
+            const m = this.aimDotPool[dotIdx++];
+            m.visible = true;
+            m.position.set(toWorldX(lx), 0.015, toWorldZ(ly));
+            m.scale.setScalar(seg.isBounce ? 0.85 : 1.05 - t * 0.25);
+            m.material.opacity = baseAlpha * (1 - t * 0.6);
+          }
+        }
+
+        if (mode === "full" && pred.hitPoint) {
+          this.aimHitRing.visible = true;
+          this.aimHitRing.position.set(toWorldX(pred.hitPoint.x), 0.016, toWorldZ(pred.hitPoint.y));
+        }
+      }
+    }
+
+    for (let i = dotIdx; i < this.aimDotPool.length; i++) {
+      this.aimDotPool[i].visible = false;
+    }
+  }
+
+  _updatePaddle3D(paddle, timeSec) {
+    if (!paddle || !paddle.visible) {
+      this.paddleGroup.visible = false;
+      this.powerArcGroup.visible = false;
+      return;
+    }
+
+    const { bx, by, angle, power, strikeProgress = 0, isStriking = false } = paddle;
     const clampedP = Math.max(0, Math.min(1, power));
 
-    const pullback = 18 + Math.pow(clampedP, 0.92) * 78;
+    const pullback = (18 + Math.pow(clampedP, 0.92) * 78) * S;
     let currentDist = pullback;
     if (isStriking) {
       const hitT = Math.min(1, strikeProgress / 0.55);
       const eased = hitT * hitT;
-      currentDist = pullback * (1 - eased) + (BOARD.BALL_RADIUS + 1) * eased;
+      currentDist = pullback * (1 - eased) + (BALL_R + 0.01) * eased;
       if (strikeProgress > 0.55) {
         const followT = (strikeProgress - 0.55) / 0.45;
-        currentDist = BOARD.BALL_RADIUS + 1 - followT * 5;
+        currentDist = BALL_R + 0.01 - followT * 0.05;
       }
     }
 
@@ -1643,198 +1714,47 @@ export class BoardRenderer {
     let jitterPerp = 0;
     if (!isStriking && clampedP > 0.8) {
       const strain = (clampedP - 0.8) / 0.2;
-      const amp = strain * 2.4;
+      const amp = strain * 0.024;
       jitterAxial = Math.sin(timeSec * 68) * amp * 0.6;
       jitterPerp = Math.cos(timeSec * 82) * amp;
     }
 
     const dirX = Math.cos(angle);
-    const dirY = Math.sin(angle);
-    const perpX = -dirY;
-    const perpY = dirX;
+    const dirZ = Math.sin(angle);
+    const perpX = -dirZ;
+    const perpZ = dirX;
 
-    // Función auxiliar: convierte coordenadas locales de la paletita (u = eje tiro, v = lateral) a pantalla
-    const ptAt = (u, v, z) => {
-      const dist = -currentDist + jitterAxial + u;
-      const lat = jitterPerp + v;
-      const lx = bx + dirX * dist + perpX * lat;
-      const ly = by + dirY * dist + perpY * lat;
-      return this.projectLogical(lx, ly, z);
-    };
+    const wx = toWorldX(bx) - dirX * (currentDist - jitterAxial) + perpX * jitterPerp;
+    const wz = toWorldZ(by) - dirZ * (currentDist - jitterAxial) + perpZ * jitterPerp;
 
-    ctx.save();
-    ctx.globalAlpha = alpha;
+    this.paddleGroup.visible = true;
+    this.paddleGroup.position.set(wx, PADDLE_Y, wz);
+    // En XZ de Three.js, rotation.y = -angle alinea +X local con (cos(angle), 0, sin(angle))
+    this.paddleGroup.rotation.y = -angle;
 
-    // Arco indicador discreto de potencia sobre la madera detrás de la polca
+    // Arco indicador de potencia detrás de la polca
     if (!isStriking && clampedP > 0.04) {
-      const arcR = BOARD.BALL_RADIUS + 12;
+      this.powerArcGroup.visible = true;
+      const arcR = BALL_R + 0.12;
       const halfSweep = 0.68;
-      const drawArc = (sweep, stroke, width) => {
-        ctx.strokeStyle = stroke;
-        ctx.lineWidth = width;
-        ctx.lineCap = "round";
-        ctx.beginPath();
-        const steps = 14;
-        for (let i = 0; i <= steps; i++) {
-          const a = angle + Math.PI - sweep + (2 * sweep * i) / steps;
-          const p = this.projectLogical(bx + Math.cos(a) * arcR, by + Math.sin(a) * arcR, 2);
-          if (i === 0) ctx.moveTo(p.x, p.y);
-          else ctx.lineTo(p.x, p.y);
-        }
-        ctx.stroke();
-      };
+      const activeCount = Math.max(1, Math.round(clampedP * this.powerArcDots.length));
+      const fillHex = clampedP > 0.84 ? 0xe35a3e : clampedP > 0.5 ? 0xe6ad44 : 0xf6ebd4;
+      const bwx = toWorldX(bx);
+      const bwz = toWorldZ(by);
 
-      const baseScale = this.projectLogical(bx, by, 2).scale;
-      drawArc(halfSweep, "rgba(255, 248, 234, 0.24)", Math.max(2.5, 3.6 * baseScale));
-      const fillColor =
-        clampedP > 0.84 ? "#e35a3e" : clampedP > 0.5 ? "#e6ad44" : "#f2e8d2";
-      drawArc(halfSweep * clampedP, fillColor, Math.max(2.8, 4.0 * baseScale));
-    }
-
-    // Contorno en coordenadas locales (u <= 0 detrás de la polca, v lateral)
-    const len = 78;
-    const headHalfW = 14.5;
-    const handleHalfW = 7.5;
-    const outlineLocal = [
-      [1, -headHalfW + 3],
-      [2, 0],
-      [1, headHalfW - 3],
-      [-5, headHalfW],
-      [-20, headHalfW - 1.5],
-      [-34, handleHalfW],
-      [-len + handleHalfW, handleHalfW],
-      [-len, handleHalfW * 0.55],
-      [-len, -handleHalfW * 0.55],
-      [-len + handleHalfW, -handleHalfW],
-      [-34, -handleHalfW],
-      [-20, -(headHalfW - 1.5)],
-      [-5, -headHalfW]
-    ];
-
-    const traceProjectedPoly = (z, offsetPxX = 0, offsetPxY = 0) => {
-      ctx.beginPath();
-      for (let i = 0; i < outlineLocal.length; i++) {
-        const p = ptAt(outlineLocal[i][0], outlineLocal[i][1], z);
-        if (i === 0) ctx.moveTo(p.x + offsetPxX, p.y + offsetPxY);
-        else ctx.lineTo(p.x + offsetPxX, p.y + offsetPxY);
+      for (let i = 0; i < this.powerArcDots.length; i++) {
+        const dot = this.powerArcDots[i];
+        const frac = i / (this.powerArcDots.length - 1) - 0.5;
+        const a = angle + Math.PI + frac * 2 * halfSweep;
+        dot.position.set(bwx + Math.cos(a) * arcR, 0.016, bwz + Math.sin(a) * arcR);
+        const distFromMid = Math.abs(i - (this.powerArcDots.length - 1) * 0.5);
+        const threshold = (activeCount - 1) * 0.5;
+        const isLit = distFromMid <= threshold + 0.15;
+        dot.material.color.setHex(isLit ? fillHex : 0xffffff);
+        dot.material.opacity = isLit ? 0.92 : 0.22;
       }
-      ctx.closePath();
-    };
-
-    // Sombra de la paletita sobre la cancha (z = 0)
-    traceProjectedPoly(0, 4, 6);
-    ctx.fillStyle = "rgba(12, 16, 8, 0.34)";
-    ctx.fill();
-
-    // Canto inferior 3D de la madera de la paletita
-    if (this.viewMode === "3d") {
-      traceProjectedPoly(HEIGHT.PADDLE - 4);
-      ctx.fillStyle = "#8a5c30";
-      ctx.fill();
-    }
-
-    // Cara superior de madera artesanal
-    const pTail = ptAt(-len, 0, HEIGHT.PADDLE);
-    const pHead = ptAt(0, 0, HEIGHT.PADDLE);
-    const woodGrad = ctx.createLinearGradient(pTail.x, pTail.y, pHead.x, pHead.y);
-    woodGrad.addColorStop(0, "#cfa26b");
-    woodGrad.addColorStop(0.45, "#e7c694");
-    woodGrad.addColorStop(0.78, "#dab07a");
-    woodGrad.addColorStop(1, "#be8d56");
-
-    traceProjectedPoly(HEIGHT.PADDLE);
-    ctx.fillStyle = woodGrad;
-    ctx.fill();
-
-    // Banda decorativa pintada en el mango
-    ctx.save();
-    traceProjectedPoly(HEIGHT.PADDLE);
-    ctx.clip();
-    const b1 = ptAt(-len + 14, -handleHalfW - 2, HEIGHT.PADDLE);
-    const b2 = ptAt(-len + 20, -handleHalfW - 2, HEIGHT.PADDLE);
-    const b3 = ptAt(-len + 20, handleHalfW + 2, HEIGHT.PADDLE);
-    const b4 = ptAt(-len + 14, handleHalfW + 2, HEIGHT.PADDLE);
-    ctx.fillStyle = "rgba(35, 104, 176, 0.55)";
-    ctx.beginPath();
-    ctx.moveTo(b1.x, b1.y);
-    ctx.lineTo(b2.x, b2.y);
-    ctx.lineTo(b3.x, b3.y);
-    ctx.lineTo(b4.x, b4.y);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-
-    traceProjectedPoly(HEIGHT.PADDLE);
-    ctx.strokeStyle = "#774e26";
-    ctx.lineWidth = Math.max(1.0, 1.4 * pHead.scale);
-    ctx.stroke();
-
-    ctx.restore();
-  }
-
-  /* ==================== ONDAS METÁLICAS, CHISPAS Y CONFETI ==================== */
-
-  _drawImpactRings(ctx) {
-    for (let i = 0; i < this.impactRings.length; i++) {
-      const ring = this.impactRings[i];
-      const u = ring.life / ring.maxLife;
-      const ease = 1 - Math.pow(1 - u, 2.5);
-      const p = this.projectLogical(ring.x, ring.y, ring.z);
-      const rad = (5 + ring.maxR * ease) * p.scale;
-      const alpha = (1 - u) * (0.48 + ring.intensity * 0.42);
-
-      ctx.save();
-      // Onda metálica expansiva
-      ctx.strokeStyle = `rgba(255, 246, 214, ${alpha})`;
-      ctx.lineWidth = Math.max(1, (2.6 - u * 1.8) * p.scale);
-      ctx.beginPath();
-      ctx.ellipse(p.x, p.y, rad, rad * (this.viewMode === "3d" ? this.cosTilt : 1), 0, 0, Math.PI * 2);
-      ctx.stroke();
-
-      // Destello estelar muy breve en el primer instante del impacto
-      if (u < 0.45) {
-        const starAlpha = (1 - u / 0.45) * 0.78;
-        const arm = (7 + ring.intensity * 8) * p.scale;
-        ctx.strokeStyle = `rgba(255, 253, 240, ${starAlpha})`;
-        ctx.lineWidth = Math.max(1, 1.6 * p.scale);
-        ctx.beginPath();
-        ctx.moveTo(p.x - arm, p.y);
-        ctx.lineTo(p.x + arm, p.y);
-        ctx.moveTo(p.x, p.y - arm);
-        ctx.lineTo(p.x, p.y + arm);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-  }
-
-  _drawParticles(ctx) {
-    for (let i = 0; i < this.particles.length; i++) {
-      const p = this.particles[i];
-      const pp = this.projectLogical(p.x, p.y, p.z);
-      const alpha = Math.max(0, p.life / p.maxLife);
-      ctx.fillStyle = p.color;
-      ctx.globalAlpha = alpha * 0.85;
-      ctx.beginPath();
-      ctx.arc(pp.x, pp.y, p.r * (0.5 + alpha * 0.5) * pp.scale, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-  }
-
-  _drawConfetti(ctx) {
-    for (let i = 0; i < this.confetti.length; i++) {
-      const c = this.confetti[i];
-      const p = this.projectLogical(c.x, c.y, c.z);
-      const alpha = Math.min(1, c.life / 0.5);
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.translate(p.x, p.y);
-      ctx.rotate(c.rot);
-      const scaleY = 0.35 + 0.65 * Math.abs(Math.cos(c.rot * 1.4));
-      ctx.fillStyle = c.color;
-      ctx.fillRect(-c.w * 0.5 * p.scale, -c.h * 0.5 * scaleY * p.scale, c.w * p.scale, c.h * scaleY * p.scale);
-      ctx.restore();
+    } else {
+      this.powerArcGroup.visible = false;
     }
   }
 }
