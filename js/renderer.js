@@ -22,10 +22,10 @@ const BOARD_W_3D = BOARD.W * S;
 const BOARD_H_3D = BOARD.H * S;
 const SLAB_THICKNESS = 0.36;
 const FRAME_RISE = 0.085;
-const NAIL_HEIGHT = 0.26;
-const POST_HEIGHT = 0.29;
-const NET_BACK_HEIGHT = 0.26;
-const STRING_Y = 0.135;
+const NAIL_HEIGHT = 0.34;
+const POST_HEIGHT = 0.38;
+const NET_BACK_HEIGHT = 0.33;
+const STRING_Y = 0.18;
 const STICK_LEN = 1.22; // ~56% más largo y esbelto (proporción real de palito de helado en perspectiva 3D)
 const STICK_WIDTH = 0.125;
 const STICK_THICK = 0.017;
@@ -313,6 +313,9 @@ export class BoardRenderer {
       depthWrite: false
     });
 
+    // Textura sutil de micro-marcas de martillo/uso para la parte superior de las cabezas de clavo
+    this.texNailHeadBump = this._createNailHeadBumpTexture();
+
     // Pool de materiales metálicos con pátina y micro-variación real de roughness (0.28..0.48) y tinte envejecido
     const nailPatinaSpecs = [
       { color: 0xe0e5ea, roughness: 0.28, metalness: 0.88, env: 1.25 },
@@ -330,6 +333,8 @@ export class BoardRenderer {
           color: sp.color,
           metalness: sp.metalness,
           roughness: sp.roughness,
+          bumpMap: this.texNailHeadBump,
+          bumpScale: 0.0045,
           envMapIntensity: sp.env
         })
     );
@@ -354,17 +359,17 @@ export class BoardRenderer {
     });
 
     this.matTeamBlue = new THREE.MeshStandardMaterial({
-      color: 0x1e6ec4,
-      roughness: 0.38,
+      color: 0x2277d4,
+      roughness: 0.36,
       metalness: 0.14,
-      envMapIntensity: 0.95
+      envMapIntensity: 0.98
     });
 
     this.matTeamRed = new THREE.MeshStandardMaterial({
-      color: 0xd4382a,
-      roughness: 0.38,
+      color: 0xdc3b2c,
+      roughness: 0.36,
       metalness: 0.14,
-      envMapIntensity: 0.95
+      envMapIntensity: 0.98
     });
 
     // Textura de pátina suave para zonas de apoyo de manos y esquinas del marco
@@ -785,6 +790,49 @@ export class BoardRenderer {
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
+  }
+
+  /**
+   * Relieve sutil de golpes de martillo y textura estriada clásica de cabeza de clavo de carpintería.
+   */
+  _createNailHeadBumpTexture() {
+    const s = 64;
+    const c = document.createElement("canvas");
+    c.width = s;
+    c.height = s;
+    const ctx = c.getContext("2d");
+    const rand = mulberry32(55123);
+
+    ctx.fillStyle = "#888888";
+    ctx.fillRect(0, 0, s, s);
+
+    // Finísima textura cruzada típica de la cabeza de clavo de acero + micro-marcas de martillo
+    ctx.strokeStyle = "rgba(40, 40, 40, 0.28)";
+    ctx.lineWidth = 1;
+    for (let i = 4; i < s; i += 7) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i, s);
+      ctx.moveTo(0, i);
+      ctx.lineTo(s, i);
+      ctx.stroke();
+    }
+
+    // Ligeras mellas e imperfecciones de golpe de martillo
+    for (let i = 0; i < 14; i++) {
+      const mx = rand() * s;
+      const my = rand() * s;
+      const mr = 2 + rand() * 5;
+      const g = ctx.createRadialGradient(mx, my, 0, mx, my, mr);
+      g.addColorStop(0, rand() > 0.5 ? "rgba(210, 210, 210, 0.36)" : "rgba(50, 50, 50, 0.4)");
+      g.addColorStop(1, "rgba(136, 136, 136, 0)");
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(mx, my, mr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    return new THREE.CanvasTexture(c);
   }
 
   /**
@@ -2486,12 +2534,13 @@ export class BoardRenderer {
   _buildPerimeterAndGoals() {
     this.goalPostRings = [];
 
-    // 1. Postes perimetrales con pátina individual y halo sutil de desgaste en la madera
-    const shaftGeo = new THREE.CylinderGeometry(0.04, 0.044, POST_HEIGHT, 12);
-    const headGeo = new THREE.CylinderGeometry(0.106, 0.102, 0.032, 18);
-    const wrapGeo = new THREE.TorusGeometry(0.052, 0.015, 8, 16);
-    const ringGeo = new THREE.CylinderGeometry(0.126, 0.132, 0.02, 18);
-    const postWearGeo = new THREE.CircleGeometry(0.19, 16);
+    // 1. Clavos perimetrales estilizados de carpintería (vástago esbelto, cuello cónico y cabeza compacta)
+    const shaftGeo = new THREE.CylinderGeometry(0.031, 0.035, POST_HEIGHT, 12);
+    const neckGeo = new THREE.CylinderGeometry(0.05, 0.031, 0.024, 14);
+    const headGeo = new THREE.CylinderGeometry(0.071, 0.067, 0.017, 18);
+    const wrapGeo = new THREE.TorusGeometry(0.042, 0.013, 8, 16);
+    const ringGeo = new THREE.CylinderGeometry(0.088, 0.092, 0.014, 18);
+    const postWearGeo = new THREE.CircleGeometry(0.14, 16);
     postWearGeo.rotateX(-Math.PI / 2);
 
     const postRand = mulberry32(4177);
@@ -2510,8 +2559,16 @@ export class BoardRenderer {
       shaft.receiveShadow = true;
       grp.add(shaft);
 
+      const neck = new THREE.Mesh(neckGeo, this.nailShaftPool[pIdx]);
+      neck.position.y = POST_HEIGHT - 0.014;
+      neck.castShadow = true;
+      grp.add(neck);
+
       const head = new THREE.Mesh(headGeo, this.nailMetalPool[pIdx]);
       head.position.y = POST_HEIGHT;
+      head.rotation.y = postRand() * Math.PI * 2;
+      head.rotation.x = (postRand() - 0.5) * 0.035;
+      head.rotation.z = (postRand() - 0.5) * 0.035;
       head.castShadow = true;
       grp.add(head);
 
@@ -2522,7 +2579,7 @@ export class BoardRenderer {
 
       if (p.isGoalPost) {
         const ring = new THREE.Mesh(ringGeo, p.goalSide === 1 ? this.matTeamBlue : this.matTeamRed);
-        ring.position.y = 0.01;
+        ring.position.y = 0.007;
         ring.receiveShadow = true;
         grp.add(ring);
         this.goalPostRings.push({ mesh: ring, goalSide: p.goalSide });
@@ -2531,9 +2588,9 @@ export class BoardRenderer {
       this.scene.add(grp);
     }
 
-    // 2. Postes traseros de los arcos + travesaños superiores
-    const backShaftGeo = new THREE.CylinderGeometry(0.028, 0.032, NET_BACK_HEIGHT, 10);
-    const backHeadGeo = new THREE.CylinderGeometry(0.068, 0.065, 0.022, 14);
+    // 2. Clavos traseros de los arcos + travesaños superiores proporcionados
+    const backShaftGeo = new THREE.CylinderGeometry(0.024, 0.027, NET_BACK_HEIGHT, 10);
+    const backHeadGeo = new THREE.CylinderGeometry(0.052, 0.049, 0.014, 14);
     for (const np of this.world.netPosts) {
       const grp = new THREE.Group();
       grp.position.set(toWorldX(np.x), 0, toWorldZ(np.y));
@@ -2552,7 +2609,7 @@ export class BoardRenderer {
     }
 
     // Travesaños frontales de ambos arcos (conectan los 2 palos de cada arco arriba)
-    const addBar = (x1, y1, z1, x2, y2, z2, r = 0.022, mat = this.matMetalNail) => {
+    const addBar = (x1, y1, z1, x2, y2, z2, r = 0.018, mat = this.matMetalNail) => {
       const v1 = new THREE.Vector3(x1, y1, z1);
       const v2 = new THREE.Vector3(x2, y2, z2);
       const len = v1.distanceTo(v2);
@@ -2570,13 +2627,13 @@ export class BoardRenderer {
     const rx = toWorldX(BOARD.FIELD_RIGHT);
     const gt = toWorldZ(BOARD.GOAL_TOP);
     const gb = toWorldZ(BOARD.GOAL_BOTTOM);
-    addBar(lx, POST_HEIGHT - 0.015, gt, lx, POST_HEIGHT - 0.015, gb, 0.024, this.matMetalNail);
-    addBar(rx, POST_HEIGHT - 0.015, gt, rx, POST_HEIGHT - 0.015, gb, 0.024, this.matMetalNail);
+    addBar(lx, POST_HEIGHT - 0.02, gt, lx, POST_HEIGHT - 0.02, gb, 0.018, this.matMetalNail);
+    addBar(rx, POST_HEIGHT - 0.02, gt, rx, POST_HEIGHT - 0.02, gb, 0.018, this.matMetalNail);
 
-    // 3. Hilos elásticos perimetrales 3D (mallas tubulares dinámicas deformables al vibrar)
+    // 3. Hilos/ligas elásticas perimetrales 3D abrazando la altura media del vástago
     this.stringMeshes = [];
     for (const seg of this.world.strings) {
-      const ribbon = this._createDynamicTubeRibbon(12, 0.018, this.matString);
+      const ribbon = this._createDynamicTubeRibbon(12, 0.016, this.matString);
       this._updateStringGeometry(ribbon, seg, seg, STRING_Y);
       this.scene.add(ribbon.mesh);
       this.stringMeshes.push({ seg, ribbon });
@@ -2708,12 +2765,13 @@ export class BoardRenderer {
     this.nailRingEntries = [];
     this.nailEntriesById = new Map();
 
-    // Cabezas de clavos ~13% más gruesas con pátina individual y desgaste mínimo en la base
-    const shaftGeo = new THREE.CylinderGeometry(0.034, 0.038, NAIL_HEIGHT, 12);
-    const headGeo = new THREE.CylinderGeometry(0.1, 0.095, 0.028, 20);
-    const capGeo = new THREE.SphereGeometry(0.1, 18, 8, 0, Math.PI * 2, 0, Math.PI * 0.36);
-    const ringGeo = new THREE.CylinderGeometry(0.118, 0.124, 0.02, 20);
-    const nailWearGeo = new THREE.CircleGeometry(0.185, 16);
+    // Clavos tradicionales de carpintería: vástago más alto y esbelto, cabeza compacta y arandela sobria
+    const shaftGeo = new THREE.CylinderGeometry(0.027, 0.03, NAIL_HEIGHT, 12);
+    const neckGeo = new THREE.CylinderGeometry(0.046, 0.027, 0.024, 14);
+    const headGeo = new THREE.CylinderGeometry(0.066, 0.063, 0.016, 18);
+    const capGeo = new THREE.SphereGeometry(0.066, 16, 6, 0, Math.PI * 2, 0, Math.PI * 0.24);
+    const ringGeo = new THREE.CylinderGeometry(0.084, 0.088, 0.014, 18);
+    const nailWearGeo = new THREE.CircleGeometry(0.135, 16);
     nailWearGeo.rotateX(-Math.PI / 2);
 
     const nailRand = mulberry32(90210);
@@ -2731,16 +2789,16 @@ export class BoardRenderer {
       wearHalo.position.y = 0.0038;
       grp.add(wearHalo);
 
-      // Aro pintado en la base (Azul = equipo local en nuestro arco, Rojo = rival)
+      // Arandela / marca de equipo discreta abrazando la base (Azul = local, Rojo = rival)
       const ring = new THREE.Mesh(ringGeo, this._teamMaterial(n.team));
-      ring.position.y = 0.01;
+      ring.position.y = 0.007;
       ring.receiveShadow = true;
       grp.add(ring);
 
       // Vástago cilíndrico metálico con micro-inclinación artesanal y soporte para micro-vibración al impacto
       const stem = new THREE.Group();
-      const baseRx = (nailRand() - 0.5) * 0.026;
-      const baseRz = (nailRand() - 0.5) * 0.026;
+      const baseRx = (nailRand() - 0.5) * 0.028;
+      const baseRz = (nailRand() - 0.5) * 0.028;
       stem.rotation.x = baseRx;
       stem.rotation.z = baseRz;
 
@@ -2766,15 +2824,27 @@ export class BoardRenderer {
       shaft.receiveShadow = true;
       stem.add(shaft);
 
-      // Cabeza redonda metálica con pátina individual
+      // Cuello cónico realista bajo la cabeza del clavo
+      const neck = new THREE.Mesh(neckGeo, shaftMat);
+      neck.position.y = NAIL_HEIGHT - 0.014;
+      neck.castShadow = true;
+      stem.add(neck);
+
+      // Cabeza compacta y delgada con ligera imperfección de golpe de martillo
+      const headRotY = nailRand() * Math.PI * 2;
+      const headTiltX = (nailRand() - 0.5) * 0.036;
+      const headTiltZ = (nailRand() - 0.5) * 0.036;
+
       const head = new THREE.Mesh(headGeo, nailMat);
       head.position.y = NAIL_HEIGHT;
+      head.rotation.set(headTiltX, headRotY, headTiltZ);
       head.castShadow = true;
       stem.add(head);
 
       const cap = new THREE.Mesh(capGeo, nailMat);
-      cap.scale.y = 0.28;
-      cap.position.y = NAIL_HEIGHT + 0.008;
+      cap.scale.y = 0.16;
+      cap.position.y = NAIL_HEIGHT + 0.005;
+      cap.rotation.set(headTiltX, headRotY, headTiltZ);
       stem.add(cap);
 
       grp.add(stem);
