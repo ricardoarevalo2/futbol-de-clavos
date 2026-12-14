@@ -29,7 +29,7 @@ const PREFS_KEY = "futbol_clavos_prefs_v4";
 const TIMED_MATCH_SECONDS = 180; // 3 minutos
 const RECONCILE_DURATION = 0.12; // 120 ms de interpolación suave de diferencias residuales
 
-const GOAL_CELEBRATION_SECONDS = 1.9;
+const GOAL_CELEBRATION_SECONDS = 2.45;
 const GOAL_CONFETTI_DELAY_MS = 180; // Retraso breve y natural para ver entrar la pelota a la red antes del confeti
 const GOAL_POST_RECORD_SECONDS = 0.85;
 const REPLAY_TRANSITION_SECONDS = 0.3;

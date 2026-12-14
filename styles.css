@@ -114,6 +114,8 @@ body {
   flex: 1 1 auto;
   min-height: 0;
   width: 100%;
+  container-type: size;
+  container-name: stage;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1183,6 +1185,8 @@ body {
   top: 48%;
   left: 50%;
   transform: translate(-50%, -50%);
+  max-width: 92%;
+  max-width: 92cqw;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1190,123 +1194,161 @@ body {
   pointer-events: none;
   z-index: 8;
   will-change: transform, opacity;
-  animation: goal-stamp 1.88s linear forwards;
+  animation: goal-stamp 2.45s linear forwards;
 }
 
 .goal-banner__kicker {
   display: block;
   font-family: var(--font-display);
-  font-size: clamp(3.6rem, 11vw, 5.8rem);
+  font-size: clamp(3.4rem, 11vw, 6.6rem);
+  font-size: clamp(2.85rem, min(25cqmin, 15cqw), 7.2rem);
   font-weight: 900;
   font-style: italic;
   line-height: 0.92;
   letter-spacing: 0.03em;
+  white-space: nowrap;
   color: var(--cream-bright);
   paint-order: stroke fill;
   -webkit-text-stroke: 4px #140d09;
+  -webkit-text-stroke-width: clamp(2.6px, 0.72cqmin, 5px);
   text-shadow:
     0 3px 0 #1e130c,
     0 6px 0 #140c07,
     0 9px 0 #0b0604,
-    0 14px 22px rgba(6, 3, 1, 0.58);
+    0 14px 24px rgba(6, 3, 1, 0.58);
 }
 
 .goal-banner.is-blue .goal-banner__kicker {
   color: #54b8ff;
-  -webkit-text-stroke: 4px #0c2b52;
+  -webkit-text-stroke-color: #0c2b52;
   text-shadow:
     0 3px 0 #1a58a3,
     0 6px 0 #113b70,
     0 9px 0 #09203d,
-    0 14px 22px rgba(4, 14, 28, 0.6);
+    0 14px 24px rgba(4, 14, 28, 0.6);
 }
 
 .goal-banner.is-red .goal-banner__kicker {
   color: #ff5b4d;
-  -webkit-text-stroke: 4px #5c120b;
+  -webkit-text-stroke-color: #5c120b;
   text-shadow:
     0 3px 0 #b8281c,
     0 6px 0 #7a1810,
     0 9px 0 #470c07,
-    0 14px 22px rgba(28, 6, 4, 0.6);
+    0 14px 24px rgba(28, 6, 4, 0.6);
 }
 
 .goal-banner__sub {
   display: block;
-  margin-top: 8px;
+  margin-top: 6px;
+  margin-top: clamp(4px, 1.5cqmin, 12px);
   font-family: var(--font-display);
-  font-size: clamp(1.65rem, 4.4vw, 2.35rem);
+  font-size: clamp(1.5rem, 4.2vw, 2.7rem);
+  font-size: clamp(1.35rem, min(9.8cqmin, 6.2cqw), 2.85rem);
   font-weight: 900;
   letter-spacing: 0.09em;
   font-variant-numeric: tabular-nums;
   color: var(--cream-bright);
   paint-order: stroke fill;
-  -webkit-text-stroke: 2.5px rgba(18, 11, 7, 0.94);
+  -webkit-text-stroke: 2.4px rgba(18, 11, 7, 0.94);
+  -webkit-text-stroke-width: clamp(1.6px, 0.42cqmin, 3px);
   text-shadow:
     0 2px 0 rgba(16, 10, 6, 0.95),
     0 5px 0 rgba(10, 6, 3, 0.72),
     0 8px 14px rgba(6, 3, 1, 0.55);
   will-change: transform, opacity;
-  animation: goal-score-pop 1.88s linear forwards;
+  animation: goal-score-pop 2.45s linear forwards;
 }
 
 @keyframes goal-stamp {
   0% {
     opacity: 0;
-    transform: translate(-50%, -34%) scale(0.32, 0.28) rotate(-10deg);
-    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+    transform: translate(-50%, -32%) scale(0.24, 0.2) rotate(-11deg);
+    animation-timing-function: cubic-bezier(0.14, 1, 0.28, 1);
   }
-  16% {
+  13% {
     opacity: 1;
-    transform: translate(-50%, -54%) scale(1.18, 1.12) rotate(-1.5deg);
-    animation-timing-function: cubic-bezier(0.34, 1.2, 0.64, 1);
+    transform: translate(-50%, -54%) scale(1.26, 1.18) rotate(-1deg);
+    animation-timing-function: cubic-bezier(0.32, 1.15, 0.62, 1);
   }
-  28% {
+  22% {
     opacity: 1;
-    transform: translate(-50%, -49%) scale(0.95, 1.02) rotate(-4deg);
+    transform: translate(-50%, -49%) scale(0.96, 1.02) rotate(-4.2deg);
     animation-timing-function: ease-out;
   }
-  38% {
+  30% {
     opacity: 1;
     transform: translate(-50%, -50%) scale(1.03, 0.99) rotate(-2.8deg);
     animation-timing-function: ease-out;
   }
-  48% {
+  38% {
     opacity: 1;
     transform: translate(-50%, -50%) scale(1, 1) rotate(-3deg);
+    animation-timing-function: ease-in-out;
   }
-  82% {
+  50% {
+    opacity: 1;
+    transform: translate(-50%, -51.5%) scale(1.07, 1.05) rotate(-1.8deg);
+    animation-timing-function: ease-in-out;
+  }
+  64% {
+    opacity: 1;
+    transform: translate(-50%, -49.5%) scale(0.99, 1.01) rotate(-3.6deg);
+    animation-timing-function: ease-in-out;
+  }
+  76% {
+    opacity: 1;
+    transform: translate(-50%, -51%) scale(1.05, 1.04) rotate(-2.2deg);
+    animation-timing-function: ease-in-out;
+  }
+  84% {
     opacity: 1;
     transform: translate(-50%, -50%) scale(1, 1) rotate(-3deg);
-    animation-timing-function: cubic-bezier(0.45, 0, 0.85, 0.4);
-  }
-  89% {
-    opacity: 0.94;
-    transform: translate(-50%, -52%) scale(1.05, 1.03) rotate(-2deg);
-    animation-timing-function: ease-in;
+    animation-timing-function: cubic-bezier(0.4, 0, 0.85, 0.35);
   }
   100% {
     opacity: 0;
-    transform: translate(-50%, -62%) scale(0.76, 0.82) rotate(-1deg);
+    transform: translate(-50%, -58%) scale(0.84, 0.88) rotate(-1.5deg);
   }
 }
 
 @keyframes goal-score-pop {
-  0%, 10% {
+  0%, 9% {
     opacity: 0;
-    transform: translateY(10px) scale(0.62);
-    animation-timing-function: cubic-bezier(0.18, 1, 0.32, 1);
+    transform: translateY(12px) scale(0.54);
+    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
   }
-  24% {
+  20% {
     opacity: 1;
-    transform: translateY(-2px) scale(1.1);
+    transform: translateY(-2px) scale(1.14);
     animation-timing-function: ease-out;
   }
-  34% {
+  30% {
+    opacity: 1;
+    transform: translateY(0) scale(0.98);
+    animation-timing-function: ease-out;
+  }
+  38% {
     opacity: 1;
     transform: translateY(0) scale(1);
+    animation-timing-function: ease-in-out;
   }
-  84% {
+  52% {
+    opacity: 1;
+    transform: translateY(-1px) scale(1.05);
+    animation-timing-function: ease-in-out;
+  }
+  66% {
+    opacity: 1;
+    transform: translateY(0) scale(0.99);
+    animation-timing-function: ease-in-out;
+  }
+  78% {
+    opacity: 1;
+    transform: translateY(-1px) scale(1.04);
+    animation-timing-function: ease-in-out;
+  }
+  86% {
     opacity: 1;
     transform: translateY(0) scale(1);
     animation-timing-function: ease-in;
@@ -2302,17 +2344,6 @@ body {
   .summary-actions .wood-btn--md {
     padding: 8px 12px;
     font-size: 0.88rem;
-  }
-
-  .goal-banner__kicker {
-    font-size: clamp(3rem, 9.2vw, 4.2rem);
-    -webkit-text-stroke-width: 3.2px;
-  }
-
-  .goal-banner__sub {
-    margin-top: 4px;
-    font-size: clamp(1.35rem, 3.8vw, 1.75rem);
-    -webkit-text-stroke-width: 2px;
   }
 
   .replay-hud {
