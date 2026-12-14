@@ -37,15 +37,15 @@ export const BOARD = {
   RESTITUTION_POST: 0.70,
   RESTITUTION_NET: 0.28,
 
-  WOOD_DRAG: 0.62,
-  ROLLING_DECEL: 38,
-  CREEP_SPEED: 50,
-  CREEP_DECEL: 24,
+  WOOD_DRAG: 0.61,
+  ROLLING_DECEL: 34,
+  CREEP_SPEED: 55,
+  CREEP_DECEL: 20,
   MICRO_SLOPE_SPEED_MAX: 195,
   MICRO_SLOPE_ACCEL: 26,
   ULTRA_SLOW_SPEED: 16,
-  MAX_ULTRA_SLOW_TIME: 1.4, // Red de seguridad gradual (1.2–1.5 s) sin cortes bruscos
-  STOP_SPEED: 1.1
+  MAX_ULTRA_SLOW_TIME: 1.5, // Red de seguridad gradual (~1.5 s) sin cortes bruscos
+  STOP_SPEED: 0.75
 };
 
 /**

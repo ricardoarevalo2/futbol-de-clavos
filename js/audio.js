@@ -872,7 +872,7 @@ export class SoundEngine {
       return;
     }
 
-    const minAudibleSpeed = 5;
+    const minAudibleSpeed = 3.5;
     if (!Number.isFinite(speed) || speed <= minAudibleSpeed) {
       if (this.rollingNodes && this.ctx) {
         const now = this.ctx.currentTime;
@@ -887,20 +887,21 @@ export class SoundEngine {
     const now = this.ctx.currentTime;
     const speedNorm = Math.max(0, Math.min(1, (speed - minAudibleSpeed) / 1280));
 
-    // Perfil cálido y seco (350–900 Hz, sin agudos sibilantes) con matiz sutil por pelota
+    // Perfil cálido y seco en medios de madera (350–950 Hz, highpass 220 Hz) con matiz sutil por pelota
     let profile;
     if (marbleStyle === "cat-eye" || marbleStyle === "glass-blue" || marbleStyle === "classic-marble") {
-      profile = { bpBase: 420, bpSpan: 480, lpBase: 1050, lpSpan: 420, q: 2.55, gainScale: 1.0 };
+      profile = { bpBase: 430, bpSpan: 520, lpBase: 1080, lpSpan: 440, q: 2.55, gainScale: 1.0 };
     } else if (marbleStyle === "chrome-steel") {
-      profile = { bpBase: 365, bpSpan: 455, lpBase: 960, lpSpan: 380, q: 2.85, gainScale: 1.08 };
+      profile = { bpBase: 365, bpSpan: 495, lpBase: 980, lpSpan: 400, q: 2.85, gainScale: 1.08 };
     } else {
-      profile = { bpBase: 350, bpSpan: 410, lpBase: 880, lpSpan: 310, q: 2.05, gainScale: 0.88 };
+      profile = { bpBase: 350, bpSpan: 450, lpBase: 900, lpSpan: 340, q: 2.05, gainScale: 0.9 };
     }
 
-    // Volumen discreto (~32% del nivel anterior) con curva convexa speedNorm^1.85:
-    // presente en tiros medios/fuertes y se desvanece orgánicamente sin escalón de encendido/apagado
-    const targetGain = Math.pow(speedNorm, 1.85) * 0.068 * profile.gainScale;
-    const targetBp = profile.bpBase + Math.pow(speedNorm, 0.9) * profile.bpSpan;
+    // Ganancia calibrada (~2.8x vs v23) con curva generosa (speedNorm^0.95) y caída limpia al frenar:
+    // audible con claridad en parlante de celular/Mac durante todo el tramo rápido, medio y lento
+    const tailGate = Math.min(1, (speed - minAudibleSpeed) / 22);
+    const targetGain = Math.pow(speedNorm, 0.95) * tailGate * 0.19 * profile.gainScale;
+    const targetBp = profile.bpBase + Math.pow(speedNorm, 0.85) * profile.bpSpan;
     const targetLp = profile.lpBase + speedNorm * profile.lpSpan;
     // Frecuencia del LFO de veta acoplada directamente a la velocidad real de rodamiento
     const targetLfoHz = 2.2 + speedNorm * 22.0;

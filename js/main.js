@@ -13,14 +13,14 @@ import {
   PhysicsWorld,
   generateBoardSeed,
   speedToDisplayKmh
-} from "./physics.js?v=23";
+} from "./physics.js?v=24";
 import {
   BoardRenderer,
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=23";
-import { SoundEngine } from "./audio.js?v=23";
+} from "./renderer.js?v=24";
+import { SoundEngine } from "./audio.js?v=24";
 import { HumanAI } from "./ai.js?v=16";
 import { OnlineMultiplayer } from "./multiplayer.js?v=22";
 
