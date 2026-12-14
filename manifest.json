@@ -1,0 +1,20 @@
+{
+  "name": "Fútbol de Clavos",
+  "short_name": "Fútbol Clavos",
+  "description": "Juego artesanal de mesa de Fútbol de Clavos en 3D con modo local, IA humana y multijugador en línea.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#1a130e",
+  "theme_color": "#1a130e",
+  "lang": "es",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

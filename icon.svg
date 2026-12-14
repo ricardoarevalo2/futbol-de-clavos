@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="wood" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#b47e47" />
+      <stop offset="100%" stop-color="#764b22" />
+    </linearGradient>
+    <radialGradient id="pitch" cx="48%" cy="45%" r="60%">
+      <stop offset="0%" stop-color="#4e7035" />
+      <stop offset="100%" stop-color="#2c441c" />
+    </radialGradient>
+    <radialGradient id="ivory" cx="35%" cy="30%" r="65%">
+      <stop offset="0%" stop-color="#ffffff" />
+      <stop offset="55%" stop-color="#f6efe0" />
+      <stop offset="100%" stop-color="#c4b69b" />
+    </radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#wood)" />
+  <rect x="44" y="44" width="424" height="424" rx="68" fill="url(#pitch)" />
+  <line x1="256" y1="56" x2="256" y2="456" stroke="#f8f4e8" stroke-width="10" stroke-linecap="round" opacity="0.88" />
+  <circle cx="256" cy="256" r="88" fill="none" stroke="#f8f4e8" stroke-width="10" opacity="0.88" />
+  <circle cx="136" cy="176" r="24" fill="#1e6ec4" />
+  <circle cx="136" cy="176" r="16" fill="#e6ecf2" />
+  <circle cx="136" cy="336" r="24" fill="#1e6ec4" />
+  <circle cx="136" cy="336" r="16" fill="#e6ecf2" />
+  <circle cx="376" cy="176" r="24" fill="#d4382a" />
+  <circle cx="376" cy="176" r="16" fill="#e6ecf2" />
+  <circle cx="376" cy="336" r="24" fill="#d4382a" />
+  <circle cx="376" cy="336" r="16" fill="#e6ecf2" />
+  <circle cx="256" cy="256" r="46" fill="url(#ivory)" stroke="#5b4c36" stroke-width="4" />
+  <ellipse cx="240" cy="238" rx="14" ry="8" transform="rotate(-32 240 238)" fill="#ffffff" opacity="0.92" />
+</svg>

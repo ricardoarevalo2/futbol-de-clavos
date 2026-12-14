@@ -2,11 +2,11 @@
  * Renderizador 3D real en WebGL usando Three.js (vía CDN ES Modules, sin build step)
  * para "Fútbol de Clavos".
  *
- * - Escena artesanal: mesa de madera oscura cálida, tablero grueso de roble miel con marco
- *   biselado y 4 tornillos de latón, cancha verde oliva pintada a mano con tiza en textura HD
+ * - Escena artesanal: mesa oscura mate cálida con viñeta suave, tablero grueso de roble con marco
+ *   biselado (veta alineada en los 4 listones) y 4 tornillos de latón, cancha verde oliva en textura HD
  * - Clavos 3D metálicos (vástago + cabeza brillante + arandela Azul/Rojo) con sombras reales
  * - Postes perimetrales, hilos elásticos 3D que vibran físicamente en el impacto y arcos 3D con malla
- * - Polca 3D con rodamiento físico real (cuaterniones) y 3 materiales: vidrio azul, acero y canica
+ * - Polca 3D con rodamiento físico real (cuaterniones) y 4 materiales: marfil, vidrio azul, acero y canica
  * - Paletita de madera 3D interactiva con retroceso, vibración al 100% y golpe
  * - Cámara PerspectiveCamera equilibrada (~57°) + transición suave a vista cenital 2D (90°)
  * - Raycasting exacto sobre el plano y = 0 para apuntar con mouse y touch
@@ -15,7 +15,7 @@
 
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { BOARD } from "./physics.js?v=11";
+import { BOARD } from "./physics.js?v=12";
 
 const S = 0.01; // Escala de mundo: 100 px lógicos = 1 unidad Three.js (tablero = 11.2 x 6.8)
 const BOARD_W_3D = BOARD.W * S;
@@ -229,29 +229,24 @@ export class BoardRenderer {
   _initMaterialsAndTextures() {
     const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
 
-    // Texturas orgánicas de madera con relieve (map + bumpMap + roughnessMap)
-    this.tableWoodBundle = this._createOrganicWoodBundle(
-      512,
-      512,
-      { base: [44, 27, 16], dark: [20, 11, 6], light: [76, 49, 28], knots: 4 },
-      101,
-      3
-    );
-    this.tableWoodBundle.map.anisotropy = maxAniso;
+    // Superficie de mesa oscura cálida y mate (nogal oscuro / pizarra cálida con grano fino y viñeta, sin ondas)
+    this.tableMatteBundle = this._createMatteTableBundle(1024, 1024, 101);
+    this.tableMatteBundle.map.anisotropy = maxAniso;
 
+    // Texturas orgánicas de madera barnizada con veta más fina y natural para el marco y la paletita
     this.frameWoodBundle = this._createOrganicWoodBundle(
       512,
       256,
-      { base: [158, 104, 54], dark: [92, 54, 22], light: [204, 146, 86], knots: 2 },
+      { base: [156, 102, 54], dark: [98, 58, 25], light: [196, 138, 82], knots: 1, warpScale: 0.55 },
       202,
-      1.5
+      1.35
     );
     this.frameWoodBundle.map.anisotropy = maxAniso;
 
     this.paddleWoodBundle = this._createOrganicWoodBundle(
       256,
       128,
-      { base: [216, 178, 124], dark: [162, 118, 68], light: [242, 214, 166], knots: 1 },
+      { base: [216, 178, 124], dark: [162, 118, 68], light: [242, 214, 166], knots: 1, warpScale: 0.6 },
       303,
       1
     );
@@ -318,8 +313,17 @@ export class BoardRenderer {
       depthWrite: false
     });
 
-    // 3 materiales de polca con reflejos reales del entorno
+    // 4 materiales de polca con reflejos reales del entorno (Marfil brillante por defecto: máximo contraste)
     this.marbleMaterials = {
+      "ivory-white": new THREE.MeshPhysicalMaterial({
+        color: 0xfffdf8,
+        map: this._createMarbleSwirlTexture("ivory"),
+        roughness: 0.07,
+        metalness: 0.04,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.03,
+        envMapIntensity: 1.65
+      }),
       "glass-blue": new THREE.MeshPhysicalMaterial({
         color: 0x2f8cf0,
         map: this._createMarbleSwirlTexture("blue"),
@@ -347,6 +351,77 @@ export class BoardRenderer {
         envMapIntensity: 1.55
       })
     };
+  }
+
+  /**
+   * Genera una superficie de mesa sobria, oscura, cálida y mate (nogal muy oscuro / pizarra cálida)
+   * con grano mineral/orgánico muy fino y viñeta suave centrada en la cancha, sin vetas onduladas.
+   */
+  _createMatteTableBundle(w, h, seed) {
+    const colorCanvas = document.createElement("canvas");
+    colorCanvas.width = w;
+    colorCanvas.height = h;
+    const cctx = colorCanvas.getContext("2d");
+
+    const bumpCanvas = document.createElement("canvas");
+    bumpCanvas.width = w;
+    bumpCanvas.height = h;
+    const bctx = bumpCanvas.getContext("2d");
+
+    const rand = mulberry32(seed);
+    const cImg = cctx.createImageData(w, h);
+    const bImg = bctx.createImageData(w, h);
+    const cd = cImg.data;
+    const bd = bImg.data;
+
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const maxR = Math.hypot(cx, cy);
+
+    for (let y = 0; y < h; y++) {
+      const dy = y - cy;
+      for (let x = 0; x < w; x++) {
+        const dx = x - cx;
+        const rNorm = Math.min(1, Math.hypot(dx, dy) / maxR);
+        // Viñeta suave: centro cálido nogal/pizarra (#2d221b) hacia bordes muy oscuros (#110d0a)
+        const vig = Math.pow(1 - rNorm, 1.45);
+
+        // Grano muy fino y uniforme (sin bandas ni ondas)
+        const grain = (rand() - 0.5) * 9.5;
+        const micro = ((Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1 + 1) % 1;
+        const speckle = (micro - 0.5) * 5.0;
+
+        const baseR = 17 + vig * 27 + grain + speckle;
+        const baseG = 13 + vig * 20 + grain * 0.88 + speckle * 0.85;
+        const baseB = 10 + vig * 15 + grain * 0.78 + speckle * 0.75;
+
+        const idx = (y * w + x) * 4;
+        cd[idx] = Math.max(0, Math.min(255, baseR));
+        cd[idx + 1] = Math.max(0, Math.min(255, baseG));
+        cd[idx + 2] = Math.max(0, Math.min(255, baseB));
+        cd[idx + 3] = 255;
+
+        const bVal = Math.max(0, Math.min(255, Math.round(128 + grain * 3.2 + speckle * 2.4)));
+        bd[idx] = bVal;
+        bd[idx + 1] = bVal;
+        bd[idx + 2] = bVal;
+        bd[idx + 3] = 255;
+      }
+    }
+
+    cctx.putImageData(cImg, 0, 0);
+    bctx.putImageData(bImg, 0, 0);
+
+    const map = new THREE.CanvasTexture(colorCanvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    map.wrapS = THREE.ClampToEdgeWrapping;
+    map.wrapT = THREE.ClampToEdgeWrapping;
+
+    const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+    bumpMap.wrapS = THREE.ClampToEdgeWrapping;
+    bumpMap.wrapT = THREE.ClampToEdgeWrapping;
+
+    return { map, bumpMap };
   }
 
   /**
@@ -391,16 +466,19 @@ export class BoardRenderer {
     const p2 = rand() * 10;
     const p3 = rand() * 10;
 
+    const warpScale = palette.warpScale !== undefined ? palette.warpScale : 1;
+
     for (let y = 0; y < h; y++) {
       const ny = y / h;
       for (let x = 0; x < w; x++) {
         const nx = x / w;
 
-        // Deformación orgánica de las vetas (sinuosidad + nudos)
+        // Deformación orgánica de las vetas (sinuosidad controlada + nudos sutiles)
         let warp =
-          Math.sin(nx * Math.PI * 2 + p1) * 0.055 +
-          Math.sin(nx * Math.PI * 6 + ny * 3.1 + p2) * 0.022 +
-          Math.cos(nx * Math.PI * 10 - ny * 5.2 + p3) * 0.008;
+          (Math.sin(nx * Math.PI * 2 + p1) * 0.055 +
+            Math.sin(nx * Math.PI * 6 + ny * 3.1 + p2) * 0.022 +
+            Math.cos(nx * Math.PI * 10 - ny * 5.2 + p3) * 0.008) *
+          warpScale;
 
         for (let k = 0; k < knots.length; k++) {
           const kn = knots[k];
@@ -621,7 +699,44 @@ export class BoardRenderer {
     c.height = h;
     const ctx = c.getContext("2d");
 
-    if (kind === "blue") {
+    if (kind === "ivory") {
+      // Blanco marfil perlado brillante con sutiles vetas alabastro para percibir el rodamiento 3D
+      const g = ctx.createLinearGradient(0, 0, 0, h);
+      g.addColorStop(0, "#f2ead8");
+      g.addColorStop(0.28, "#fffdf8");
+      g.addColorStop(0.56, "#faf4e6");
+      g.addColorStop(0.82, "#fffcf5");
+      g.addColorStop(1, "#ebe0c8");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+
+      // Vetas nacaradas muy sutiles (dan sensación táctil de bola de marfil/billar al girar)
+      ctx.strokeStyle = "rgba(218, 202, 174, 0.36)";
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      for (let x = 0; x <= w; x += 8) {
+        const y = h * 0.44 + Math.sin((x / w) * Math.PI * 2) * 18;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.72)";
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      for (let x = 0; x <= w; x += 8) {
+        const y = h * 0.6 + Math.cos((x / w) * Math.PI * 2) * 15;
+        if (x === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+
+      // Pequeño punto nacarado dorado muy discreto para resaltar el giro
+      ctx.fillStyle = "rgba(196, 172, 128, 0.32)";
+      ctx.beginPath();
+      ctx.arc(w * 0.35, h * 0.48, 9, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (kind === "blue") {
       const g = ctx.createLinearGradient(0, 0, 0, h);
       g.addColorStop(0, "#143e70");
       g.addColorStop(0.45, "#2b7fd1");
@@ -775,18 +890,67 @@ export class BoardRenderer {
 
   /* ==================== CONSTRUCCIÓN DE MESA, TABLERO, CLAVOS Y ARCOS ==================== */
 
-  _buildTableAndBoard() {
-    // 1. Mesa de madera oscura barnizada con relieve (bumpMap + roughnessMap)
-    const tableMat = new THREE.MeshStandardMaterial({
-      map: this.tableWoodBundle.map,
-      bumpMap: this.tableWoodBundle.bumpMap,
-      bumpScale: 0.024,
-      roughnessMap: this.tableWoodBundle.roughnessMap,
-      roughness: 0.85,
-      metalness: 0.05,
-      envMapIntensity: 0.65
+  /**
+   * Construye un listón de madera 3D con bordes suavemente biselados y redondeados,
+   * orientado siempre con su largo sobre el eje X local para que la veta corra longitudinalmente
+   * en todas sus caras (al rotar 90° en Y los listones laterales/horizontales conservan su veta alineada).
+   */
+  _createBeveledRailGeometry(length, width, height) {
+    const bevelSize = 0.022;
+    const bevelThick = 0.016;
+    const cornerR = 0.028;
+
+    const innerL = Math.max(0.06, length - bevelSize * 2);
+    const innerW = Math.max(0.06, width - bevelSize * 2);
+    const hl = innerL * 0.5;
+    const hw = innerW * 0.5;
+    const r = Math.min(cornerR, hl * 0.45, hw * 0.45);
+
+    const shape = new THREE.Shape();
+    shape.moveTo(-hl + r, -hw);
+    shape.lineTo(hl - r, -hw);
+    shape.quadraticCurveTo(hl, -hw, hl, -hw + r);
+    shape.lineTo(hl, hw - r);
+    shape.quadraticCurveTo(hl, hw, hl - r, hw);
+    shape.lineTo(-hl + r, hw);
+    shape.quadraticCurveTo(-hl, hw, -hl, hw - r);
+    shape.lineTo(-hl, -hw + r);
+    shape.quadraticCurveTo(-hl, -hw, -hl + r, -hw);
+
+    const extrudeDepth = Math.max(0.015, height - bevelThick * 2);
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth: extrudeDepth,
+      bevelEnabled: true,
+      bevelSize,
+      bevelThickness: bevelThick,
+      bevelSegments: 3,
+      curveSegments: 6
     });
-    const tableMesh = new THREE.Mesh(new THREE.PlaneGeometry(52, 52), tableMat);
+
+    // Normalizar UVs generadas en unidades de mundo para que la veta corra natural a lo largo del listón
+    const uvAttr = geo.attributes.uv;
+    for (let i = 0; i < uvAttr.count; i++) {
+      uvAttr.setXY(i, uvAttr.getX(i) * 0.22, uvAttr.getY(i) * 0.78);
+    }
+    uvAttr.needsUpdate = true;
+
+    // Acostar el listón en el plano XZ con base apoyada en y = 0 y tope en y = height
+    geo.rotateX(-Math.PI / 2);
+    geo.translate(0, bevelThick, 0);
+    return geo;
+  }
+
+  _buildTableAndBoard() {
+    // 1. Mesa oscura cálida y mate con grano fino y viñeta centrada (sin ondas tipo chocolate)
+    const tableMat = new THREE.MeshStandardMaterial({
+      map: this.tableMatteBundle.map,
+      bumpMap: this.tableMatteBundle.bumpMap,
+      bumpScale: 0.006,
+      roughness: 0.93,
+      metalness: 0.02,
+      envMapIntensity: 0.24
+    });
+    const tableMesh = new THREE.Mesh(new THREE.PlaneGeometry(36, 36), tableMat);
     tableMesh.rotation.x = -Math.PI / 2;
     tableMesh.position.y = -SLAB_THICKNESS - 0.004;
     tableMesh.receiveShadow = true;
@@ -796,11 +960,11 @@ export class BoardRenderer {
     const woodMat = new THREE.MeshStandardMaterial({
       map: this.frameWoodBundle.map,
       bumpMap: this.frameWoodBundle.bumpMap,
-      bumpScale: 0.018,
+      bumpScale: 0.016,
       roughnessMap: this.frameWoodBundle.roughnessMap,
       roughness: 0.62,
-      metalness: 0.06,
-      envMapIntensity: 0.9
+      metalness: 0.05,
+      envMapIntensity: 0.85
     });
     const slabMesh = new THREE.Mesh(
       new THREE.BoxGeometry(BOARD_W_3D, SLAB_THICKNESS, BOARD_H_3D),
@@ -830,31 +994,33 @@ export class BoardRenderer {
     pitchMesh.receiveShadow = true;
     this.scene.add(pitchMesh);
 
-    // 4. Marco de madera elevado barnizado con relieve/bisel en los 4 lados
+    // 4. Marco de madera elevado con bordes suavemente biselados y veta alineada en los 4 listones
     const railMat = new THREE.MeshStandardMaterial({
       map: this.frameWoodBundle.map,
       bumpMap: this.frameWoodBundle.bumpMap,
-      bumpScale: 0.02,
+      bumpScale: 0.018,
       roughnessMap: this.frameWoodBundle.roughnessMap,
-      roughness: 0.52,
-      metalness: 0.07,
-      envMapIntensity: 1.05
+      roughness: 0.54,
+      metalness: 0.06,
+      envMapIntensity: 0.98
     });
 
-    const addRail = (w, d, x, z) => {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w, FRAME_RISE, d), railMat);
-      m.position.set(x, FRAME_RISE * 0.5, z);
+    const addBeveledRail = (length, width, x, z, rotY = 0) => {
+      const geo = this._createBeveledRailGeometry(length, width, FRAME_RISE);
+      const m = new THREE.Mesh(geo, railMat);
+      m.position.set(x, 0, z);
+      m.rotation.y = rotY;
       m.castShadow = true;
       m.receiveShadow = true;
       this.scene.add(m);
     };
 
-    // Riel superior e inferior
-    addRail(BOARD_W_3D + 0.04, railThickZ, 0, -(BOARD_H_3D - railThickZ) * 0.5);
-    addRail(BOARD_W_3D + 0.04, railThickZ, 0, (BOARD_H_3D - railThickZ) * 0.5);
-    // Riel izquierdo y derecho
-    addRail(railThickX, innerH + 0.02, -(BOARD_W_3D - railThickX) * 0.5, 0);
-    addRail(railThickX, innerH + 0.02, (BOARD_W_3D - railThickX) * 0.5, 0);
+    // Listones a lo largo del eje X (laterales en vertical, superior/inferior en horizontal)
+    addBeveledRail(BOARD_W_3D + 0.04, railThickZ, 0, -(BOARD_H_3D - railThickZ) * 0.5, 0);
+    addBeveledRail(BOARD_W_3D + 0.04, railThickZ, 0, (BOARD_H_3D - railThickZ) * 0.5, 0);
+    // Listones a lo largo del eje Z (superior/inferior en vertical, laterales en horizontal) — rotados 90° para alinear la veta
+    addBeveledRail(innerH + 0.03, railThickX, -(BOARD_W_3D - railThickX) * 0.5, 0, Math.PI / 2);
+    addBeveledRail(innerH + 0.03, railThickX, (BOARD_W_3D - railThickX) * 0.5, 0, Math.PI / 2);
 
     // 5. 4 tornillos metálicos de latón en las esquinas del marco
     const screwGeo = new THREE.CylinderGeometry(0.068, 0.068, 0.016, 16);
@@ -1175,12 +1341,12 @@ export class BoardRenderer {
 
   _buildBall() {
     const geo = new THREE.SphereGeometry(BALL_R, 36, 26);
-    this.ballMesh = new THREE.Mesh(geo, this.marbleMaterials["glass-blue"]);
+    this.ballMesh = new THREE.Mesh(geo, this.marbleMaterials["ivory-white"]);
     this.ballMesh.position.set(0, BALL_R, 0);
     this.ballMesh.castShadow = true;
     this.ballMesh.receiveShadow = true;
     this.scene.add(this.ballMesh);
-    this.currentMarbleStyle = "glass-blue";
+    this.currentMarbleStyle = "ivory-white";
   }
 
   _buildPaddle() {
@@ -1453,11 +1619,11 @@ export class BoardRenderer {
       return { minX, maxX, minY, maxY, spanX: maxX - minX, spanY: maxY - minY };
     };
 
-    // 1. Búsqueda binaria de distancia: llenar ~96-97% en móvil (~2% margen de mesa) y ~94% en escritorio
+    // 1. Búsqueda binaria de distancia: llenar ~97-98% en móvil y ~94% en escritorio
     let lo = 5;
     let hi = 36;
-    const targetFillX = isVert ? 1.94 : 1.9;
-    const targetFillY = isVert ? 1.93 : 1.88;
+    const targetFillX = isVert ? 1.96 : 1.9;
+    const targetFillY = isVert ? 1.96 : 1.88;
     for (let iter = 0; iter < 16; iter++) {
       const mid = (lo + hi) * 0.5;
       const b = measureBounds(mid, 0);
@@ -1792,7 +1958,7 @@ export class BoardRenderer {
     const by = snap ? snap.by : this.world.ball.y;
     const ballVis = physicsToVisual(bx, by, this.flipPerspective);
 
-    const style = state.marbleStyle || "glass-blue";
+    const style = state.marbleStyle || "ivory-white";
     if (this.currentMarbleStyle !== style && this.marbleMaterials[style]) {
       this.ballMesh.material = this.marbleMaterials[style];
       this.currentMarbleStyle = style;
@@ -1833,7 +1999,13 @@ export class BoardRenderer {
 
     // 4. Actualizar estela de velocidad
     const trailColor =
-      style === "chrome-steel" ? 0xe0e8f0 : style === "classic-marble" ? 0xf2e2ba : 0x7ec8ff;
+      style === "ivory-white"
+        ? 0xfff6e0
+        : style === "chrome-steel"
+          ? 0xe0e8f0
+          : style === "classic-marble"
+            ? 0xf2e2ba
+            : 0x7ec8ff;
     for (let i = 0; i < this.trailPool.length; i++) {
       const m = this.trailPool[i];
       const tr = !snap && i < this.ballTrail.length ? this.ballTrail[i] : null;

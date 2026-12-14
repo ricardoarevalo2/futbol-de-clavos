@@ -6,18 +6,18 @@
  * IA humana y estadísticas finales.
  */
 
-import { BOARD, FIXED_DT, FORMATIONS, PhysicsWorld, speedToDisplayKmh } from "./physics.js?v=11";
+import { BOARD, FIXED_DT, FORMATIONS, PhysicsWorld, speedToDisplayKmh } from "./physics.js?v=12";
 import {
   BoardRenderer,
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=11";
-import { SoundEngine } from "./audio.js?v=11";
-import { HumanAI } from "./ai.js?v=11";
-import { OnlineMultiplayer } from "./multiplayer.js?v=11";
+} from "./renderer.js?v=12";
+import { SoundEngine } from "./audio.js?v=12";
+import { HumanAI } from "./ai.js?v=12";
+import { OnlineMultiplayer } from "./multiplayer.js?v=12";
 
-const PREFS_KEY = "futbol_clavos_prefs_v2";
+const PREFS_KEY = "futbol_clavos_prefs_v3";
 const TIMED_MATCH_SECONDS = 180; // 3 minutos
 const RECONCILE_DURATION = 0.12; // 120 ms de interpolación suave de diferencias residuales
 
@@ -34,7 +34,7 @@ const DEFAULT_PREFS = {
   matchType: "goals", // 'goals' | 'time'
   goalLimit: 5, // 3 | 5 | 7
   formation: "classic", // 'classic' | 'defensive' | 'open'
-  marbleStyle: "glass-blue", // 'glass-blue' | 'chrome-steel' | 'classic-marble'
+  marbleStyle: "ivory-white", // 'ivory-white' | 'chrome-steel' | 'glass-blue' | 'classic-marble'
   aimGuide: "short", // 'full' | 'short' | 'none'
   viewMode: "3d" // '3d' | '2d'
 };
@@ -42,8 +42,16 @@ const DEFAULT_PREFS = {
 function loadPrefs() {
   try {
     const raw = localStorage.getItem(PREFS_KEY);
-    if (!raw) return { ...DEFAULT_PREFS };
-    return { ...DEFAULT_PREFS, ...JSON.parse(raw) };
+    if (raw) {
+      return { ...DEFAULT_PREFS, ...JSON.parse(raw) };
+    }
+    // Migrar preferencias previas (v2) estrenando el nuevo color Marfil de alto contraste por defecto
+    const legacy = localStorage.getItem("futbol_clavos_prefs_v2");
+    if (legacy) {
+      const parsed = JSON.parse(legacy);
+      return { ...DEFAULT_PREFS, ...parsed, marbleStyle: DEFAULT_PREFS.marbleStyle };
+    }
+    return { ...DEFAULT_PREFS };
   } catch {
     return { ...DEFAULT_PREFS };
   }
@@ -122,6 +130,8 @@ class GameApp {
       hudTurnPill: document.getElementById("hud-turn-pill"),
       btnNudge: document.getElementById("btn-nudge"),
       btnViewMode: document.getElementById("btn-view-mode"),
+      btnFullscreen: document.getElementById("btn-fullscreen"),
+      fullscreenIcon: document.getElementById("fullscreen-icon"),
       btnSettingsIngame: document.getElementById("btn-settings-ingame"),
       btnGameMute: document.getElementById("btn-game-mute"),
       muteIcon: document.getElementById("mute-icon"),
@@ -413,6 +423,9 @@ class GameApp {
       this.showToast(next === "3d" ? "Vista 3D en perspectiva" : "Vista 2D cenital", 1400);
     });
 
+    // Botón discreto de pantalla completa (solo en navegadores con soporte Fullscreen API)
+    this._initFullscreenControl();
+
     // Audio mute (en HUD y en modal Ajustes)
     const toggleMute = () => {
       this.audio.toggleMute();
@@ -479,6 +492,9 @@ class GameApp {
     };
     window.addEventListener("resize", onResize);
     window.addEventListener("orientationchange", () => setTimeout(onResize, 120));
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener("resize", onResize);
+    }
 
     // Teclado: Escape cancela puntería / cierra modales; Espacio o Escape salta repetición
     window.addEventListener("keydown", (e) => {
@@ -551,6 +567,63 @@ class GameApp {
     this.el.btnViewMode.textContent = is3D ? "3D" : "2D";
     this.el.btnViewMode.classList.toggle("is-3d", is3D);
     this.el.btnViewMode.setAttribute("aria-pressed", String(is3D));
+  }
+
+  _initFullscreenControl() {
+    const btn = this.el.btnFullscreen;
+    if (!btn) return;
+
+    const rootEl = document.documentElement;
+    const isStandalone =
+      (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+      Boolean(window.navigator.standalone);
+    const canFullscreen =
+      !isStandalone &&
+      Boolean(
+        (document.fullscreenEnabled || document.webkitFullscreenEnabled) &&
+          (rootEl.requestFullscreen || rootEl.webkitRequestFullscreen)
+      );
+
+    if (!canFullscreen) {
+      btn.classList.add("hidden");
+      return;
+    }
+
+    btn.classList.remove("hidden");
+
+    const isFullscreenActive = () =>
+      Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+
+    const syncFullscreenUI = () => {
+      const active = isFullscreenActive();
+      btn.setAttribute("aria-pressed", String(active));
+      btn.title = active ? "Salir de pantalla completa" : "Pantalla completa";
+      btn.setAttribute("aria-label", btn.title);
+      btn.classList.toggle("is-3d", active);
+      if (this.el.fullscreenIcon) {
+        this.el.fullscreenIcon.textContent = active ? "⤡" : "⛶";
+      }
+      setTimeout(() => this._resizeBoard(), 80);
+    };
+
+    btn.addEventListener("click", async () => {
+      this.audio.unlock();
+      try {
+        if (isFullscreenActive()) {
+          if (document.exitFullscreen) await document.exitFullscreen();
+          else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+        } else {
+          if (rootEl.requestFullscreen) await rootEl.requestFullscreen({ navigationUI: "hide" });
+          else if (rootEl.webkitRequestFullscreen) rootEl.webkitRequestFullscreen();
+        }
+      } catch {
+        // Ignorar si el navegador bloquea la transición
+      }
+    });
+
+    document.addEventListener("fullscreenchange", syncFullscreenUI);
+    document.addEventListener("webkitfullscreenchange", syncFullscreenUI);
+    syncFullscreenUI();
   }
 
   _updateOnlinePanel() {

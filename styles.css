@@ -4,10 +4,10 @@
    ========================================================================== */
 
 :root {
-  /* Mesa de madera oscura cálida con iluminación suave cenital */
-  --table-spotlight: #5a3c24;
-  --table-mid: #312014;
-  --table-deep: #180f09;
+  /* Mesa oscura cálida y mate (nogal oscuro / pizarra cálida, sin bandas) */
+  --table-spotlight: #2b211a;
+  --table-mid: #1c1510;
+  --table-deep: #130e0b;
 
   /* Tonos de madera natural y crema cálida */
   --wood-cream: #fcf7ee;
@@ -54,6 +54,8 @@ body {
   padding: 0;
   width: 100%;
   height: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
   overflow: hidden;
   color: var(--wood-ink);
   font-family: var(--font-sans);
@@ -62,27 +64,14 @@ body {
   overscroll-behavior: none;
   user-select: none;
   -webkit-user-select: none;
-  /* Mesa de madera oscura cálida con foco cenital suave (resalta el verde vivo de la cancha) */
+  /* Superficie oscura cálida mate con viñeta suave centrada en la cancha */
   background-color: var(--table-deep);
-  background-image:
-    radial-gradient(
-      ellipse 78% 68% at 50% 44%,
-      rgba(136, 92, 50, 0.56) 0%,
-      rgba(62, 40, 23, 0.78) 54%,
-      rgba(20, 13, 8, 0.97) 100%
-    ),
-    radial-gradient(
-      circle at 50% 18%,
-      rgba(255, 224, 174, 0.14) 0%,
-      rgba(255, 224, 174, 0) 48%
-    ),
-    repeating-linear-gradient(
-      91deg,
-      rgba(255, 224, 178, 0.024) 0px,
-      rgba(255, 224, 178, 0.024) 2px,
-      transparent 2px,
-      transparent 22px
-    );
+  background-image: radial-gradient(
+    ellipse 76% 66% at 50% 48%,
+    var(--table-spotlight) 0%,
+    var(--table-mid) 56%,
+    var(--table-deep) 100%
+  );
 }
 
 .hidden {
@@ -94,6 +83,7 @@ body {
   width: 100%;
   height: 100%;
   height: 100dvh;
+  max-height: 100dvh;
   overflow: hidden;
 }
 
@@ -407,8 +397,10 @@ body {
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: radial-gradient(circle at 32% 30%, #d8f1ff 0%, #2f7ac5 46%, #143963 100%);
-  box-shadow: 0 2px 5px rgba(20, 57, 99, 0.38);
+  background: radial-gradient(circle at 32% 30%, #ffffff 0%, #faf3e2 48%, #d7c7a5 100%);
+  box-shadow:
+    inset -2px -2px 4px rgba(130, 108, 72, 0.25),
+    0 2px 5px rgba(40, 28, 12, 0.32);
 }
 
 .hero-title {
@@ -513,6 +505,11 @@ body {
   cursor: pointer;
   white-space: nowrap;
   transition: background-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.segmented--4 .seg-btn {
+  font-size: 0.78rem;
+  padding: 7px 4px;
 }
 
 .seg-btn.is-active {
@@ -1263,42 +1260,42 @@ body {
     grid-template-areas:
       "left right"
       "score score";
-    gap: 4px 6px;
-    padding: max(4px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) 4px max(10px, env(safe-area-inset-left));
+    gap: 3px 6px;
+    padding: max(3px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 3px max(8px, env(safe-area-inset-left));
   }
 
   .hud-left,
   .hud-right {
-    gap: 6px;
+    gap: 5px;
   }
 
   .chip-btn {
-    min-width: 34px;
-    min-height: 31px;
-    padding: 4px 9px;
-    font-size: 0.82rem;
-    border-bottom-width: 2.5px;
-    border-radius: 9px;
+    min-width: 32px;
+    min-height: 29px;
+    padding: 3px 8px;
+    font-size: 0.8rem;
+    border-bottom-width: 2px;
+    border-radius: 8px;
   }
 
   .chip-btn--icon {
-    width: 34px;
-    padding: 4px;
+    width: 32px;
+    padding: 3px;
   }
 
   .chip-btn--view {
-    min-width: 38px;
-    padding: 4px 8px;
-    font-size: 0.8rem;
+    min-width: 36px;
+    padding: 3px 7px;
+    font-size: 0.78rem;
   }
 
   .flip-scoreboard {
     width: 100%;
     justify-content: space-between;
-    padding: 3px 9px;
-    gap: 6px;
-    border-radius: 12px;
-    border-bottom-width: 3px;
+    padding: 2px 8px;
+    gap: 5px;
+    border-radius: 11px;
+    border-bottom-width: 2.5px;
   }
 
   .flip-team {
@@ -1319,31 +1316,31 @@ body {
     max-width: none;
     overflow: visible;
     text-overflow: clip;
-    font-size: 0.8rem;
+    font-size: 0.78rem;
   }
 
   .flip-tile {
-    width: 30px;
-    height: 33px;
-    border-radius: 7px;
+    width: 28px;
+    height: 30px;
+    border-radius: 6px;
   }
 
   .flip-tile__num {
-    font-size: 1.24rem;
+    font-size: 1.18rem;
   }
 
   .flip-center {
-    min-width: 78px;
-    padding: 0 6px;
+    min-width: 74px;
+    padding: 0 5px;
     flex-shrink: 0;
   }
 
   .flip-meta {
-    font-size: 0.68rem;
+    font-size: 0.66rem;
   }
 
   .flip-turn {
-    font-size: 0.65rem;
+    font-size: 0.63rem;
   }
 
   .canvas-stage {
