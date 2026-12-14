@@ -3626,6 +3626,42 @@ export class BoardRenderer {
     this.readyRing.position.y = 0.013;
     this.readyRing.visible = false;
     this.scene.add(this.readyRing);
+
+    // Doble chevrón estilo tiza (») de dirección de ataque antes del primer tiro (creado 1 sola vez)
+    const chH = 0.115;
+    const chW = 0.088;
+    const chT = 0.026;
+    const shiftX = (chT * Math.hypot(chW, chH)) / chH;
+    const chevShape = new THREE.Shape();
+    chevShape.moveTo(-chW, chH);
+    chevShape.lineTo(0, 0);
+    chevShape.lineTo(-chW, -chH);
+    chevShape.lineTo(-chW - shiftX, -chH);
+    chevShape.lineTo(-shiftX, 0);
+    chevShape.lineTo(-chW - shiftX, chH);
+    chevShape.closePath();
+
+    const chevGeo = new THREE.ShapeGeometry(chevShape);
+    chevGeo.rotateX(-Math.PI / 2);
+
+    this.kickoffCueGroup = new THREE.Group();
+    this.kickoffChevrons = [];
+    for (let i = 0; i < 2; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xfffaf0,
+        transparent: true,
+        opacity: 0,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+      const m = new THREE.Mesh(chevGeo, mat);
+      m.position.set(BALL_R + 0.2 + i * 0.125, 0, 0);
+      this.kickoffCueGroup.add(m);
+      this.kickoffChevrons.push(m);
+    }
+    this.kickoffCueGroup.position.y = 0.015;
+    this.kickoffCueGroup.visible = false;
+    this.scene.add(this.kickoffCueGroup);
   }
 
   _buildEffectPools() {
@@ -4575,6 +4611,26 @@ export class BoardRenderer {
       this.readyRing.visible = false;
     }
 
+    // 5b. Doble chevrón estilo tiza (») antes del primer tiro indicando dirección de ataque hacia +X
+    if (this.kickoffCueGroup) {
+      if (!snap && state.showKickoffCue) {
+        const t = state.timeSec || 0;
+        this.kickoffCueGroup.visible = true;
+        this.kickoffCueGroup.position.set(toWorldX(ballVis.x), 0.015, toWorldZ(ballVis.y));
+        for (let i = 0; i < this.kickoffChevrons.length; i++) {
+          const m = this.kickoffChevrons[i];
+          const baseX = BALL_R + 0.2 + i * 0.125;
+          const phase = (((t * 0.68 - i * 0.22) % 1) + 1) % 1;
+          const easeMove = 1 - Math.pow(1 - phase, 2.2);
+          const waveAlpha = Math.sin(phase * Math.PI);
+          m.position.x = baseX + easeMove * 0.11;
+          m.material.opacity = 0.1 + Math.pow(waveAlpha, 1.35) * 0.52;
+        }
+      } else {
+        this.kickoffCueGroup.visible = false;
+      }
+    }
+
     // 6. Guía de puntería sobre el plano de la cancha (transformada con physicsToVisual)
     this._updateAimGuide(snap ? null : state.aim, state.aimGuideMode || "short");
 
@@ -4646,7 +4702,8 @@ export class BoardRenderer {
       strikeProgress = 0,
       isStriking = false,
       alpha = 1,
-      isOpponent = false
+      isOpponent = false,
+      isIdleCue = false
     } = paddle;
     const visBall = physicsToVisual(bx, by, this.flipPerspective);
     const visAngle = physicsAngleToVisual(angle, this.flipPerspective);
@@ -4715,8 +4772,8 @@ export class BoardRenderer {
       this.paddleMat.opacity = clampedAlpha;
     }
 
-    // Arco indicador de potencia detrás de la polca (solo para el jugador local, nunca para el rival)
-    if (!isStriking && !isOpponent && clampedP > 0.04) {
+    // Arco indicador de potencia detrás de la polca (solo al apuntar el jugador local, nunca en reposo ni rival)
+    if (!isStriking && !isOpponent && !isIdleCue && clampedP > 0.04) {
       this.powerArcGroup.visible = true;
       const arcR = BALL_R + 0.12;
       const halfSweep = 0.68;

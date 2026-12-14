@@ -20,7 +20,7 @@ import {
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=55";
+} from "./renderer.js?v=57";
 import { SoundEngine } from "./audio.js?v=26";
 import { HumanAI } from "./ai.js?v=16";
 import { OnlineMultiplayer } from "./multiplayer.js?v=49";
@@ -208,6 +208,7 @@ class GameApp {
     this.winner = 0;
     this.stats = createEmptyStats();
     this.nudgeUsedThisTurn = false;
+    this.hasFirstShotOccurred = false;
 
     // Puntería interactiva (soporta resortera global desde cualquier punto de la cancha)
     this.aim = {
@@ -1179,6 +1180,7 @@ class GameApp {
     this.winner = 0;
     this.stats = createEmptyStats();
     this.nudgeUsedThisTurn = false;
+    this.hasFirstShotOccurred = false;
 
     this.aim.active = false;
     this.aim.pointerId = null;
@@ -1470,6 +1472,7 @@ class GameApp {
   }
 
   _executeHumanShot(angle, power) {
+    this.hasFirstShotOccurred = true;
     const shooter = this.currentTurn;
     // Cuantizar localmente con la misma precisión enviada a Firebase
     const startX = Number(this.world.ball.x.toFixed(2));
@@ -2274,6 +2277,15 @@ class GameApp {
     return playerNum === this._redPlayer();
   }
 
+  _shouldShowKickoffCue() {
+    return (
+      this.phase === "ready" &&
+      this._canLocalPlayerAct() &&
+      !this.hasFirstShotOccurred &&
+      !this.aim.active
+    );
+  }
+
   /* ==================== RENDERIZADO Y HUD ==================== */
   _getActivePaddleState() {
     if (this.aim.active && this.aim.power >= 0.01) {
@@ -2343,6 +2355,22 @@ class GameApp {
         strikeProgress: progress,
         alpha: fadeOut,
         isOpponent: isRedStrike
+      };
+    }
+
+    if (this._shouldShowKickoffCue()) {
+      const breath = 0.5 + 0.5 * Math.sin(this.elapsedTime * 2.6);
+      return {
+        visible: true,
+        bx: this.world.ball.x,
+        by: this.world.ball.y,
+        angle: visualAngleToPhysics(0, this._isFlipped()),
+        power: 0.13 + breath * 0.035,
+        isStriking: false,
+        strikeProgress: 0,
+        alpha: 0.94,
+        isOpponent: this._isRedTeamPlayer(this.currentTurn),
+        isIdleCue: true
       };
     }
 
@@ -2432,6 +2460,7 @@ class GameApp {
       paddle: this.phase === "menu" ? null : this._getActivePaddleState(),
       currentTurn: this.currentTurn,
       showReadyRing: this.phase !== "menu" && this._canLocalPlayerAct(),
+      showKickoffCue: this._shouldShowKickoffCue(),
       replaySnapshot,
       timeSec: this.elapsedTime
     });
