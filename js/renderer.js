@@ -15,7 +15,7 @@
 
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { BOARD } from "./physics.js?v=13";
+import { BOARD } from "./physics.js?v=14";
 
 const S = 0.01; // Escala de mundo: 100 px lógicos = 1 unidad Three.js (tablero = 11.2 x 6.8)
 const BOARD_W_3D = BOARD.W * S;
@@ -26,9 +26,9 @@ const NAIL_HEIGHT = 0.26;
 const POST_HEIGHT = 0.29;
 const NET_BACK_HEIGHT = 0.26;
 const STRING_Y = 0.135;
-const STICK_LEN = 0.66; // ~2.54 veces la altura del clavo
-const STICK_WIDTH = 0.145;
-const STICK_THICK = 0.022;
+const STICK_LEN = 0.78; // Proporción real ~5.57:1 (esbelto y estilizado en 3D)
+const STICK_WIDTH = 0.14;
+const STICK_THICK = 0.02;
 const STICK_BASE_Y = 0.024;
 const BALL_R = BOARD.BALL_RADIUS * S;
 
@@ -322,35 +322,39 @@ export class BoardRenderer {
       envMapIntensity: 0.95
     });
 
+    // Textura de pátina suave para zonas de apoyo de manos y esquinas del marco
+    this.texHandPatina = this._createSoftPatinaTexture();
+
     this.matStickBandBlue = new THREE.MeshStandardMaterial({
-      color: 0x2270c4,
-      roughness: 0.48,
+      color: 0x2274cc,
+      roughness: 0.42,
       metalness: 0.06,
       transparent: true,
       opacity: 1
     });
 
     this.matStickBandRed = new THREE.MeshStandardMaterial({
-      color: 0xd13a2d,
-      roughness: 0.48,
+      color: 0xd9382b,
+      roughness: 0.42,
       metalness: 0.06,
       transparent: true,
       opacity: 1
     });
 
     this.matString = new THREE.MeshStandardMaterial({
-      color: 0xf6f1e4,
-      roughness: 0.72,
+      color: 0xede5d3,
+      roughness: 0.75,
       metalness: 0.02
     });
 
     this.matNetMesh = new THREE.MeshStandardMaterial({
+      color: 0xe6decb,
       map: this.texNet,
       alphaMap: this.texNet,
       transparent: true,
-      opacity: 0.86,
+      opacity: 0.88,
       side: THREE.DoubleSide,
-      roughness: 0.78,
+      roughness: 0.84,
       depthWrite: false
     });
 
@@ -549,24 +553,28 @@ export class BoardRenderer {
 
         const seamDepth = Math.max(pentSeam, hexSeam * (1 - pentMask));
 
-        // Grano de cuero sintético y leves marcas de uso/roce en 3D (sin costuras UV)
+        // Grano de cuero sintético y marcas de uso/roce perceptibles en 3D (sin costuras UV)
         const scuffField =
           Math.sin(x * 7.3 + y * 5.1 - z * 6.4) * Math.cos(y * 8.2 + z * 4.7) +
-          0.55 * Math.sin(x * 15.1 - z * 12.8 + y * 9.3);
-        const scuff = Math.max(0, scuffField - 0.55) * 0.65;
+          0.62 * Math.sin(x * 15.1 - z * 12.8 + y * 9.3);
+        const scuff = Math.max(0, scuffField - 0.36) * 0.82;
+        const streakField = Math.sin(x * 26.4 + z * 19.2 - y * 11.5) * Math.cos(x * 9.1 - y * 21.3);
+        const microScuff = Math.max(0, streakField - 0.56) * 0.9;
+        const totalWear = Math.min(1.15, scuff + microScuff);
+
         const fineGrain =
           (((Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453) % 1) + 1) % 1;
-        const grainDelta = (fineGrain - 0.5) * 11;
+        const grainDelta = (fineGrain - 0.5) * 13;
 
-        // Blanco cuero ligeramente cálido (#f4f0e7) con leves roces gris-oliva/arena
-        const wR = 244 - scuff * 36 + grainDelta;
-        const wG = 240 - scuff * 35 + grainDelta;
-        const wB = 231 - scuff * 40 + grainDelta;
+        // Blanco cuero clásico levemente vivido (#f0ebe0) con roces cálidos/grisáceos sutiles
+        const wR = 240 - totalWear * 46 + grainDelta;
+        const wG = 235 - totalWear * 45 + grainDelta;
+        const wB = 224 - totalWear * 54 + grainDelta;
 
-        // Negro carbón de cuero con leve desgaste satinado (#1e2024)
-        const bR = 29 + scuff * 24 + grainDelta * 0.45;
-        const bG = 31 + scuff * 24 + grainDelta * 0.45;
-        const bB = 34 + scuff * 21 + grainDelta * 0.45;
+        // Negro carbón de cuero con leve desgaste satinado en zonas rozadas (#1e2024)
+        const bR = 28 + totalWear * 26 + grainDelta * 0.48;
+        const bG = 30 + totalWear * 26 + grainDelta * 0.48;
+        const bB = 33 + totalWear * 23 + grainDelta * 0.48;
 
         let r = wR + (bR - wR) * pentMask;
         let g = wG + (bG - wG) * pentMask;
@@ -629,31 +637,43 @@ export class BoardRenderer {
     for (let y = 0; y < h; y++) {
       // y = 0 es la punta superior del palito; y = h es la punta inferior que golpea la pelota
       const ny = y / h;
-      // Oscurecimiento/desgaste cálido muy natural en el 22% inferior del palito
-      const tipWear = ny > 0.74 ? Math.pow((ny - 0.74) / 0.26, 1.5) : 0;
+      // Oscurecimiento/desgaste cálido claro en el 26% inferior del palito por los golpes
+      const tipWear = ny > 0.72 ? Math.pow((ny - 0.72) / 0.28, 1.35) : 0;
+      // Leve pátina de agarre con los dedos cerca de la mitad superior
+      const gripWear = Math.exp(-Math.pow((ny - 0.36) / 0.18, 2)) * 0.35;
 
       for (let x = 0; x < w; x++) {
         const nx = x / w;
-        const warp = Math.sin(ny * Math.PI * 2 + p1) * 0.025 + Math.sin(ny * 14 + nx * 4 + p2) * 0.008;
-        const fiber =
+        const warp =
+          Math.sin(ny * Math.PI * 2 + p1) * 0.032 +
+          Math.sin(ny * 16 + nx * 4.5 + p2) * 0.011;
+        const longGrain = 0.5 + 0.5 * Math.sin((nx + warp) * 58);
+        const fineFiber =
           0.5 +
-          0.5 * Math.sin((nx + warp) * 78) * 0.55 +
-          0.25 * Math.cos((nx + warp * 0.5) * 190 + ny * 6);
+          0.5 * Math.sin((nx + warp) * 128) * 0.6 +
+          0.25 * Math.cos((nx + warp * 0.6) * 230 + ny * 7);
         const micro = (((Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1) + 1) % 1;
+        const stain = Math.max(0, Math.sin(nx * 19 + ny * 27 + p1) * Math.cos(ny * 13 - nx * 9) - 0.45);
 
-        // Abedul claro cálido (#e8d4af .. #f3e5c8) con sutiles vetas doradas (#cfb284)
-        const tone = fiber * 0.7 + micro * 0.3;
-        let r = 216 + tone * 29;
-        let g = 190 + tone * 32;
-        let b = 148 + tone * 30;
+        // Madera natural de abedul con veta definida y tono artesanal cálido
+        const tone = longGrain * 0.45 + fineFiber * 0.38 + micro * 0.17;
+        let r = 204 + tone * 40 - stain * 24 - gripWear * 14;
+        let g = 176 + tone * 40 - stain * 25 - gripWear * 15;
+        let b = 132 + tone * 36 - stain * 22 - gripWear * 14;
 
-        // Desgaste y roce en la punta inferior (madera más sobada y oscurecida por los golpes)
+        // Oscurecimiento suave hacia los cantos laterales del palito
+        const edgeShade = Math.pow(Math.abs(nx - 0.5) * 2, 2.2) * 16;
+        r -= edgeShade;
+        g -= edgeShade * 1.05;
+        b -= edgeShade * 1.1;
+
+        // Desgaste y roce en la punta inferior que empuja la pelota
         if (tipWear > 0) {
-          const spot = 0.78 + 0.22 * Math.sin(nx * 24 + ny * 32);
+          const spot = 0.74 + 0.26 * Math.sin(nx * 26 + ny * 34);
           const wearAmt = tipWear * spot;
-          r -= wearAmt * 42;
-          g -= wearAmt * 44;
-          b -= wearAmt * 40;
+          r -= wearAmt * 56;
+          g -= wearAmt * 58;
+          b -= wearAmt * 52;
         }
 
         const idx = (y * w + x) * 4;
@@ -662,7 +682,7 @@ export class BoardRenderer {
         cd[idx + 2] = Math.max(0, Math.min(255, b));
         cd[idx + 3] = 255;
 
-        const bVal = Math.max(0, Math.min(255, Math.round(115 + fiber * 75 + micro * 25)));
+        const bVal = Math.max(0, Math.min(255, Math.round(105 + fineFiber * 85 + longGrain * 30 + micro * 20)));
         bd[idx] = bVal;
         bd[idx + 1] = bVal;
         bd[idx + 2] = bVal;
@@ -673,10 +693,45 @@ export class BoardRenderer {
     cctx.putImageData(cImg, 0, 0);
     bctx.putImageData(bImg, 0, 0);
 
+    // Pequeñas marcas sutiles de uso en la madera del palito
+    for (let i = 0; i < 18; i++) {
+      const sx = rand() * w;
+      const sy = rand() * h;
+      const sl = 8 + rand() * 24;
+      cctx.strokeStyle = `rgba(92, 62, 30, ${0.08 + rand() * 0.12})`;
+      cctx.lineWidth = 0.9 + rand() * 1.2;
+      cctx.beginPath();
+      cctx.moveTo(sx, sy);
+      cctx.lineTo(sx + (rand() - 0.5) * 6, sy + sl);
+      cctx.stroke();
+    }
+
     const map = new THREE.CanvasTexture(colorCanvas);
     map.colorSpace = THREE.SRGBColorSpace;
     const bumpMap = new THREE.CanvasTexture(bumpCanvas);
     return { map, bumpMap };
+  }
+
+  /**
+   * Textura suave de pátina oscura para zonas de apoyo de manos y esquinas del marco de madera.
+   */
+  _createSoftPatinaTexture() {
+    const s = 128;
+    const c = document.createElement("canvas");
+    c.width = s;
+    c.height = s;
+    const ctx = c.getContext("2d");
+    const cx = s * 0.5;
+    const cy = s * 0.5;
+    const g = ctx.createRadialGradient(cx, cy, s * 0.05, cx, cy, s * 0.5);
+    g.addColorStop(0, "rgba(38, 19, 6, 0.42)");
+    g.addColorStop(0.5, "rgba(44, 22, 8, 0.2)");
+    g.addColorStop(1, "rgba(44, 22, 8, 0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, s, s);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
   }
 
   /**
@@ -897,27 +952,36 @@ export class BoardRenderer {
 
     // Leves marcas de uso artesanal y pátina en los bordes del listón si está habilitado
     if (palette.addWear) {
-      for (let i = 0; i < 42; i++) {
+      for (let i = 0; i < 68; i++) {
         const sx = rand() * w;
         const sy = rand() * h;
-        const sl = 6 + rand() * 24;
-        const ang = (rand() - 0.5) * 0.45;
+        const sl = 8 + rand() * 28;
+        const ang = (rand() - 0.5) * 0.5;
         cctx.strokeStyle =
-          rand() > 0.35
-            ? `rgba(42, 22, 8, ${0.08 + rand() * 0.1})`
-            : `rgba(232, 198, 148, ${0.06 + rand() * 0.07})`;
-        cctx.lineWidth = 0.7 + rand() * 1.1;
+          rand() > 0.32
+            ? `rgba(38, 19, 6, ${0.11 + rand() * 0.14})`
+            : `rgba(232, 198, 148, ${0.07 + rand() * 0.08})`;
+        cctx.lineWidth = 0.8 + rand() * 1.4;
         cctx.beginPath();
         cctx.moveTo(sx, sy);
         cctx.lineTo(sx + Math.cos(ang) * sl, sy + Math.sin(ang) * sl);
         cctx.stroke();
       }
+      // Pequeñas muescas/golpes muy sutiles en la madera barnizada
+      for (let i = 0; i < 18; i++) {
+        const dx = rand() * w;
+        const dy = rand() * h;
+        cctx.fillStyle = `rgba(34, 16, 5, ${0.12 + rand() * 0.12})`;
+        cctx.beginPath();
+        cctx.ellipse(dx, dy, 1.5 + rand() * 3.5, 0.9 + rand() * 1.8, rand() * Math.PI, 0, Math.PI * 2);
+        cctx.fill();
+      }
       // Sutil oscurecimiento longitudinal hacia los bordes del listón
       const edgeGrad = cctx.createLinearGradient(0, 0, 0, h);
-      edgeGrad.addColorStop(0, "rgba(38, 20, 8, 0.22)");
-      edgeGrad.addColorStop(0.16, "rgba(38, 20, 8, 0)");
-      edgeGrad.addColorStop(0.84, "rgba(38, 20, 8, 0)");
-      edgeGrad.addColorStop(1, "rgba(38, 20, 8, 0.24)");
+      edgeGrad.addColorStop(0, "rgba(34, 17, 6, 0.28)");
+      edgeGrad.addColorStop(0.18, "rgba(34, 17, 6, 0)");
+      edgeGrad.addColorStop(0.82, "rgba(34, 17, 6, 0)");
+      edgeGrad.addColorStop(1, "rgba(34, 17, 6, 0.3)");
       cctx.fillStyle = edgeGrad;
       cctx.fillRect(0, 0, w, h);
     }
@@ -990,54 +1054,57 @@ export class BoardRenderer {
       ctx.stroke();
     }
 
-    // Sutiles marcas de desgaste artesanal por uso (en el círculo central y frente a los arcos)
+    // Decoloración y desgaste perceptible (zonas ligeramente deslavadas en círculo central y áreas)
     const wearSpots = [
-      [BOARD.CENTER_X, BOARD.CENTER_Y, 92, 0.09],
-      [BOARD.FIELD_X + 78, BOARD.CENTER_Y, 78, 0.08],
-      [BOARD.FIELD_RIGHT - 78, BOARD.CENTER_Y, 78, 0.08],
-      [BOARD.CENTER_X - 150, BOARD.CENTER_Y + 35, 55, 0.04],
-      [BOARD.CENTER_X + 150, BOARD.CENTER_Y - 35, 55, 0.04]
+      [BOARD.CENTER_X, BOARD.CENTER_Y, 108, 0.17],
+      [BOARD.CENTER_X + 18, BOARD.CENTER_Y - 12, 62, 0.11],
+      [BOARD.FIELD_X + 86, BOARD.CENTER_Y, 96, 0.16],
+      [BOARD.FIELD_X + 42, BOARD.CENTER_Y + 8, 54, 0.12],
+      [BOARD.FIELD_RIGHT - 86, BOARD.CENTER_Y, 96, 0.16],
+      [BOARD.FIELD_RIGHT - 42, BOARD.CENTER_Y - 8, 54, 0.12],
+      [BOARD.CENTER_X - 185, BOARD.CENTER_Y + 26, 78, 0.075],
+      [BOARD.CENTER_X + 185, BOARD.CENTER_Y - 26, 78, 0.075]
     ];
     for (const [wx, wy, wr, alpha] of wearSpots) {
       const wg = ctx.createRadialGradient(wx, wy, 4, wx, wy, wr);
-      wg.addColorStop(0, `rgba(196, 178, 134, ${alpha})`);
-      wg.addColorStop(0.6, `rgba(160, 150, 112, ${alpha * 0.45})`);
-      wg.addColorStop(1, "rgba(160, 150, 112, 0)");
+      wg.addColorStop(0, `rgba(202, 186, 138, ${alpha})`);
+      wg.addColorStop(0.55, `rgba(168, 158, 114, ${alpha * 0.52})`);
+      wg.addColorStop(1, "rgba(168, 158, 114, 0)");
       ctx.fillStyle = wg;
       ctx.beginPath();
       ctx.arc(wx, wy, wr, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    // Sutiles marcas de rodadura de pelota y micro-rayones tenues (concentrados en centro y áreas)
-    for (let i = 0; i < 68; i++) {
+    // Marcas suaves de rodadura de pelota y micro-rayones (especialmente en centro y áreas)
+    for (let i = 0; i < 118; i++) {
       const zone = rand();
       let sx, sy;
-      if (zone < 0.42) {
-        sx = BOARD.CENTER_X + (rand() - 0.5) * 260;
-        sy = BOARD.CENTER_Y + (rand() - 0.5) * 210;
-      } else if (zone < 0.7) {
-        sx = BOARD.FIELD_X + 25 + rand() * 175;
-        sy = BOARD.CENTER_Y + (rand() - 0.5) * 240;
-      } else if (zone < 0.96) {
-        sx = BOARD.FIELD_RIGHT - 200 + rand() * 175;
-        sy = BOARD.CENTER_Y + (rand() - 0.5) * 240;
+      if (zone < 0.4) {
+        sx = BOARD.CENTER_X + (rand() - 0.5) * 280;
+        sy = BOARD.CENTER_Y + (rand() - 0.5) * 230;
+      } else if (zone < 0.68) {
+        sx = BOARD.FIELD_X + 20 + rand() * 190;
+        sy = BOARD.CENTER_Y + (rand() - 0.5) * 260;
+      } else if (zone < 0.94) {
+        sx = BOARD.FIELD_RIGHT - 210 + rand() * 190;
+        sy = BOARD.CENTER_Y + (rand() - 0.5) * 260;
       } else {
         sx = BOARD.FIELD_X + rand() * (BOARD.FIELD_RIGHT - BOARD.FIELD_X);
         sy = BOARD.FIELD_Y + rand() * (BOARD.FIELD_BOTTOM - BOARD.FIELD_Y);
       }
       const ang = rand() * Math.PI * 2;
-      const len = 16 + rand() * 58;
-      const cxp = sx + Math.cos(ang + 0.25) * len * 0.5;
-      const cyp = sy + Math.sin(ang + 0.25) * len * 0.5;
+      const len = 18 + rand() * 72;
+      const cxp = sx + Math.cos(ang + 0.24) * len * 0.5;
+      const cyp = sy + Math.sin(ang + 0.24) * len * 0.5;
       const ex = sx + Math.cos(ang) * len;
       const ey = sy + Math.sin(ang) * len;
 
       ctx.strokeStyle =
-        rand() > 0.32
-          ? `rgba(222, 212, 178, ${0.024 + rand() * 0.032})`
-          : `rgba(18, 28, 10, ${0.028 + rand() * 0.032})`;
-      ctx.lineWidth = 0.8 + rand() * 1.6;
+        rand() > 0.3
+          ? `rgba(224, 214, 176, ${0.042 + rand() * 0.044})`
+          : `rgba(18, 28, 10, ${0.042 + rand() * 0.042})`;
+      ctx.lineWidth = 0.9 + rand() * 1.9;
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.moveTo(sx, sy);
@@ -1087,15 +1154,18 @@ export class BoardRenderer {
     const ctx = c.getContext("2d");
     ctx.clearRect(0, 0, s, s);
 
-    ctx.strokeStyle = "#f7f3e8";
-    ctx.lineWidth = 4.5;
+    // Malla de hilo artesanal en tono blanco hueso / levemente envejecido (no blanco clínico)
     const step = 32;
     for (let i = -s; i <= s * 2; i += step) {
+      ctx.strokeStyle = "#d9d0ba";
+      ctx.lineWidth = 4.6;
       ctx.beginPath();
       ctx.moveTo(i, 0);
       ctx.lineTo(i + s, s);
       ctx.stroke();
 
+      ctx.strokeStyle = "#cfc5ae";
+      ctx.lineWidth = 4.4;
       ctx.beginPath();
       ctx.moveTo(i, s);
       ctx.lineTo(i + s, 0);
@@ -1257,10 +1327,10 @@ export class BoardRenderer {
         const x = x1 + (x2 - x1) * t + jx;
         const y = y1 + (y2 - y1) * t + jy;
         // Pequeñas variaciones de opacidad y tramos ligeramente borrados por el uso
-        const wear = rand() < 0.11 ? 0.36 + rand() * 0.22 : 0.76 + rand() * 0.24;
-        const alpha = (pass === 0 ? 0.88 : 0.5) * wear;
-        ctx.strokeStyle = `rgba(255, 252, 244, ${alpha.toFixed(3)})`;
-        ctx.lineWidth = (pass === 0 ? baseWidth : baseWidth * 0.56) * (0.88 + rand() * 0.22);
+        const wear = rand() < 0.2 ? 0.2 + rand() * 0.28 : 0.72 + rand() * 0.26;
+        const alpha = (pass === 0 ? 0.88 : 0.48) * wear;
+        ctx.strokeStyle = `rgba(252, 248, 236, ${alpha.toFixed(3)})`;
+        ctx.lineWidth = (pass === 0 ? baseWidth : baseWidth * 0.56) * (0.84 + rand() * 0.26);
         ctx.beginPath();
         ctx.moveTo(px, py);
         ctx.lineTo(x, y);
@@ -1283,10 +1353,10 @@ export class BoardRenderer {
         const jitterR = r + (rand() - 0.5) * 1.5;
         const x = cx + Math.cos(a) * jitterR;
         const y = cy + Math.sin(a) * jitterR;
-        const wear = rand() < 0.12 ? 0.35 + rand() * 0.24 : 0.76 + rand() * 0.24;
-        const alpha = (pass === 0 ? 0.86 : 0.48) * wear;
-        ctx.strokeStyle = `rgba(255, 252, 244, ${alpha.toFixed(3)})`;
-        ctx.lineWidth = (pass === 0 ? baseWidth : baseWidth * 0.54) * (0.88 + rand() * 0.22);
+        const wear = rand() < 0.22 ? 0.2 + rand() * 0.28 : 0.72 + rand() * 0.26;
+        const alpha = (pass === 0 ? 0.86 : 0.46) * wear;
+        ctx.strokeStyle = `rgba(252, 248, 236, ${alpha.toFixed(3)})`;
+        ctx.lineWidth = (pass === 0 ? baseWidth : baseWidth * 0.54) * (0.84 + rand() * 0.26);
         ctx.beginPath();
         ctx.moveTo(px, py);
         ctx.lineTo(x, y);
@@ -1444,28 +1514,54 @@ export class BoardRenderer {
     addBeveledRail(innerH + 0.03, railThickX, -(BOARD_W_3D - railThickX) * 0.5, 0, Math.PI / 2);
     addBeveledRail(innerH + 0.03, railThickX, (BOARD_W_3D - railThickX) * 0.5, 0, Math.PI / 2);
 
-    // 5. Sombreado / pátina muy sutil en las esquinas y bordes interiores del marco
+    // 5. Pátina más oscura en las esquinas, bordes interiores y zonas de apoyo de manos del marco
     const cornerWearMat = new THREE.MeshBasicMaterial({
-      color: 0x241306,
+      color: 0x201004,
       transparent: true,
-      opacity: 0.24,
+      opacity: 0.34,
       depthWrite: false
     });
     const innerEdgeW = BOARD_W_3D - railThickX * 2;
     const innerEdgeH = BOARD_H_3D - railThickZ * 2;
-    const lipGeoX = new THREE.PlaneGeometry(innerEdgeW + 0.04, 0.09);
-    const lipGeoZ = new THREE.PlaneGeometry(0.09, innerEdgeH + 0.04);
+    const lipGeoX = new THREE.PlaneGeometry(innerEdgeW + 0.04, 0.11);
+    const lipGeoZ = new THREE.PlaneGeometry(0.11, innerEdgeH + 0.04);
     const lipPos = [
-      { geo: lipGeoX, x: 0, z: -(innerEdgeH * 0.5) + 0.045 },
-      { geo: lipGeoX, x: 0, z: innerEdgeH * 0.5 - 0.045 },
-      { geo: lipGeoZ, x: -(innerEdgeW * 0.5) + 0.045, z: 0 },
-      { geo: lipGeoZ, x: innerEdgeW * 0.5 - 0.045, z: 0 }
+      { geo: lipGeoX, x: 0, z: -(innerEdgeH * 0.5) + 0.055 },
+      { geo: lipGeoX, x: 0, z: innerEdgeH * 0.5 - 0.055 },
+      { geo: lipGeoZ, x: -(innerEdgeW * 0.5) + 0.055, z: 0 },
+      { geo: lipGeoZ, x: innerEdgeW * 0.5 - 0.055, z: 0 }
     ];
     for (const lp of lipPos) {
       const strip = new THREE.Mesh(lp.geo, cornerWearMat);
       strip.rotation.x = -Math.PI / 2;
       strip.position.set(lp.x, 0.0032, lp.z);
       this.scene.add(strip);
+    }
+
+    // Zonas sutilmente oscurecidas por apoyo de manos sobre los listones del marco
+    const patinaMat = new THREE.MeshBasicMaterial({
+      map: this.texHandPatina,
+      transparent: true,
+      opacity: 0.82,
+      depthWrite: false
+    });
+    const railMidZ = (BOARD_H_3D - railThickZ) * 0.5;
+    const railMidX = (BOARD_W_3D - railThickX) * 0.5;
+    const handPatches = [
+      { w: 2.2, d: railThickZ * 0.94, x: -2.3, z: railMidZ },
+      { w: 2.2, d: railThickZ * 0.94, x: 2.3, z: railMidZ },
+      { w: 2.2, d: railThickZ * 0.94, x: -2.3, z: -railMidZ },
+      { w: 2.2, d: railThickZ * 0.94, x: 2.3, z: -railMidZ },
+      { w: railThickX * 0.94, d: 1.9, x: -railMidX, z: -1.45 },
+      { w: railThickX * 0.94, d: 1.9, x: -railMidX, z: 1.45 },
+      { w: railThickX * 0.94, d: 1.9, x: railMidX, z: -1.45 },
+      { w: railThickX * 0.94, d: 1.9, x: railMidX, z: 1.45 }
+    ];
+    for (const hp of handPatches) {
+      const patch = new THREE.Mesh(new THREE.PlaneGeometry(hp.w, hp.d), patinaMat);
+      patch.rotation.x = -Math.PI / 2;
+      patch.position.set(hp.x, FRAME_RISE + 0.0018, hp.z);
+      this.scene.add(patch);
     }
 
     // 6. 4 tornillos metálicos de latón envejecido en las esquinas del marco
@@ -1886,12 +1982,12 @@ export class BoardRenderer {
     this.paddleMesh.receiveShadow = true;
     this.stickPivot.add(this.paddleMesh);
 
-    // Banda fina de color de equipo cerca del extremo superior del palito (Azul = propio, Rojo = rival/IA)
+    // Franja horizontal delgada de identificación de equipo cerca de la parte superior (Azul / Rojo)
     this.paddleBandMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(STICK_THICK + 0.004, 0.042, STICK_WIDTH + 0.004),
+      new THREE.BoxGeometry(STICK_THICK + 0.005, 0.036, STICK_WIDTH + 0.005),
       this.matStickBandBlue
     );
-    this.paddleBandMesh.position.set(0, STICK_LEN - 0.14, 0);
+    this.paddleBandMesh.position.set(0, STICK_LEN - 0.135, 0);
     this.stickPivot.add(this.paddleBandMesh);
 
     this.paddleGroup.add(this.stickPivot);
@@ -2009,18 +2105,31 @@ export class BoardRenderer {
     this.builtFormation = null;
   }
 
+  clearConfetti() {
+    for (const c of this.confetti) {
+      this.effectsGroup.remove(c.mesh);
+      c.mat.dispose();
+    }
+    this.confetti = [];
+  }
+
   clearEffects() {
     this.ballTrail = [];
     for (const m of this.trailPool) m.visible = false;
 
-    for (const p of this.particles) this.effectsGroup.remove(p.mesh);
+    for (const p of this.particles) {
+      this.effectsGroup.remove(p.mesh);
+      p.mat.dispose();
+    }
     this.particles = [];
 
-    for (const r of this.impactRings) this.effectsGroup.remove(r.mesh);
+    for (const r of this.impactRings) {
+      this.effectsGroup.remove(r.mesh);
+      r.mat.dispose();
+    }
     this.impactRings = [];
 
-    for (const c of this.confetti) this.effectsGroup.remove(c.mesh);
-    this.confetti = [];
+    this.clearConfetti();
 
     this.shakeTime = 0;
     this.shakeAmp = 0;
@@ -2267,10 +2376,13 @@ export class BoardRenderer {
     }
   }
 
-  triggerGoalCelebration(scoredBy, goalX, goalY) {
-    this.shakeDuration = 0.38;
-    this.shakeTime = this.shakeDuration;
-    this.shakeAmp = 0.11;
+  triggerGoalCelebration(scoredBy, goalX, goalY, opts = {}) {
+    const { shake = true } = opts;
+    if (shake) {
+      this.shakeDuration = 0.38;
+      this.shakeTime = this.shakeDuration;
+      this.shakeAmp = 0.11;
+    }
 
     const scoredIsBlue = this.flipPerspective ? scoredBy === 2 : scoredBy === 1;
     const palette = scoredIsBlue
@@ -2281,7 +2393,7 @@ export class BoardRenderer {
     const ox = toWorldX(vp.x);
     const oz = toWorldZ(vp.y);
 
-    for (let i = 0; i < 68; i++) {
+    for (let i = 0; i < 72; i++) {
       const mat = new THREE.MeshStandardMaterial({
         color: palette[i % palette.length],
         roughness: 0.45,
@@ -2337,23 +2449,26 @@ export class BoardRenderer {
     for (const m of this.trailPool) m.visible = false;
   }
 
-  updateParticles(dt) {
-    // Interpolación suave de la cámara al alternar 3D <-> 2D
+  updateParticles(dt, fxScale = 1) {
+    // Interpolación suave de la cámara al alternar 3D <-> 2D (siempre en tiempo real)
     const camLerp = 1 - Math.exp(-9.5 * dt);
     this.camElevation = THREE.MathUtils.lerp(this.camElevation, this.targetElevation, camLerp);
     this.camDist = THREE.MathUtils.lerp(this.camDist, this.targetCamDist, camLerp);
     this.camFocusOffset = THREE.MathUtils.lerp(this.camFocusOffset, this.targetFocusOffset, camLerp);
 
+    // Escala temporal de efectos (0.34x en cámara lenta durante la repetición de gol)
+    const fxDt = dt * fxScale;
+
     // Chispas 3D
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
-      p.mesh.position.x += p.vx * dt;
-      p.mesh.position.y = Math.max(0.02, p.mesh.position.y + p.vy * dt);
-      p.mesh.position.z += p.vz * dt;
-      p.vy -= 3.2 * dt;
-      p.vx *= Math.exp(-5.5 * dt);
-      p.vz *= Math.exp(-5.5 * dt);
-      p.life -= dt;
+      p.mesh.position.x += p.vx * fxDt;
+      p.mesh.position.y = Math.max(0.02, p.mesh.position.y + p.vy * fxDt);
+      p.mesh.position.z += p.vz * fxDt;
+      p.vy -= 3.2 * fxDt;
+      p.vx *= Math.exp(-5.5 * fxDt);
+      p.vz *= Math.exp(-5.5 * fxDt);
+      p.life -= fxDt;
       const frac = Math.max(0, p.life / p.maxLife);
       p.mat.opacity = frac;
       p.mesh.scale.setScalar(0.4 + frac * 0.7);
@@ -2367,7 +2482,7 @@ export class BoardRenderer {
     // Ondas metálicas 3D
     for (let i = this.impactRings.length - 1; i >= 0; i--) {
       const r = this.impactRings[i];
-      r.life += dt;
+      r.life += fxDt;
       const u = Math.min(1, r.life / r.maxLife);
       const ease = 1 - Math.pow(1 - u, 2.4);
       r.mesh.scale.setScalar(0.6 + r.maxScale * ease);
@@ -2379,35 +2494,35 @@ export class BoardRenderer {
       }
     }
 
-    // Estela de la polca
+    // Estela de la pelota
     for (let i = this.ballTrail.length - 1; i >= 0; i--) {
-      this.ballTrail[i].life -= dt;
+      this.ballTrail[i].life -= fxDt;
       if (this.ballTrail[i].life <= 0) this.ballTrail.splice(i, 1);
     }
 
-    // Confeti 3D con gravedad y rotación
+    // Confeti 3D con gravedad y rotación (en cámara lenta durante el replay)
     for (let i = this.confetti.length - 1; i >= 0; i--) {
       const c = this.confetti[i];
-      c.mesh.position.x += c.vx * dt;
-      c.mesh.position.y += c.vy * dt;
-      c.mesh.position.z += c.vz * dt;
-      c.vy -= 3.6 * dt;
+      c.mesh.position.x += c.vx * fxDt;
+      c.mesh.position.y += c.vy * fxDt;
+      c.mesh.position.z += c.vz * fxDt;
+      c.vy -= 3.6 * fxDt;
 
       if (c.mesh.position.y < 0.015) {
         c.mesh.position.y = 0.015;
         c.vy = 0;
-        c.vx *= 0.82;
-        c.vz *= 0.82;
+        c.vx *= Math.exp(-9 * fxDt);
+        c.vz *= Math.exp(-9 * fxDt);
         c.mesh.rotation.x = Math.PI / 2;
       } else {
-        c.vx *= Math.exp(-1.5 * dt);
-        c.vz *= Math.exp(-1.5 * dt);
-        c.mesh.rotation.x += c.rx * dt;
-        c.mesh.rotation.y += c.ry * dt;
-        c.mesh.rotation.z += c.rz * dt;
+        c.vx *= Math.exp(-1.5 * fxDt);
+        c.vz *= Math.exp(-1.5 * fxDt);
+        c.mesh.rotation.x += c.rx * fxDt;
+        c.mesh.rotation.y += c.ry * fxDt;
+        c.mesh.rotation.z += c.rz * fxDt;
       }
 
-      c.life -= dt;
+      c.life -= fxDt;
       c.mat.opacity = Math.min(1, c.life / 0.55);
       if (c.life <= 0) {
         this.effectsGroup.remove(c.mesh);

@@ -6,16 +6,16 @@
  * IA humana y estadísticas finales.
  */
 
-import { BOARD, FIXED_DT, FORMATIONS, PhysicsWorld, speedToDisplayKmh } from "./physics.js?v=13";
+import { BOARD, FIXED_DT, FORMATIONS, PhysicsWorld, speedToDisplayKmh } from "./physics.js?v=14";
 import {
   BoardRenderer,
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=13";
-import { SoundEngine } from "./audio.js?v=13";
-import { HumanAI } from "./ai.js?v=13";
-import { OnlineMultiplayer } from "./multiplayer.js?v=13";
+} from "./renderer.js?v=14";
+import { SoundEngine } from "./audio.js?v=14";
+import { HumanAI } from "./ai.js?v=14";
+import { OnlineMultiplayer } from "./multiplayer.js?v=14";
 
 const PREFS_KEY = "futbol_clavos_prefs_v4";
 const TIMED_MATCH_SECONDS = 180; // 3 minutos
@@ -256,6 +256,13 @@ class GameApp {
     this.replayFrames = [];
     this.replayCursor = 0;
     this.pendingGoalBy = 0;
+    this.replayGoalMeta = {
+      scoredBy: 0,
+      goalX: BOARD.CENTER_X,
+      goalY: BOARD.CENTER_Y,
+      frameIdx: 0,
+      triggered: false
+    };
     this.goalCelebrationTimer = 0;
     this.goalPostRecordTimer = 0;
     this.replayTransitionTimer = 0;
@@ -1310,7 +1317,8 @@ class GameApp {
   }
 
   _update(dt) {
-    this.renderer.updateParticles(dt);
+    // En la repetición, escalar partículas y confeti 3D al mismo factor de cámara lenta (~0.34x)
+    this.renderer.updateParticles(dt, this.phase === "replay" ? REPLAY_SPEED : 1);
 
     // Temporizador del modo "Por tiempo" (pausa durante celebración, transición, repetición y fin)
     const isGoalSequence =
@@ -1396,6 +1404,7 @@ class GameApp {
       this.strike.elapsed += dt;
       const progress = Math.min(1, this.strike.elapsed / this.strike.duration);
 
+      const isRedStrike = this._isRedTeamPlayer(this.strike.shooter);
       this.replayBuffer.push(
         this.world.captureSnapshot({
           visible: true,
@@ -1405,7 +1414,8 @@ class GameApp {
           power: this.strike.power,
           isStriking: true,
           strikeProgress: progress,
-          alpha: 1
+          alpha: 1,
+          isOpponent: isRedStrike
         })
       );
 
@@ -1535,9 +1545,24 @@ class GameApp {
       return;
     }
 
-    // Fase 3 de gol: Repetición en cámara lenta (últimos 2.5 s)
+    // Fase 3 de gol: Repetición en cámara lenta (últimos 2.5 s) + confeti sincronizado al cruce de gol
     if (this.phase === "replay") {
       this.replayCursor += dt * 60 * REPLAY_SPEED;
+
+      if (
+        !this.replayGoalMeta.triggered &&
+        this.replayGoalMeta.scoredBy !== 0 &&
+        this.replayCursor >= this.replayGoalMeta.frameIdx
+      ) {
+        this.replayGoalMeta.triggered = true;
+        this.renderer.triggerGoalCelebration(
+          this.replayGoalMeta.scoredBy,
+          this.replayGoalMeta.goalX,
+          this.replayGoalMeta.goalY,
+          { shake: false }
+        );
+      }
+
       if (this.replayCursor >= this.replayFrames.length - 1) {
         this._finishReplay();
       }
@@ -1675,6 +1700,13 @@ class GameApp {
 
   _onGoalScored(scoredBy, goalX = BOARD.CENTER_X, goalY = BOARD.CENTER_Y) {
     this.pendingGoalBy = scoredBy;
+    this.replayGoalMeta = {
+      scoredBy,
+      goalX,
+      goalY,
+      frameIdx: 0,
+      triggered: false
+    };
     this.goalCelebrationTimer = GOAL_CELEBRATION_SECONDS;
     this.goalPostRecordTimer = GOAL_POST_RECORD_SECONDS;
     this.phase = "goal_celebration";
@@ -1738,6 +1770,29 @@ class GameApp {
       return;
     }
 
+    // Limpiar el confeti de la celebración inicial para dispararlo exacto en cámara lenta al cruzar la línea
+    this.renderer.clearConfetti();
+    this.replayGoalMeta.triggered = false;
+
+    // Detectar el frame exacto en que la pelota cruza la línea de gol dentro del replay
+    const scoredBy = this.replayGoalMeta.scoredBy || this.pendingGoalBy;
+    let crossIdx = -1;
+    for (let i = 0; i < this.replayFrames.length; i++) {
+      const f = this.replayFrames[i];
+      const crossedRight = scoredBy === 1 && f.bx >= BOARD.FIELD_RIGHT + BOARD.BALL_RADIUS * 0.2;
+      const crossedLeft = scoredBy === 2 && f.bx <= BOARD.FIELD_X - BOARD.BALL_RADIUS * 0.2;
+      if (crossedRight || crossedLeft) {
+        crossIdx = i;
+        this.replayGoalMeta.goalX = f.bx;
+        this.replayGoalMeta.goalY = f.by;
+        break;
+      }
+    }
+    if (crossIdx < 0) {
+      crossIdx = Math.max(0, this.replayFrames.length - Math.round(GOAL_POST_RECORD_SECONDS * 60) - 2);
+    }
+    this.replayGoalMeta.frameIdx = crossIdx;
+
     this.phase = "replay";
     this.audio.duckGoalCelebration();
     this.el.replayHud.classList.remove("hidden");
@@ -1749,6 +1804,7 @@ class GameApp {
     this.el.goalBanner.classList.add("hidden");
     this.audio.stopGoalCelebration(silentSkip ? 0.12 : 0.55);
     this.renderer.clearBallTrail();
+    this.renderer.clearConfetti();
 
     const scoredBy = this.pendingGoalBy;
     this.pendingGoalBy = 0;
@@ -1904,10 +1960,13 @@ class GameApp {
     this.el.summaryModal.classList.remove("hidden");
   }
 
+  _isRedTeamPlayer(playerNum) {
+    return playerNum === this._redPlayer();
+  }
+
   /* ==================== RENDERIZADO Y HUD ==================== */
   _getActivePaddleState() {
     if (this.aim.active && this.aim.power >= 0.01) {
-      const isLocalRed = this.mode === "local" && this.currentTurn === 2;
       return {
         visible: true,
         bx: this.world.ball.x,
@@ -1917,11 +1976,11 @@ class GameApp {
         isStriking: false,
         strikeProgress: 0,
         alpha: 1,
-        isOpponent: isLocalRed
+        isOpponent: this._isRedTeamPlayer(this.currentTurn)
       };
     }
 
-    // Paletita del rival apuntando en tiempo real
+    // Palito del rival apuntando en tiempo real (siempre equipo Rojo desde nuestra perspectiva)
     if (
       this.mode === "online" &&
       this.phase === "ready" &&
@@ -1963,8 +2022,7 @@ class GameApp {
         this.strike.elapsed > this.strike.duration
           ? Math.max(0, 1 - (this.strike.elapsed - this.strike.duration) / 0.12)
           : 1;
-      const isOppStrike =
-        this.strike.isRemote || (this.mode === "ai" && this.strike.shooter === 2);
+      const isRedStrike = this._isRedTeamPlayer(this.strike.shooter);
       return {
         visible: fadeOut > 0.02,
         bx: this.strike.bx,
@@ -1974,7 +2032,7 @@ class GameApp {
         isStriking: true,
         strikeProgress: progress,
         alpha: fadeOut,
-        isOpponent: isOppStrike
+        isOpponent: isRedStrike
       };
     }
 
