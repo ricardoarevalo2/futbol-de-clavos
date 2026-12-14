@@ -6,11 +6,11 @@
  * IA humana y estadísticas finales.
  */
 
-import { BOARD, FORMATIONS, PhysicsWorld, speedToDisplayKmh } from "./physics.js?v=4";
-import { BoardRenderer } from "./renderer.js?v=4";
-import { SoundEngine } from "./audio.js?v=4";
-import { HumanAI } from "./ai.js?v=4";
-import { OnlineMultiplayer } from "./multiplayer.js?v=4";
+import { BOARD, FORMATIONS, PhysicsWorld, speedToDisplayKmh } from "./physics.js?v=5";
+import { BoardRenderer } from "./renderer.js?v=5";
+import { SoundEngine } from "./audio.js?v=5";
+import { HumanAI } from "./ai.js?v=5";
+import { OnlineMultiplayer } from "./multiplayer.js?v=5";
 
 const PREFS_KEY = "futbol_clavos_prefs_v2";
 const TIMED_MATCH_SECONDS = 180; // 3 minutos
@@ -30,7 +30,8 @@ const DEFAULT_PREFS = {
   goalLimit: 5, // 3 | 5 | 7
   formation: "classic", // 'classic' | 'defensive' | 'open'
   marbleStyle: "glass-blue", // 'glass-blue' | 'chrome-steel' | 'classic-marble'
-  aimGuide: "short" // 'full' | 'short' | 'none'
+  aimGuide: "short", // 'full' | 'short' | 'none'
+  viewMode: "3d" // '3d' | '2d'
 };
 
 function loadPrefs() {
@@ -115,6 +116,7 @@ class GameApp {
       hudTimer: document.getElementById("hud-timer"),
       hudTurnPill: document.getElementById("hud-turn-pill"),
       btnNudge: document.getElementById("btn-nudge"),
+      btnViewMode: document.getElementById("btn-view-mode"),
       btnSettingsIngame: document.getElementById("btn-settings-ingame"),
       btnGameMute: document.getElementById("btn-game-mute"),
       muteIcon: document.getElementById("mute-icon"),
@@ -146,6 +148,7 @@ class GameApp {
     };
 
     this.renderer = new BoardRenderer(this.el.canvas, this.world);
+    this.renderer.setViewMode(this.prefs.viewMode || "3d");
 
     // Estado de la partida
     // 'menu' | 'ready' | 'ai_thinking' | 'striking' | 'simulating' | 'goal_celebration' | 'replay_transition' | 'replay' | 'finished'
@@ -216,6 +219,7 @@ class GameApp {
     this._bindCanvasInput();
     this._syncMenuUIFromPrefs();
     this._syncMuteUI();
+    this._syncViewModeUI();
     this._resizeBoard();
     this._handleInitialUrlRoom();
 
@@ -354,6 +358,17 @@ class GameApp {
       this.returnToMenu();
     });
 
+    // Botón rápido 3D / 2D
+    this.el.btnViewMode.addEventListener("click", () => {
+      this.audio.unlock();
+      const next = this.renderer.getViewMode() === "3d" ? "2d" : "3d";
+      this.prefs.viewMode = next;
+      savePrefs(this.prefs);
+      this.renderer.setViewMode(next);
+      this._syncViewModeUI();
+      this.showToast(next === "3d" ? "Vista 3D en perspectiva" : "Vista 2D cenital", 1400);
+    });
+
     // Audio mute (en HUD y en modal Ajustes)
     const toggleMute = () => {
       this.audio.toggleMute();
@@ -485,6 +500,13 @@ class GameApp {
     this.el.btnSettingsMute.setAttribute("aria-pressed", String(muted));
     this.el.btnGameMute.setAttribute("aria-pressed", String(muted));
     this.el.muteIcon.textContent = muted ? "🔇" : "🔊";
+  }
+
+  _syncViewModeUI() {
+    const is3D = this.renderer.getViewMode() === "3d";
+    this.el.btnViewMode.textContent = is3D ? "3D" : "2D";
+    this.el.btnViewMode.classList.toggle("is-3d", is3D);
+    this.el.btnViewMode.setAttribute("aria-pressed", String(is3D));
   }
 
   _updateOnlinePanel() {
@@ -723,9 +745,11 @@ class GameApp {
     };
 
     this.ai.setDifficulty(this.matchConfig.aiDifficulty);
+    this.audio.stopGoalCelebration(0.1);
     this.world.setFormation(this.matchConfig.formation);
     this.world.resetBall(BOARD.CENTER_X, BOARD.CENTER_Y);
     this.world.resetVibrations();
+    this.renderer.clearEffects();
     this.renderer.setPerspectiveFlip(this._isFlipped());
     this.renderer.invalidateBoardCache();
 
@@ -780,6 +804,8 @@ class GameApp {
 
   returnToMenu() {
     this._cancelAim();
+    this.audio.stopGoalCelebration(0.15);
+    this.renderer.clearEffects();
     if (this.mode === "online") {
       this.multiplayer.leaveRoom();
       this._clearRoomQueryParam();
@@ -845,11 +871,10 @@ class GameApp {
       this.audio.unlock();
       if (!this._canLocalPlayerAct()) return;
 
-      const pt = this.renderer.clientToLogical(e.clientX, e.clientY);
-      const distToBall = Math.hypot(pt.x - this.world.ball.x, pt.y - this.world.ball.y);
-      const grabRadius = e.pointerType === "touch" ? 108 : 84;
+      const screenDist = this.renderer.screenDistToBall(e.clientX, e.clientY, this.world.ball);
+      const grabRadiusPx = e.pointerType === "touch" ? 76 : 58;
 
-      if (distToBall <= grabRadius) {
+      if (screenDist <= grabRadiusPx) {
         this.aim.active = true;
         this.aim.pointerId = e.pointerId;
         this.aim.power = 0;
@@ -1098,6 +1123,9 @@ class GameApp {
         const events = this.world.step(FIXED_DT);
         this._handlePhysicsEvents(events);
 
+        const curSpeed = Math.hypot(this.world.ball.vx, this.world.ball.vy);
+        this.renderer.recordBallTrail(this.world.ball.x, this.world.ball.y, curSpeed);
+
         const paddleSnap = this.strike.active ? this._getActivePaddleState() : null;
         this.replayBuffer.push(this.world.captureSnapshot(paddleSnap));
         if (this.replayBuffer.length > REPLAY_MAX_FRAMES) {
@@ -1181,17 +1209,18 @@ class GameApp {
       } else if (e.type === "shotOnGoal") {
         if (this.stats[e.shooter]) this.stats[e.shooter].shotsOnGoal++;
       } else if (e.type === "goal" && this.pendingGoalBy === 0) {
-        this._onGoalScored(e.scoredBy);
+        this._onGoalScored(e.scoredBy, e.x, e.y);
       }
     }
   }
 
-  _onGoalScored(scoredBy) {
+  _onGoalScored(scoredBy, goalX = BOARD.CENTER_X, goalY = BOARD.CENTER_Y) {
     this.pendingGoalBy = scoredBy;
     this.goalCelebrationTimer = GOAL_CELEBRATION_SECONDS;
     this.goalPostRecordTimer = GOAL_POST_RECORD_SECONDS;
     this.phase = "goal_celebration";
     this.audio.playGoalSound();
+    this.renderer.triggerGoalCelebration(scoredBy, goalX, goalY);
 
     if (scoredBy === 1) {
       this.scores.p1 += 1;
@@ -1251,6 +1280,7 @@ class GameApp {
     }
 
     this.phase = "replay";
+    this.audio.duckGoalCelebration();
     this.el.replayHud.classList.remove("hidden");
   }
 
@@ -1258,6 +1288,8 @@ class GameApp {
     this.el.replayHud.classList.add("hidden");
     this.el.replayFlash.classList.add("hidden");
     this.el.goalBanner.classList.add("hidden");
+    this.audio.stopGoalCelebration(silentSkip ? 0.12 : 0.55);
+    this.renderer.clearBallTrail();
 
     const scoredBy = this.pendingGoalBy;
     this.pendingGoalBy = 0;

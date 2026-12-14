@@ -80,6 +80,9 @@ export class SoundEngine {
     this.masterGain = null;
     this.compressor = null;
     this.noiseBuffer = null;
+    this.crowdNoiseBuffer = null;
+    this.applauseBuffer = null;
+    this.activeGoalNodes = null;
     this.muted = this._loadMutePref();
 
     this.keepAliveAudio = null;
@@ -146,6 +149,7 @@ export class SoundEngine {
     }
 
     if (this.muted) {
+      this.stopGoalCelebration(0.06);
       if (this.keepAliveAudio && !this.keepAliveAudio.paused) {
         this.keepAliveAudio.pause();
         this.keepAlivePlaying = false;
@@ -252,6 +256,8 @@ export class SoundEngine {
       this.masterGain.connect(this.compressor);
       this.compressor.connect(this.ctx.destination);
       this.noiseBuffer = this._createNoiseBuffer(0.35);
+      this.crowdNoiseBuffer = this._createPinkNoiseBuffer(4.0);
+      this.applauseBuffer = this._createApplauseBuffer(4.0);
     }
 
     // 4. Reanudar si estaba suspendido o interrumpido + pulso silencioso para despertar CoreAudio
@@ -276,6 +282,64 @@ export class SoundEngine {
     const data = buffer.getChannelData(0);
     for (let i = 0; i < length; i++) {
       data[i] = Math.random() * 2 - 1;
+    }
+    return buffer;
+  }
+
+  /**
+   * Ruido rosa orgánico en bucle de 4 s para simular el rugido cálido de estadio sin tonos musicales.
+   */
+  _createPinkNoiseBuffer(durationSec) {
+    const sampleRate = this.ctx.sampleRate;
+    const length = Math.floor(sampleRate * durationSec);
+    const buffer = this.ctx.createBuffer(1, length, sampleRate);
+    const data = buffer.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+    for (let i = 0; i < length; i++) {
+      const white = Math.random() * 2 - 1;
+      b0 = 0.99886 * b0 + white * 0.0555179;
+      b1 = 0.99332 * b1 + white * 0.0750759;
+      b2 = 0.96900 * b2 + white * 0.1538520;
+      b3 = 0.86650 * b3 + white * 0.3104856;
+      b4 = 0.55000 * b4 + white * 0.5329522;
+      b5 = -0.7616 * b5 - white * 0.0168980;
+      data[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + white * 0.5362) * 0.11;
+      b6 = white * 0.115926;
+    }
+    return buffer;
+  }
+
+  /**
+   * Textura orgánica de aplausos superpuestos (decenas de palmadas cortas distribuidas).
+   */
+  _createApplauseBuffer(durationSec) {
+    const sampleRate = this.ctx.sampleRate;
+    const length = Math.floor(sampleRate * durationSec);
+    const buffer = this.ctx.createBuffer(1, length, sampleRate);
+    const data = buffer.getChannelData(0);
+
+    // Sembrar ~220 palmadas cortas distribuidas de forma natural en el bucle de 4 s
+    const clapCount = Math.floor(durationSec * 58);
+    for (let c = 0; c < clapCount; c++) {
+      const start = Math.floor(Math.random() * length);
+      const clapLen = Math.floor((0.018 + Math.random() * 0.026) * sampleRate);
+      const amp = 0.25 + Math.random() * 0.5;
+      for (let j = 0; j < clapLen; j++) {
+        const idx = (start + j) % length;
+        const env = Math.exp((-j / clapLen) * 5.2);
+        data[idx] += (Math.random() * 2 - 1) * env * amp;
+      }
+    }
+
+    // Normalizar suavemente
+    let maxAbs = 0.001;
+    for (let i = 0; i < length; i++) {
+      const a = Math.abs(data[i]);
+      if (a > maxAbs) maxAbs = a;
+    }
+    const norm = 0.85 / maxAbs;
+    for (let i = 0; i < length; i++) {
+      data[i] *= norm;
     }
     return buffer;
   }
@@ -541,96 +605,186 @@ export class SoundEngine {
   }
 
   /**
-   * Gol: silbato corto de árbitro seguido de sonido cálido de red y celebración acústica.
+   * Gol: silbato corto de árbitro seguido de rugido de estadio y aplausos orgánicos
+   * (sin escalas musicales ni tonos sintéticos). El ambiente se mantiene vivo durante
+   * la repetición y se atenúa limpiamente con fadeOutGoalCelebration().
    */
   playGoalSound() {
-    this.playNetHit(540);
+    this.stopGoalCelebration(0.05);
+    this.playNetHit(560);
+
     this._withRunningContext((t) => {
-      // 1. Silbato corto de árbitro con trino suave de bolita (~0.25s)
-      const whistleFreq = 2780 + (Math.random() - 0.5) * 90;
-      const whistle = this.ctx.createOscillator();
+      // 1. Silbato corto de árbitro (trino natural con aire, ~0.27s)
+      const whistleFreq = 2810 + (Math.random() - 0.5) * 90;
+      const whistle1 = this.ctx.createOscillator();
+      const whistle2 = this.ctx.createOscillator();
       const lfo = this.ctx.createOscillator();
       const lfoDepth = this.ctx.createGain();
       const wGain = this.ctx.createGain();
 
-      whistle.type = "sine";
-      whistle.frequency.setValueAtTime(whistleFreq * 0.96, t);
-      whistle.frequency.linearRampToValueAtTime(whistleFreq, t + 0.025);
-      whistle.frequency.setValueAtTime(whistleFreq, t + 0.2);
-      whistle.frequency.linearRampToValueAtTime(whistleFreq * 0.94, t + 0.26);
+      whistle1.type = "sine";
+      whistle2.type = "sine";
+      whistle1.frequency.setValueAtTime(whistleFreq * 0.96, t);
+      whistle1.frequency.linearRampToValueAtTime(whistleFreq, t + 0.022);
+      whistle1.frequency.setValueAtTime(whistleFreq, t + 0.21);
+      whistle1.frequency.linearRampToValueAtTime(whistleFreq * 0.93, t + 0.27);
 
-      // Trino característico de silbato de árbitro (~32 Hz)
+      whistle2.frequency.setValueAtTime(whistleFreq * 1.024, t);
+      whistle2.frequency.linearRampToValueAtTime(whistleFreq * 1.02, t + 0.27);
+
+      const w2Gain = this.ctx.createGain();
+      w2Gain.gain.value = 0.28;
+
       lfo.type = "sine";
-      lfo.frequency.value = 32;
-      lfoDepth.gain.value = 78;
+      lfo.frequency.value = 34;
+      lfoDepth.gain.value = 82;
       lfo.connect(lfoDepth);
-      lfoDepth.connect(whistle.frequency);
+      lfoDepth.connect(whistle1.frequency);
 
       wGain.gain.setValueAtTime(0.001, t);
-      wGain.gain.linearRampToValueAtTime(0.22, t + 0.018);
-      wGain.gain.setValueAtTime(0.21, t + 0.2);
-      wGain.gain.exponentialRampToValueAtTime(0.0008, t + 0.27);
+      wGain.gain.linearRampToValueAtTime(0.22, t + 0.016);
+      wGain.gain.setValueAtTime(0.21, t + 0.21);
+      wGain.gain.exponentialRampToValueAtTime(0.0008, t + 0.28);
 
-      whistle.connect(wGain);
+      whistle1.connect(wGain);
+      whistle2.connect(w2Gain);
+      w2Gain.connect(wGain);
       wGain.connect(this.masterGain);
 
-      whistle.start(t);
+      whistle1.start(t);
+      whistle2.start(t);
       lfo.start(t);
-      whistle.stop(t + 0.28);
-      lfo.stop(t + 0.28);
+      whistle1.stop(t + 0.29);
+      whistle2.stop(t + 0.29);
+      lfo.stop(t + 0.29);
 
-      // Aire sutil del silbato
       if (this.noiseBuffer) {
         const air = this.ctx.createBufferSource();
         air.buffer = this.noiseBuffer;
         const airBp = this.ctx.createBiquadFilter();
         airBp.type = "bandpass";
         airBp.frequency.value = whistleFreq;
-        airBp.Q.value = 7.5;
+        airBp.Q.value = 7.0;
         const airGain = this.ctx.createGain();
         airGain.gain.setValueAtTime(0.001, t);
-        airGain.gain.linearRampToValueAtTime(0.09, t + 0.02);
-        airGain.gain.exponentialRampToValueAtTime(0.001, t + 0.25);
+        airGain.gain.linearRampToValueAtTime(0.09, t + 0.018);
+        airGain.gain.exponentialRampToValueAtTime(0.001, t + 0.26);
 
         air.connect(airBp);
         airBp.connect(airGain);
         airGain.connect(this.masterGain);
         air.start(t);
-        air.stop(t + 0.26);
+        air.stop(t + 0.27);
       }
 
-      // 2. Celebración cálida acústica (acorde de madera afinada tras el silbato)
-      const notes = [523.25, 659.25, 783.99, 1046.5];
-      notes.forEach((freq, idx) => {
-        const start = t + 0.24 + idx * 0.065;
-        const osc = this.ctx.createOscillator();
-        const overtone = this.ctx.createOscillator();
-        const gain = this.ctx.createGain();
+      // 2. Rugido de estadio + aplausos en capas (sin melodías ni tonos musicales)
+      if (!this.crowdNoiseBuffer || !this.applauseBuffer) return;
 
-        osc.type = "triangle";
-        osc.frequency.setValueAtTime(freq, start);
+      const bus = this.ctx.createGain();
+      bus.gain.setValueAtTime(0.001, t + 0.08);
+      bus.gain.linearRampToValueAtTime(0.68, t + 0.42);
+      bus.gain.setValueAtTime(0.62, t + 1.15);
+      bus.connect(this.masterGain);
 
-        overtone.type = "sine";
-        overtone.frequency.setValueAtTime(freq * 2, start);
+      // Capa A: Rugido cálido de hinchada (dos formantes filtrados + respiración orgánica)
+      const roarSrc = this.ctx.createBufferSource();
+      roarSrc.buffer = this.crowdNoiseBuffer;
+      roarSrc.loop = true;
 
-        const overGain = this.ctx.createGain();
-        overGain.gain.value = 0.2;
+      const roarLow = this.ctx.createBiquadFilter();
+      roarLow.type = "bandpass";
+      roarLow.frequency.setValueAtTime(480, t);
+      roarLow.Q.value = 0.85;
 
-        gain.gain.setValueAtTime(0.001, start);
-        gain.gain.linearRampToValueAtTime(0.28, start + 0.012);
-        gain.gain.exponentialRampToValueAtTime(0.0008, start + 0.46);
+      const roarMid = this.ctx.createBiquadFilter();
+      roarMid.type = "bandpass";
+      roarMid.frequency.setValueAtTime(1120, t);
+      roarMid.Q.value = 1.15;
 
-        osc.connect(gain);
-        overtone.connect(overGain);
-        overGain.connect(gain);
-        gain.connect(this.masterGain);
+      const swellLfo = this.ctx.createOscillator();
+      const swellDepth = this.ctx.createGain();
+      swellLfo.type = "sine";
+      swellLfo.frequency.value = 0.75;
+      swellDepth.gain.value = 130;
+      swellLfo.connect(swellDepth);
+      swellDepth.connect(roarMid.frequency);
 
-        osc.start(start);
-        overtone.start(start);
-        osc.stop(start + 0.5);
-        overtone.stop(start + 0.5);
-      });
+      const roarLowGain = this.ctx.createGain();
+      roarLowGain.gain.value = 0.75;
+      const roarMidGain = this.ctx.createGain();
+      roarMidGain.gain.value = 0.52;
+
+      roarSrc.connect(roarLow);
+      roarSrc.connect(roarMid);
+      roarLow.connect(roarLowGain);
+      roarMid.connect(roarMidGain);
+      roarLowGain.connect(bus);
+      roarMidGain.connect(bus);
+
+      // Capa B: Aplausos nítidos de tribuna
+      const clapSrc = this.ctx.createBufferSource();
+      clapSrc.buffer = this.applauseBuffer;
+      clapSrc.loop = true;
+
+      const clapBp = this.ctx.createBiquadFilter();
+      clapBp.type = "bandpass";
+      clapBp.frequency.value = 1850;
+      clapBp.Q.value = 1.1;
+
+      const clapGain = this.ctx.createGain();
+      clapGain.gain.value = 0.56;
+
+      clapSrc.connect(clapBp);
+      clapBp.connect(clapGain);
+      clapGain.connect(bus);
+
+      roarSrc.start(t + 0.08);
+      clapSrc.start(t + 0.12);
+      swellLfo.start(t + 0.08);
+
+      // Seguridad: fade out automático si por cualquier motivo no se llama manualmente tras 14 s
+      bus.gain.setTargetAtTime(0.0001, t + 13.5, 0.4);
+
+      this.activeGoalNodes = { bus, roarSrc, clapSrc, swellLfo };
     });
+  }
+
+  /**
+   * Suaviza los aplausos y el rugido a un plano cálido de fondo durante la repetición en cámara lenta.
+   */
+  duckGoalCelebration() {
+    if (!this.activeGoalNodes || !this.ctx) return;
+    const t = this.ctx.currentTime;
+    const { bus } = this.activeGoalNodes;
+    bus.gain.cancelScheduledValues(t);
+    bus.gain.setValueAtTime(Math.max(0.001, bus.gain.value), t);
+    bus.gain.linearRampToValueAtTime(0.26, t + 0.45);
+  }
+
+  /**
+   * Fade out limpio de la celebración cuando la polca vuelve al centro para el saque.
+   */
+  stopGoalCelebration(fadeSec = 0.55) {
+    if (!this.activeGoalNodes || !this.ctx) {
+      this.activeGoalNodes = null;
+      return;
+    }
+    const nodes = this.activeGoalNodes;
+    this.activeGoalNodes = null;
+
+    try {
+      const t = this.ctx.currentTime;
+      nodes.bus.gain.cancelScheduledValues(t);
+      nodes.bus.gain.setValueAtTime(Math.max(0.001, nodes.bus.gain.value), t);
+      nodes.bus.gain.exponentialRampToValueAtTime(0.0005, t + Math.max(0.04, fadeSec));
+
+      const stopAt = t + Math.max(0.06, fadeSec) + 0.04;
+      nodes.roarSrc.stop(stopAt);
+      nodes.clapSrc.stop(stopAt);
+      nodes.swellLfo.stop(stopAt);
+    } catch {
+      // Ignorar si ya estaban detenidos
+    }
   }
 
   /**

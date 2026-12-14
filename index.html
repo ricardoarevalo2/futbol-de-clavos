@@ -3,10 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#cbb187" />
+  <meta name="theme-color" content="#1e150e" />
   <title>Fútbol de Clavos — Juego de Mesa Artesanal</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Rubik:wght@500;600;700&display=swap" rel="stylesheet" />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%235c7740' stroke='%239b6a38' stroke-width='6'/%3E%3Ccircle cx='32' cy='32' r='16' fill='none' stroke='%23f7f3ea' stroke-width='2.5' stroke-dasharray='4 2'/%3E%3Ccircle cx='32' cy='32' r='7' fill='%232971b8'/%3E%3Ccircle cx='29.5' cy='29.5' r='2.3' fill='%23ffffff' opacity='0.88'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="./styles.css?v=4" />
+  <link rel="stylesheet" href="./styles.css?v=5" />
 </head>
 <body>
   <div id="app" class="app-shell is-menu-open">
@@ -49,6 +52,9 @@
         <div class="hud-right">
           <button type="button" id="btn-nudge" class="chip-btn chip-btn--nudge hidden" title="Acomodar la polca 1 mm si quedó encajada">
             Acomodar 1 mm
+          </button>
+          <button type="button" id="btn-view-mode" class="chip-btn chip-btn--view is-3d" title="Alternar vista 3D / 2D" aria-label="Alternar vista 3D o 2D">
+            3D
           </button>
           <button type="button" id="btn-settings-ingame" class="chip-btn chip-btn--icon" title="Ajustes" aria-label="Ajustes">
             <span aria-hidden="true">⚙</span>
@@ -286,6 +292,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=4"></script>
+  <script type="module" src="./js/main.js?v=5"></script>
 </body>
 </html>

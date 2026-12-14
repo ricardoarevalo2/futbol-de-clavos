@@ -4,10 +4,10 @@
    ========================================================================== */
 
 :root {
-  /* Superficie de mesa de madera clara y cálida */
-  --table-light: #e5d2b3;
-  --table-mid: #d3b992;
-  --table-edge: #bc9c6f;
+  /* Mesa de madera oscura cálida con iluminación suave cenital */
+  --table-spotlight: #5a3c24;
+  --table-mid: #312014;
+  --table-deep: #180f09;
 
   /* Tonos de madera natural y crema cálida */
   --wood-cream: #fcf7ee;
@@ -15,8 +15,8 @@
   --wood-warm: #efe4d1;
   --wood-border: #c9b28e;
   --wood-dark: #4b341e;
-  --wood-ink: #2c1f13;
-  --wood-muted: #6b5640;
+  --wood-ink: #2a1d11;
+  --wood-muted: #6c5742;
 
   /* Colores de equipo: Azul vs Rojo */
   --team-blue: #2368b0;
@@ -26,10 +26,10 @@
   --team-red-deep: #8b241b;
   --team-red-soft: #fbeae8;
 
-  /* Botón Jugar (bloque de madera pintada verde oliva vivo / ámbar cálido) */
-  --play-bg: #d96b27;
-  --play-hover: #e57630;
-  --play-edge: #944110;
+  /* Botón Jugar */
+  --play-bg: #e06d24;
+  --play-hover: #ec7a30;
+  --play-edge: #97410d;
 
   --whatsapp-bg: #25854f;
   --whatsapp-edge: #165933;
@@ -38,8 +38,8 @@
   --radius-md: 14px;
   --radius-lg: 20px;
 
-  --font-serif: Georgia, "Palatino Linotype", "Book Antiqua", Palatino, serif;
-  --font-sans: "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif;
+  --font-display: "Fredoka", "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Rubik", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, sans-serif;
 }
 
 *,
@@ -61,17 +61,27 @@ body {
   touch-action: manipulation;
   user-select: none;
   -webkit-user-select: none;
-  /* Mesa de madera clara con vetas sutiles */
-  background-color: var(--table-mid);
+  /* Mesa de madera oscura cálida con foco cenital suave (resalta el verde vivo de la cancha) */
+  background-color: var(--table-deep);
   background-image:
-    repeating-linear-gradient(
-      92deg,
-      rgba(130, 88, 42, 0.045) 0px,
-      rgba(130, 88, 42, 0.045) 2px,
-      transparent 2px,
-      transparent 16px
+    radial-gradient(
+      ellipse 78% 68% at 50% 44%,
+      rgba(136, 92, 50, 0.56) 0%,
+      rgba(62, 40, 23, 0.78) 54%,
+      rgba(20, 13, 8, 0.97) 100%
     ),
-    radial-gradient(ellipse at 50% 35%, var(--table-light) 0%, var(--table-mid) 60%, var(--table-edge) 100%);
+    radial-gradient(
+      circle at 50% 18%,
+      rgba(255, 224, 174, 0.14) 0%,
+      rgba(255, 224, 174, 0) 48%
+    ),
+    repeating-linear-gradient(
+      91deg,
+      rgba(255, 224, 178, 0.024) 0px,
+      rgba(255, 224, 178, 0.024) 2px,
+      transparent 2px,
+      transparent 22px
+    );
 }
 
 .hidden {
@@ -100,24 +110,21 @@ body {
   position: relative;
   flex: 1 1 auto;
   min-height: 0;
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 10px;
-  padding-bottom: max(10px, env(safe-area-inset-bottom));
-  padding-left: max(10px, env(safe-area-inset-left));
-  padding-right: max(10px, env(safe-area-inset-right));
+  padding: 0;
   overflow: hidden;
 }
 
 #game-canvas {
   display: block;
+  width: 100%;
+  height: 100%;
   touch-action: none;
   cursor: grab;
-  border-radius: 12px;
-  box-shadow:
-    0 18px 40px rgba(72, 46, 18, 0.34),
-    0 4px 12px rgba(72, 46, 18, 0.22);
+  background: transparent;
   transition: filter 0.32s ease, transform 0.32s ease;
 }
 
@@ -128,8 +135,8 @@ body {
 /* En el menú principal, la cancha queda de fondo con un desenfoque sutil */
 .app-shell.is-menu-open #game-canvas,
 .app-shell.is-joining #game-canvas {
-  filter: blur(5px) brightness(1.03) saturate(1.04);
-  transform: scale(1.015);
+  filter: blur(5px) brightness(0.95) saturate(1.06);
+  transform: scale(1.02);
   pointer-events: none;
 }
 
@@ -140,10 +147,10 @@ body {
   border-bottom: 4px solid var(--wood-cream-edge);
   border-radius: var(--radius-md);
   padding: 11px 16px;
-  font-family: var(--font-sans);
-  font-size: 0.96rem;
-  font-weight: 800;
-  letter-spacing: 0.01em;
+  font-family: var(--font-display);
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
   cursor: pointer;
   text-decoration: none;
   display: inline-flex;
@@ -176,7 +183,8 @@ body {
 .wood-btn--play {
   width: 100%;
   padding: 14px 22px;
-  font-size: 1.15rem;
+  font-size: 1.24rem;
+  font-weight: 700;
   letter-spacing: 0.03em;
   background: linear-gradient(180deg, #e77c35 0%, var(--play-bg) 100%);
   color: #fffdf9;
@@ -264,6 +272,25 @@ body {
   background: linear-gradient(180deg, rgba(255, 252, 245, 0.96) 0%, rgba(241, 229, 208, 0.96) 100%);
 }
 
+.chip-btn--view {
+  font-family: var(--font-display);
+  font-size: 0.84rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  min-width: 42px;
+  padding: 6px 9px;
+}
+
+.chip-btn--view.is-3d {
+  background: linear-gradient(180deg, #3781ca 0%, var(--team-blue) 100%);
+  border-color: #1c538b;
+  border-bottom-color: var(--team-blue-deep);
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 2px 8px rgba(21, 69, 120, 0.36);
+}
+
 .chip-btn--nudge {
   background: linear-gradient(180deg, #f8d99b 0%, #e5b762 100%);
   border-color: #b58432;
@@ -295,7 +322,7 @@ body {
   align-items: center;
   justify-content: center;
   padding: max(12px, env(safe-area-inset-top)) 16px max(14px, env(safe-area-inset-bottom));
-  background: radial-gradient(circle at 50% 45%, rgba(247, 238, 220, 0.38) 0%, rgba(168, 134, 86, 0.34) 100%);
+  background: radial-gradient(circle at 50% 42%, rgba(36, 24, 14, 0.24) 0%, rgba(16, 10, 6, 0.56) 100%);
   overflow: hidden;
 }
 
@@ -366,14 +393,14 @@ body {
 
 .hero-title {
   margin: 0;
-  font-family: var(--font-serif);
-  font-size: clamp(1.85rem, 6.2vw, 2.45rem);
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 7vw, 2.75rem);
   font-weight: 700;
   color: #fffdf8;
   letter-spacing: 0.01em;
   text-shadow:
-    0 2px 0 #5b3b1e,
-    0 4px 14px rgba(45, 28, 10, 0.52);
+    0 3px 0 #4a2d13,
+    0 6px 18px rgba(15, 8, 2, 0.68);
 }
 
 /* Fichas de modo de juego */
@@ -420,8 +447,9 @@ body {
 }
 
 .wood-tile__title {
-  font-weight: 800;
-  font-size: 0.98rem;
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 1.04rem;
 }
 
 .wood-tile__sub {
@@ -643,8 +671,9 @@ body {
 }
 
 .joining-title {
-  font-family: var(--font-serif);
-  font-size: 1.25rem;
+  font-family: var(--font-display);
+  font-size: 1.32rem;
+  font-weight: 700;
   color: var(--wood-ink);
 }
 
@@ -805,8 +834,8 @@ body {
 }
 
 .flip-tile__num {
-  font-family: var(--font-serif);
-  font-size: 1.5rem;
+  font-family: var(--font-display);
+  font-size: 1.56rem;
   font-weight: 700;
   line-height: 1;
   color: #fffdf8;
@@ -897,10 +926,10 @@ body {
 
 .goal-banner__kicker {
   display: block;
-  font-family: var(--font-serif);
-  font-size: clamp(1.45rem, 4.8vw, 2.25rem);
+  font-family: var(--font-display);
+  font-size: clamp(1.55rem, 5.2vw, 2.4rem);
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.03em;
   color: var(--wood-ink);
 }
 
@@ -1039,8 +1068,9 @@ body {
 
 .modal-header h2 {
   margin: 0;
-  font-family: var(--font-serif);
-  font-size: 1.3rem;
+  font-family: var(--font-display);
+  font-size: 1.38rem;
+  font-weight: 700;
 }
 
 .modal-body {
@@ -1102,8 +1132,9 @@ body {
 
 .summary-title {
   margin: 4px 0 10px;
-  font-family: var(--font-serif);
-  font-size: 1.55rem;
+  font-family: var(--font-display);
+  font-size: 1.65rem;
+  font-weight: 700;
 }
 
 .summary-final-score {
@@ -1127,8 +1158,9 @@ body {
 }
 
 .summary-final-score strong {
-  font-family: var(--font-serif);
-  font-size: 1.38rem;
+  font-family: var(--font-display);
+  font-size: 1.44rem;
+  font-weight: 700;
   color: var(--wood-ink);
 }
 
@@ -1265,10 +1297,7 @@ body {
   }
 
   .canvas-stage {
-    padding: 6px;
-    padding-bottom: max(8px, env(safe-area-inset-bottom));
-    padding-left: max(6px, env(safe-area-inset-left));
-    padding-right: max(6px, env(safe-area-inset-right));
+    padding: 0;
   }
 }
 
