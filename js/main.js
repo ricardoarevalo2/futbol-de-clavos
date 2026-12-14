@@ -506,7 +506,6 @@ class GameApp {
       savePrefs(this.prefs);
       this.renderer.setViewMode(next);
       this._syncViewModeUI();
-      this.showToast(next === "3d" ? "Vista 3D en perspectiva" : "Vista 2D cenital", 1400);
     });
 
     // Botón discreto de pantalla completa (solo en navegadores con soporte Fullscreen API)
