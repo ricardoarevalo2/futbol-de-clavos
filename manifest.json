@@ -4,10 +4,11 @@
   "description": "Juego artesanal de mesa de Futbolito de Clavos en 3D con modo local, IA humana y multijugador en línea.",
   "start_url": "./index.html",
   "scope": "./",
-  "display": "standalone",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
   "orientation": "landscape",
-  "background_color": "#211712",
-  "theme_color": "#211712",
+  "background_color": "#1e1610",
+  "theme_color": "#1e1610",
   "lang": "es",
   "icons": [
     {

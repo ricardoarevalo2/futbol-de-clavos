@@ -23,7 +23,7 @@ import {
 } from "./renderer.js?v=29";
 import { SoundEngine } from "./audio.js?v=26";
 import { HumanAI } from "./ai.js?v=16";
-import { OnlineMultiplayer } from "./multiplayer.js?v=29";
+import { OnlineMultiplayer } from "./multiplayer.js?v=30";
 
 const PREFS_KEY = "futbol_clavos_prefs_v4";
 const TIMED_MATCH_SECONDS = 180; // 3 minutos
@@ -106,6 +106,8 @@ class GameApp {
       canvas: document.getElementById("game-canvas"),
 
       btnMenuHowTo: document.getElementById("btn-menu-howto"),
+      btnMenuFullscreen: document.getElementById("btn-menu-fullscreen"),
+      menuFullscreenIcon: document.getElementById("menu-fullscreen-icon"),
       btnMenuMusic: document.getElementById("btn-menu-music"),
       btnMenuSettings: document.getElementById("btn-menu-settings"),
       modeTiles: Array.from(document.querySelectorAll(".wood-tile[data-mode]")),
@@ -723,12 +725,17 @@ class GameApp {
   }
 
   _initFullscreenControl() {
-    const btn = this.el.btnFullscreen;
-    if (!btn) return;
+    const entries = [
+      { btn: this.el.btnFullscreen, icon: this.el.fullscreenIcon },
+      { btn: this.el.btnMenuFullscreen, icon: this.el.menuFullscreenIcon }
+    ].filter((e) => Boolean(e.btn));
+    if (entries.length === 0) return;
 
     const rootEl = document.documentElement;
     const isStandalone =
-      (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+      (window.matchMedia &&
+        (window.matchMedia("(display-mode: standalone)").matches ||
+          window.matchMedia("(display-mode: fullscreen)").matches)) ||
       Boolean(window.navigator.standalone);
     const canFullscreen =
       !isStandalone &&
@@ -738,28 +745,31 @@ class GameApp {
       );
 
     if (!canFullscreen) {
-      btn.classList.add("hidden");
+      for (const { btn } of entries) btn.classList.add("hidden");
       return;
     }
 
-    btn.classList.remove("hidden");
+    for (const { btn } of entries) btn.classList.remove("hidden");
 
     const isFullscreenActive = () =>
       Boolean(document.fullscreenElement || document.webkitFullscreenElement);
 
     const syncFullscreenUI = () => {
       const active = isFullscreenActive();
-      btn.setAttribute("aria-pressed", String(active));
-      btn.title = active ? "Salir de pantalla completa" : "Pantalla completa";
-      btn.setAttribute("aria-label", btn.title);
-      btn.classList.toggle("is-3d", active);
-      if (this.el.fullscreenIcon) {
-        this.el.fullscreenIcon.textContent = active ? "⤡" : "⛶";
+      const title = active ? "Salir de pantalla completa" : "Pantalla completa";
+      for (const { btn, icon } of entries) {
+        btn.setAttribute("aria-pressed", String(active));
+        btn.title = title;
+        btn.setAttribute("aria-label", title);
+        btn.classList.toggle("is-3d", active);
+        if (icon) {
+          icon.textContent = active ? "⤡" : "⛶";
+        }
       }
       setTimeout(() => this._resizeBoard(), 80);
     };
 
-    btn.addEventListener("click", async () => {
+    const toggleFullscreen = async () => {
       this.audio.unlock();
       try {
         if (isFullscreenActive()) {
@@ -772,7 +782,11 @@ class GameApp {
       } catch {
         // Ignorar si el navegador bloquea la transición
       }
-    });
+    };
+
+    for (const { btn } of entries) {
+      btn.addEventListener("click", toggleFullscreen);
+    }
 
     document.addEventListener("fullscreenchange", syncFullscreenUI);
     document.addEventListener("webkitfullscreenchange", syncFullscreenUI);
