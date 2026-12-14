@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,800;9..144,900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=47" />
+  <link rel="stylesheet" href="./styles.css?v=48" />
   <script type="importmap">
     {
       "imports": {
@@ -103,15 +103,15 @@
         <!-- Transición breve hacia la repetición -->
         <div id="replay-flash" class="replay-flash hidden" aria-hidden="true"></div>
 
-        <!-- Cartel de Gol -->
+        <!-- Cartel de Gol (impacto gráfico sin caja) -->
         <div id="goal-banner" class="goal-banner hidden" aria-live="assertive">
-          <span id="goal-banner-kicker" class="goal-banner__kicker">¡GOL DEL AZUL!</span>
-          <span id="goal-banner-sub" class="goal-banner__sub"></span>
+          <span id="goal-banner-kicker" class="goal-banner__kicker">¡GOL!</span>
+          <span id="goal-banner-sub" class="goal-banner__sub">0 - 0</span>
         </div>
 
-        <!-- Indicador de Repetición en cámara lenta -->
-        <div id="replay-hud" class="replay-hud hidden">
-          <span class="replay-badge"><span class="replay-dot"></span> REPETICIÓN</span>
+        <!-- Indicador de Repetición estilo transmisión en esquina superior izquierda -->
+        <div id="replay-hud" class="replay-hud hidden" aria-live="polite">
+          <span class="replay-badge"><span class="replay-dot" aria-hidden="true"></span>REPETICIÓN</span>
           <span class="replay-skip-hint">Toca para saltar</span>
         </div>
 
@@ -238,7 +238,7 @@
           Jugar
         </button>
       </div>
-      <span class="version-tag" aria-label="Versión del juego">v47</span>
+      <span class="version-tag" aria-label="Versión del juego">v48</span>
     </section>
 
     <!-- ==================== OVERLAY DE CONEXIÓN DIRECTA (?sala=CODIGO) ==================== -->
@@ -415,6 +415,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=47"></script>
+  <script type="module" src="./js/main.js?v=48"></script>
 </body>
 </html>

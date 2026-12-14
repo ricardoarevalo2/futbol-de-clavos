@@ -20,10 +20,10 @@ import {
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=47";
+} from "./renderer.js?v=48";
 import { SoundEngine } from "./audio.js?v=26";
 import { HumanAI } from "./ai.js?v=16";
-import { OnlineMultiplayer } from "./multiplayer.js?v=47";
+import { OnlineMultiplayer } from "./multiplayer.js?v=48";
 
 const PREFS_KEY = "futbol_clavos_prefs_v4";
 const TIMED_MATCH_SECONDS = 180; // 3 minutos
@@ -1990,12 +1990,11 @@ class GameApp {
 
     this.el.goalBanner.classList.toggle("is-blue", scoredIsBlue);
     this.el.goalBanner.classList.toggle("is-red", !scoredIsBlue);
-    if (this.goldenGoal) {
-      this.el.goalBannerKicker.textContent = scoredIsBlue ? "¡GOL DE ORO DEL AZUL!" : "¡GOL DE ORO DEL ROJO!";
-    } else {
-      this.el.goalBannerKicker.textContent = scoredIsBlue ? "¡GOL DEL AZUL!" : "¡GOL DEL ROJO!";
-    }
+    this.el.goalBannerKicker.textContent = this.goldenGoal ? "¡GOL DE ORO!" : "¡GOL!";
     this.el.goalBannerSub.textContent = `${blueScore} - ${redScore}`;
+    // Reiniciar limpiamente la animación de entrada y salida en cada gol
+    this.el.goalBanner.classList.add("hidden");
+    void this.el.goalBanner.offsetWidth;
     this.el.goalBanner.classList.remove("hidden");
 
     this._updateHUD();

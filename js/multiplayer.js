@@ -11,7 +11,7 @@
 import { firebaseConfig, isFirebaseConfigured } from "../firebase-config.js";
 
 const FIREBASE_VERSION = "10.12.5";
-export const APP_VERSION = "47";
+export const APP_VERSION = "48";
 
 export class OnlineMultiplayer {
   constructor() {
