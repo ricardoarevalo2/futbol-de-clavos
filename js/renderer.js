@@ -3627,18 +3627,18 @@ export class BoardRenderer {
     this.readyRing.visible = false;
     this.scene.add(this.readyRing);
 
-    // Doble chevrón estilo tiza (») de dirección de ataque antes del primer tiro (creado 1 sola vez)
-    const chH = 0.215;
-    const chW = 0.165;
-    const chT = 0.05;
+    // Doble chevrón translúcido azul (») de dirección de ataque antes del primer tiro (creado 1 sola vez)
+    const chH = 0.65; // Alto total = 1.30 unidades en eje Z
+    const chW = 0.62; // Ancho horizontal de la punta en eje X
+    const chT = 0.24; // Grosor real perpendicular de los brazos
     const shiftX = (chT * Math.hypot(chW, chH)) / chH;
     const chevShape = new THREE.Shape();
-    chevShape.moveTo(-chW, chH);
-    chevShape.lineTo(0, 0);
-    chevShape.lineTo(-chW, -chH);
-    chevShape.lineTo(-chW - shiftX, -chH);
-    chevShape.lineTo(-shiftX, 0);
-    chevShape.lineTo(-chW - shiftX, chH);
+    chevShape.moveTo(0, chH);
+    chevShape.lineTo(shiftX, chH);
+    chevShape.lineTo(chW + shiftX, 0);
+    chevShape.lineTo(shiftX, -chH);
+    chevShape.lineTo(0, -chH);
+    chevShape.lineTo(chW, 0);
     chevShape.closePath();
 
     const chevGeo = new THREE.ShapeGeometry(chevShape);
@@ -3648,14 +3648,14 @@ export class BoardRenderer {
     this.kickoffChevrons = [];
     for (let i = 0; i < 2; i++) {
       const mat = new THREE.MeshBasicMaterial({
-        color: 0xfffaf0,
+        color: 0x3894f0,
         transparent: true,
         opacity: 0,
         side: THREE.DoubleSide,
         depthWrite: false
       });
       const m = new THREE.Mesh(chevGeo, mat);
-      m.position.set(BALL_R + 0.37 + i * 0.21, 0, 0);
+      m.position.set(0.42 + i * 0.58, 0, 0);
       this.kickoffCueGroup.add(m);
       this.kickoffChevrons.push(m);
     }
@@ -4611,20 +4611,21 @@ export class BoardRenderer {
       this.readyRing.visible = false;
     }
 
-    // 5b. Doble chevrón estilo tiza (») antes del primer tiro indicando dirección de ataque hacia +X
+    // 5b. Doble chevrón translúcido azul (») antes del primer tiro indicando dirección de ataque hacia +X
     if (this.kickoffCueGroup) {
       if (!snap && state.showKickoffCue) {
         const t = state.timeSec || 0;
+        const cycleSec = 1.35;
         this.kickoffCueGroup.visible = true;
         this.kickoffCueGroup.position.set(toWorldX(ballVis.x), 0.015, toWorldZ(ballVis.y));
         for (let i = 0; i < this.kickoffChevrons.length; i++) {
           const m = this.kickoffChevrons[i];
-          const baseX = BALL_R + 0.37 + i * 0.21;
-          const phase = (((t * 0.72 - i * 0.24) % 1) + 1) % 1;
-          const easeMove = 1 - Math.pow(1 - phase, 2.2);
+          const baseX = 0.42 + i * 0.58;
+          const phase = (((t / cycleSec - i * 0.24) % 1) + 1) % 1;
+          const easeMove = 1 - Math.pow(1 - phase, 2.0);
           const waveAlpha = Math.sin(phase * Math.PI);
-          m.position.x = baseX + easeMove * 0.26;
-          m.material.opacity = 0.12 + Math.pow(waveAlpha, 1.2) * 0.76;
+          m.position.x = baseX + easeMove * 0.42;
+          m.material.opacity = 0.06 + Math.pow(waveAlpha, 1.25) * 0.42;
         }
       } else {
         this.kickoffCueGroup.visible = false;
