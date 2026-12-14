@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#1a130e" />
+  <meta name="theme-color" content="#211712" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -18,8 +18,8 @@
   <link rel="apple-touch-icon" href="./icon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Rubik:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=16" />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,800;9..144,900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css?v=17" />
   <script type="importmap">
     {
       "imports": {
@@ -129,79 +129,84 @@
       </div>
 
       <div class="menu-center">
-        <header class="hero-header">
-          <div class="hero-badge" aria-hidden="true">
-            <span class="hero-nail hero-nail--blue"></span>
-            <span class="hero-marble"></span>
-            <span class="hero-nail hero-nail--red"></span>
+        <!-- Logotipo tipográfico artesanal de marca -->
+        <header class="brand-lockup" aria-label="Futbolito de Clavos">
+          <h1 class="brand-title">FUTBOLITO</h1>
+          <div class="brand-plaque">
+            <span class="brand-rivet" aria-hidden="true"></span>
+            <span class="brand-sub">DE CLAVOS</span>
+            <span class="brand-rivet" aria-hidden="true"></span>
           </div>
-          <h1 class="hero-title">Futbolito de Clavos</h1>
         </header>
 
-        <!-- 3 Modos de Juego -->
-        <div class="mode-stack" role="group" aria-label="Modos de juego">
-          <button type="button" class="wood-tile is-selected" data-mode="ai">
-            <span class="wood-tile__title">Contra la Máquina</span>
-            <span class="wood-tile__sub">Azul (Tú) vs Rojo</span>
-          </button>
-          <button type="button" class="wood-tile" data-mode="local">
-            <span class="wood-tile__title">2 Jugadores Local</span>
-            <span class="wood-tile__sub">Turnos en este dispositivo</span>
-          </button>
-          <button type="button" class="wood-tile" data-mode="online">
-            <span class="wood-tile__title">Jugar con un amigo</span>
-            <span class="wood-tile__sub">Invita por WhatsApp</span>
-          </button>
-        </div>
-
-        <!-- Selector compacto de dificultad (solo en Contra la Máquina) -->
-        <div id="ai-options" class="difficulty-strip" role="group" aria-label="Dificultad">
-          <div class="segmented segmented--wood" data-setting="aiDifficulty">
-            <button type="button" class="seg-btn" data-value="easy">Fácil</button>
-            <button type="button" class="seg-btn is-active" data-value="normal">Normal</button>
-            <button type="button" class="seg-btn" data-value="hard">Difícil</button>
-          </div>
-        </div>
-
-        <!-- Panel Online compacto (solo al elegir En Línea) -->
-        <div id="online-panel" class="online-box hidden">
-          <div id="online-not-configured" class="notice notice--warn hidden">
-            <strong>Firebase no configurado.</strong>
-            <p>Completa tus credenciales en <code>firebase-config.js</code> para habilitar las salas en línea.</p>
-          </div>
-
-          <div id="online-ready" class="online-ready hidden">
-            <button type="button" id="btn-create-room" class="wood-btn wood-btn--primary wood-btn--full">
-              Crear invitación
+        <!-- Tarjeta unificada de configuración (madera nogal translúcida) -->
+        <div class="menu-card">
+          <!-- 3 Modos de Juego -->
+          <div class="mode-stack" role="group" aria-label="Modos de juego">
+            <button type="button" class="wood-tile is-selected" data-mode="ai">
+              <span class="wood-tile__title">Contra la Máquina</span>
+              <span class="wood-tile__sub">Individual</span>
             </button>
-            <div class="online-join-row">
-              <input id="input-room-code" type="text" maxlength="12" placeholder="Código (ej. CLAVO-4821)" autocomplete="off" spellcheck="false" aria-label="Código de partida" />
-              <button type="button" id="btn-join-room" class="wood-btn wood-btn--neutral">Unirse</button>
-            </div>
-            <p id="online-status-msg" class="online-status" aria-live="polite"></p>
+            <button type="button" class="wood-tile" data-mode="local">
+              <span class="wood-tile__title">2 Jugadores Local</span>
+              <span class="wood-tile__sub">Mismo dispositivo</span>
+            </button>
+            <button type="button" class="wood-tile" data-mode="online">
+              <span class="wood-tile__title">Jugar con un amigo</span>
+              <span class="wood-tile__sub">Invita por WhatsApp</span>
+            </button>
           </div>
 
-          <!-- Partida creada / esperando rival -->
-          <div id="online-lobby" class="online-lobby hidden">
-            <div class="room-code-plaque">
-              <span class="room-code-label">Código de partida</span>
-              <strong id="lobby-room-code" class="room-code-value">CLAVO-0000</strong>
+          <!-- Selector discreto de dificultad (solo en Contra la Máquina) -->
+          <div id="ai-options" class="difficulty-strip" role="group" aria-label="Dificultad">
+            <span class="difficulty-strip__label">Dificultad</span>
+            <div class="segmented segmented--wood" data-setting="aiDifficulty">
+              <button type="button" class="seg-btn" data-value="easy">Fácil</button>
+              <button type="button" class="seg-btn is-active" data-value="normal">Normal</button>
+              <button type="button" class="seg-btn" data-value="hard">Difícil</button>
             </div>
-            <p id="lobby-wait-msg" class="lobby-wait-msg">Esperando a que tu rival abra el enlace...</p>
-            <div class="lobby-share-row">
-              <button type="button" id="btn-copy-link" class="wood-btn wood-btn--neutral">Copiar enlace</button>
-              <a id="btn-whatsapp-invite" class="wood-btn wood-btn--whatsapp" href="#" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+          </div>
+
+          <!-- Panel Online integrado en la misma tarjeta (al elegir Jugar con un amigo) -->
+          <div id="online-panel" class="online-box hidden">
+            <div id="online-not-configured" class="notice notice--warn hidden">
+              <strong>Firebase no configurado.</strong>
+              <p>Completa tus credenciales en <code>firebase-config.js</code> para habilitar las partidas en línea.</p>
             </div>
-            <button type="button" id="btn-cancel-room" class="text-link-btn">Cancelar sala</button>
+
+            <div id="online-ready" class="online-ready hidden">
+              <button type="button" id="btn-create-room" class="wood-btn wood-btn--primary wood-btn--full">
+                Crear invitación
+              </button>
+              <div class="online-join-row">
+                <input id="input-room-code" type="text" maxlength="12" placeholder="Código (ej. CLAVO-4821)" autocomplete="off" spellcheck="false" aria-label="Código de partida" />
+                <button type="button" id="btn-join-room" class="wood-btn wood-btn--neutral">Unirse</button>
+              </div>
+              <p id="online-status-msg" class="online-status" aria-live="polite"></p>
+            </div>
+
+            <!-- Partida creada / esperando rival -->
+            <div id="online-lobby" class="online-lobby hidden">
+              <div class="room-code-plaque">
+                <span class="room-code-label">Código de partida</span>
+                <strong id="lobby-room-code" class="room-code-value">CLAVO-0000</strong>
+              </div>
+              <p id="lobby-wait-msg" class="lobby-wait-msg">Esperando a que tu amigo abra el enlace...</p>
+              <div class="lobby-share-row">
+                <button type="button" id="btn-copy-link" class="wood-btn wood-btn--neutral">Copiar enlace</button>
+                <a id="btn-whatsapp-invite" class="wood-btn wood-btn--primary" href="#" target="_blank" rel="noopener noreferrer">Enviar por WhatsApp</a>
+              </div>
+              <button type="button" id="btn-cancel-room" class="text-link-btn">Cancelar partida</button>
+            </div>
           </div>
         </div>
 
-        <!-- Botón principal grande de Jugar -->
+        <!-- Botón principal protagónico fuera y debajo de la tarjeta -->
         <button type="button" id="btn-start-match" class="wood-btn wood-btn--play">
           Jugar
         </button>
       </div>
-      <span class="version-tag" aria-label="Versión del juego">v16</span>
+      <span class="version-tag" aria-label="Versión del juego">v17</span>
     </section>
 
     <!-- ==================== OVERLAY DE CONEXIÓN DIRECTA (?sala=CODIGO) ==================== -->
