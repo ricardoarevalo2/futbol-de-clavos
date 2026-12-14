@@ -49,6 +49,68 @@ export const BOARD = {
 };
 
 /**
+ * Configuración unificada (física determinista + material 3D + timbre de rodadura)
+ * para las 5 superficies/canchas seleccionables.
+ */
+export const FIELD_CONFIGS = {
+  classic: {
+    id: "classic",
+    name: "Clásica",
+    frictionMult: 1.0,
+    slopeMult: 1.0,
+    borderRestMult: 1.0,
+    hasDust: false,
+    hasDirtTint: false,
+    visual: { roughness: 0.82, envMapIntensity: 0.45, bumpScale: 0.006 },
+    audio: { bpMult: 1.0, lpMult: 1.0, qMult: 1.0, gainMult: 1.0, lfoMult: 1.0 }
+  },
+  dirt: {
+    id: "dirt",
+    name: "Tierra",
+    frictionMult: 1.22,
+    slopeMult: 1.35,
+    borderRestMult: 0.94,
+    hasDust: true,
+    hasDirtTint: true,
+    visual: { roughness: 0.94, envMapIntensity: 0.24, bumpScale: 0.015 },
+    audio: { bpMult: 1.28, lpMult: 1.24, qMult: 0.85, gainMult: 1.15, lfoMult: 1.35 }
+  },
+  concrete: {
+    id: "concrete",
+    name: "Multicancha",
+    frictionMult: 0.88,
+    slopeMult: 0.85,
+    borderRestMult: 1.05,
+    hasDust: false,
+    hasDirtTint: false,
+    visual: { roughness: 0.88, envMapIntensity: 0.34, bumpScale: 0.011 },
+    audio: { bpMult: 1.36, lpMult: 1.22, qMult: 1.28, gainMult: 1.12, lfoMult: 1.18 }
+  },
+  parquet: {
+    id: "parquet",
+    name: "Parquet",
+    frictionMult: 0.75,
+    slopeMult: 0.35,
+    borderRestMult: 1.03,
+    hasDust: false,
+    hasDirtTint: false,
+    visual: { roughness: 0.26, envMapIntensity: 1.15, bumpScale: 0.003 },
+    audio: { bpMult: 1.18, lpMult: 1.26, qMult: 1.22, gainMult: 0.95, lfoMult: 0.85 }
+  },
+  turf: {
+    id: "turf",
+    name: "Sintético",
+    frictionMult: 1.35,
+    slopeMult: 0.72,
+    borderRestMult: 0.90,
+    hasDust: false,
+    hasDirtTint: false,
+    visual: { roughness: 0.96, envMapIntensity: 0.2, bumpScale: 0.014 },
+    audio: { bpMult: 0.68, lpMult: 0.64, qMult: 0.78, gainMult: 0.88, lfoMult: 0.92 }
+  }
+};
+
+/**
  * Formaciones de clavos normalizadas (solo lado izquierdo; el derecho se refleja simétricamente).
  * nx: fracción del ancho de cancha (0 = línea de gol izquierda, 0.5 = mitad de cancha)
  * ny: fracción desde el centro vertical (-1 = banda superior, +1 = banda inferior)
@@ -348,6 +410,7 @@ export class PhysicsWorld {
     this.netPosts = geom.netPosts;
     this.nails = [];
     this.formationKey = formationKey;
+    this.fieldType = "classic";
     this.boardSeed = 1;
     this.ultraSlowTime = 0;
 
@@ -374,6 +437,14 @@ export class PhysicsWorld {
   setFormation(formationKey) {
     this.formationKey = FORMATIONS[formationKey] ? formationKey : "classic";
     this.nails = buildFormationNails(this.formationKey);
+  }
+
+  setFieldType(fieldType) {
+    this.fieldType = FIELD_CONFIGS[fieldType] ? fieldType : "classic";
+  }
+
+  getFieldConfig() {
+    return FIELD_CONFIGS[this.fieldType] || FIELD_CONFIGS.classic;
   }
 
   setBoardSeed(seed) {
@@ -455,22 +526,24 @@ export class PhysicsWorld {
         break;
       }
 
-      // Fricción orgánica de madera dura con cola de inercia larga y suave (100% determinista):
-      // sin muro de frenado brusco; la pelota se desliza muy despacio en los últimos centímetros
-      // mientras el mapa de micro-pendientes (boardSeed) la acomoda suavemente antes de asentarse
+      // Fricción orgánica según superficie (FIELD_CONFIGS) con cola de inercia determinista:
+      // cada cancha ajusta fricción, micro-pendientes (boardSeed) y restitución de bordes
+      const fc = this.getFieldConfig();
       if (curSpeed > 0.001) {
-        const expFactor = Math.exp(-BOARD.WOOD_DRAG * subDt);
+        const expFactor = Math.exp(-BOARD.WOOD_DRAG * fc.frictionMult * subDt);
         let afterDrag = curSpeed * expFactor;
 
-        // Desaceleración lineal suave y baja (se relaja aún más bajo 50 px/s para cola de inercia real)
-        let decel = BOARD.ROLLING_DECEL;
+        // Desaceleración lineal suave y baja escalada por la superficie activa
+        let decel = BOARD.ROLLING_DECEL * fc.frictionMult;
         if (curSpeed < BOARD.CREEP_SPEED) {
           const creepFrac = curSpeed / BOARD.CREEP_SPEED;
-          decel = BOARD.CREEP_DECEL + (BOARD.ROLLING_DECEL - BOARD.CREEP_DECEL) * creepFrac;
+          decel =
+            (BOARD.CREEP_DECEL + (BOARD.ROLLING_DECEL - BOARD.CREEP_DECEL) * creepFrac) *
+            fc.frictionMult;
         }
 
         // Fase ultra-lenta (< 16 px/s): amortiguamiento exponencial muy gradual como red de seguridad
-        // (1.4 s máx) para que nunca quede oscilando indefinidamente ni se corte de golpe
+        // (1.5 s máx) para que nunca quede oscilando indefinidamente ni se corte de golpe
         if (this.goalScoredBy === 0 && curSpeed < BOARD.ULTRA_SLOW_SPEED) {
           this.ultraSlowTime += subDt;
           const safetyFrac = clamp(this.ultraSlowTime / BOARD.MAX_ULTRA_SLOW_TIME, 0, 1);
@@ -485,7 +558,7 @@ export class PhysicsWorld {
         this.ball.vx *= ratio;
         this.ball.vy *= ratio;
 
-        // Micro-pendientes deterministas de la tabla (boardSeed):
+        // Micro-pendientes deterministas de la tabla (boardSeed + factor de superficie):
         // imperceptibles a velocidad media/alta; dan un suave serpenteo/acomodo en el tramo final
         if (
           this.goalScoredBy === 0 &&
@@ -502,7 +575,7 @@ export class PhysicsWorld {
               : 1 - clamp((this.ultraSlowTime - 0.45) / (BOARD.MAX_ULTRA_SLOW_TIME * 0.82 - 0.45), 0, 1);
           const slopeWeight = Math.pow(slowFrac, 1.25) * staticFade * timeFade;
           const { gx, gy } = getBoardSlope(this.ball.x, this.ball.y, this.boardSeed);
-          const mag = BOARD.MICRO_SLOPE_ACCEL * slopeWeight * subDt;
+          const mag = BOARD.MICRO_SLOPE_ACCEL * fc.slopeMult * slopeWeight * subDt;
           this.ball.vx += gx * mag;
           this.ball.vy += gy * mag;
         }
@@ -624,15 +697,16 @@ export class PhysicsWorld {
         const vn = ball.vx * nx + ball.vy * ny;
         if (vn < 0) {
           const impactSpeed = -vn;
-          // Restitución sensible a la fuerza del impacto (toques suaves absorben más, remates rebotan más secos)
+          // Restitución sensible a la fuerza del impacto y superficie (postes/bordes)
+          const fc = this.getFieldConfig();
           let effRest = restitution;
           if (kind === "nail" || kind === "post") {
             const forceFrac = clamp((impactSpeed - 40) / 760, 0, 1);
             const scale =
               kind === "nail"
                 ? 0.88 + 0.15 * Math.pow(forceFrac, 0.75)
-                : 0.86 + 0.17 * Math.pow(forceFrac, 0.75);
-            effRest = clamp(restitution * scale, 0.45, 0.86);
+                : (0.86 + 0.17 * Math.pow(forceFrac, 0.75)) * fc.borderRestMult;
+            effRest = clamp(restitution * scale, 0.45, 0.88);
           }
 
           // Descomposición normal + tangencial para pérdida orgánica en roces rasantes contra clavos/postes
@@ -707,11 +781,16 @@ export class PhysicsWorld {
         const vn = ball.vx * nx + ball.vy * ny;
         if (vn < 0) {
           const impactSpeed = -vn;
-          // Restitución sensible a la velocidad en hilos/bordes (toques suaves más amortiguados, remates más secos)
+          // Restitución sensible a la velocidad y a la superficie en hilos/bordes
+          const fc = this.getFieldConfig();
           let effRest = restitution;
           if (kind === "string") {
             const forceFrac = clamp((impactSpeed - 40) / 780, 0, 1);
-            effRest = clamp(restitution * (0.86 + 0.17 * Math.pow(forceFrac, 0.75)), 0.65, 0.94);
+            effRest = clamp(
+              restitution * (0.86 + 0.17 * Math.pow(forceFrac, 0.75)) * fc.borderRestMult,
+              0.62,
+              0.95
+            );
           }
           const j = -(1 + effRest) * vn;
           ball.vx += j * nx;
@@ -1044,6 +1123,7 @@ export class PhysicsWorld {
    */
   cloneForSimulation() {
     const copy = new PhysicsWorld(this.formationKey);
+    copy.setFieldType(this.fieldType);
     copy.setBoardSeed(this.boardSeed);
     copy.ball.x = this.ball.x;
     copy.ball.y = this.ball.y;

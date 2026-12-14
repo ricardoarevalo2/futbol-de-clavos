@@ -15,7 +15,7 @@
 
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { BOARD } from "./physics.js?v=24";
+import { BOARD, FIELD_CONFIGS } from "./physics.js?v=25";
 
 const S = 0.01; // Escala de mundo: 100 px lógicos = 1 unidad Three.js (tablero = 11.2 x 6.8)
 const BOARD_W_3D = BOARD.W * S;
@@ -132,9 +132,15 @@ export class BoardRenderer {
     this.lastVisBallY = BOARD.CENTER_Y;
     this.currentMarbleStyle = null;
     this.builtFormation = null;
+    this.fieldType = world?.fieldType || "classic";
+    this.pitchTextures = {};
+    this.ballDirtLevel = 0;
+    this._dirtTintColor = new THREE.Color(0xb67d4c);
+    this._tmpColor = new THREE.Color();
 
     // Efectos 3D ("Juice")
     this.particles = [];
+    this.dustPuffs = [];
     this.impactRings = [];
     this.ballTrail = [];
     this.confetti = [];
@@ -231,6 +237,7 @@ export class BoardRenderer {
 
   _initMaterialsAndTextures() {
     const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+    this.maxAniso = maxAniso;
 
     // Superficie de mesa oscura cálida y mate (nogal oscuro / pizarra cálida con grano fino y viñeta, sin ondas)
     this.tableMatteBundle = this._createMatteTableBundle(1024, 1024, 101);
@@ -250,9 +257,8 @@ export class BoardRenderer {
     this.birchStickBundle = this._createBirchStickBundle(256, 512, 309);
     this.birchStickBundle.map.anisotropy = maxAniso;
 
-    // Textura HD de la cancha verde oliva profundo pintado a mano + marcas de uso y tiza vivida
-    this.texPitch = this._createPitchTexture();
-    this.texPitch.anisotropy = maxAniso;
+    // Textura HD de la cancha activa (se cachean las 5 superficies bajo demanda)
+    this.texPitch = this._getOrCreatePitchTexture(this.fieldType);
 
     // Textura de malla blanca de los arcos
     this.texNet = this._createNetTexture();
@@ -415,6 +421,14 @@ export class BoardRenderer {
       "classic-marble": matCatEye,
       "ivory-white": matSoccer
     };
+
+    // Colores base limpios para restaurar al limpiar el polvo de la cancha de tierra
+    this.marbleBaseColors = new Map();
+    for (const mat of Object.values(this.marbleMaterials)) {
+      if (!this.marbleBaseColors.has(mat)) {
+        this.marbleBaseColors.set(mat, mat.color.clone());
+      }
+    }
   }
 
   /**
@@ -1001,7 +1015,36 @@ export class BoardRenderer {
     };
   }
 
-  _createPitchTexture() {
+  _getOrCreatePitchTexture(fieldType = "classic") {
+    const key = FIELD_CONFIGS[fieldType] ? fieldType : "classic";
+    if (!this.pitchTextures[key]) {
+      const tex = this._createPitchTexture(key);
+      if (this.maxAniso) tex.anisotropy = this.maxAniso;
+      this.pitchTextures[key] = tex;
+    }
+    return this.pitchTextures[key];
+  }
+
+  _drawGoalInteriors(ctx, fillStyle) {
+    ctx.fillStyle = fillStyle;
+    ctx.beginPath();
+    ctx.moveTo(BOARD.FIELD_X, BOARD.GOAL_TOP);
+    ctx.lineTo(BOARD.FIELD_X - BOARD.GOAL_DEPTH, BOARD.GOAL_TOP + 8);
+    ctx.lineTo(BOARD.FIELD_X - BOARD.GOAL_DEPTH, BOARD.GOAL_BOTTOM - 8);
+    ctx.lineTo(BOARD.FIELD_X, BOARD.GOAL_BOTTOM);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.moveTo(BOARD.FIELD_RIGHT, BOARD.GOAL_TOP);
+    ctx.lineTo(BOARD.FIELD_RIGHT + BOARD.GOAL_DEPTH, BOARD.GOAL_TOP + 8);
+    ctx.lineTo(BOARD.FIELD_RIGHT + BOARD.GOAL_DEPTH, BOARD.GOAL_BOTTOM - 8);
+    ctx.lineTo(BOARD.FIELD_RIGHT, BOARD.GOAL_BOTTOM);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  _createPitchTexture(fieldType = "classic") {
     const scale = 1.8;
     const w = Math.round(BOARD.W * scale);
     const h = Math.round(BOARD.H * scale);
@@ -1011,9 +1054,25 @@ export class BoardRenderer {
     const ctx = c.getContext("2d");
     ctx.scale(scale, scale);
 
-    const rand = mulberry32(19780421);
+    if (fieldType === "dirt") {
+      this._paintDirtPitch(ctx, mulberry32(442019));
+    } else if (fieldType === "concrete") {
+      this._paintConcretePitch(ctx, mulberry32(618203));
+    } else if (fieldType === "parquet") {
+      this._paintParquetPitch(ctx, mulberry32(773901));
+    } else if (fieldType === "turf") {
+      this._paintTurfPitch(ctx, mulberry32(991247));
+    } else {
+      this._paintClassicPitch(ctx, mulberry32(19780421));
+    }
 
-    // Verde oliva profundo y saturado (alto contraste contra clavos metálicos, tiza y polca)
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  _paintClassicPitch(ctx, rand) {
+    // Verde oliva profundo y saturado (alto contraste contra clavos metálicos, tiza y pelota)
     const oliveGrad = ctx.createRadialGradient(
       BOARD.CENTER_X - 50,
       BOARD.CENTER_Y - 40,
@@ -1120,30 +1179,442 @@ export class BoardRenderer {
       ctx.fillRect(gx, gy, 1.5, 1.5);
     }
 
-    // Suelo oscurecido dentro de los arcos
-    ctx.fillStyle = "rgba(15, 24, 9, 0.48)";
-    ctx.beginPath();
-    ctx.moveTo(BOARD.FIELD_X, BOARD.GOAL_TOP);
-    ctx.lineTo(BOARD.FIELD_X - BOARD.GOAL_DEPTH, BOARD.GOAL_TOP + 8);
-    ctx.lineTo(BOARD.FIELD_X - BOARD.GOAL_DEPTH, BOARD.GOAL_BOTTOM - 8);
-    ctx.lineTo(BOARD.FIELD_X, BOARD.GOAL_BOTTOM);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.moveTo(BOARD.FIELD_RIGHT, BOARD.GOAL_TOP);
-    ctx.lineTo(BOARD.FIELD_RIGHT + BOARD.GOAL_DEPTH, BOARD.GOAL_TOP + 8);
-    ctx.lineTo(BOARD.FIELD_RIGHT + BOARD.GOAL_DEPTH, BOARD.GOAL_BOTTOM - 8);
-    ctx.lineTo(BOARD.FIELD_RIGHT, BOARD.GOAL_BOTTOM);
-    ctx.closePath();
-    ctx.fill();
-
-    // Líneas blancas de tiza más marcadas y legibles en pantallas pequeñas
+    this._drawGoalInteriors(ctx, "rgba(15, 24, 9, 0.48)");
     this._drawFieldChalkMarkings(ctx, rand);
+  }
 
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
+  /**
+   * Cancha de Tierra (Pichanga de barrio): arcilla/ocre compactada, zonas polvorientas y líneas de cal.
+   */
+  _paintDirtPitch(ctx, rand) {
+    const grad = ctx.createRadialGradient(
+      BOARD.CENTER_X - 40,
+      BOARD.CENTER_Y - 30,
+      50,
+      BOARD.CENTER_X,
+      BOARD.CENTER_Y,
+      640
+    );
+    grad.addColorStop(0, "#b87e4d");
+    grad.addColorStop(0.55, "#9c6438");
+    grad.addColorStop(1, "#7c4b27");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, BOARD.W, BOARD.H);
+
+    // Manchas orgánicas de tierra húmeda / seca y arcilla compactada
+    for (let i = 0; i < 95; i++) {
+      const px = rand() * BOARD.W;
+      const py = rand() * BOARD.H;
+      const pr = 28 + rand() * 96;
+      const pg = ctx.createRadialGradient(px, py, 2, px, py, pr);
+      const isDusty = rand() > 0.46;
+      pg.addColorStop(0, isDusty ? `rgba(218, 174, 122, ${0.08 + rand() * 0.08})` : `rgba(88, 46, 20, ${0.07 + rand() * 0.08})`);
+      pg.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = pg;
+      ctx.beginPath();
+      ctx.arc(px, py, pr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Zonas más pisoteadas y polvorientas en áreas chicas y centro
+    const dirtWear = [
+      [BOARD.CENTER_X, BOARD.CENTER_Y, 115, 0.24],
+      [BOARD.FIELD_X + 68, BOARD.CENTER_Y, 92, 0.28],
+      [BOARD.FIELD_RIGHT - 68, BOARD.CENTER_Y, 92, 0.28]
+    ];
+    for (const [wx, wy, wr, alpha] of dirtWear) {
+      const wg = ctx.createRadialGradient(wx, wy, 5, wx, wy, wr);
+      wg.addColorStop(0, `rgba(228, 192, 146, ${alpha})`);
+      wg.addColorStop(0.65, `rgba(198, 152, 102, ${alpha * 0.45})`);
+      wg.addColorStop(1, "rgba(198, 152, 102, 0)");
+      ctx.fillStyle = wg;
+      ctx.beginPath();
+      ctx.arc(wx, wy, wr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Textura granular (piedritas diminutas y granos de tierra)
+    for (let i = 0; i < 5200; i++) {
+      const gx = rand() * BOARD.W;
+      const gy = rand() * BOARD.H;
+      const sz = 1 + rand() * 2.1;
+      const r = rand();
+      ctx.fillStyle =
+        r < 0.45
+          ? `rgba(74, 38, 16, ${0.14 + rand() * 0.16})`
+          : r < 0.85
+            ? `rgba(232, 196, 150, ${0.1 + rand() * 0.14})`
+            : `rgba(130, 74, 36, ${0.18 + rand() * 0.16})`;
+      ctx.fillRect(gx, gy, sz, sz);
+    }
+
+    // Surcos sutiles de paso de pelota
+    for (let i = 0; i < 85; i++) {
+      const sx = BOARD.FIELD_X + rand() * BOARD.FIELD_W;
+      const sy = BOARD.FIELD_Y + rand() * BOARD.FIELD_H;
+      const ang = rand() * Math.PI * 2;
+      const len = 16 + rand() * 55;
+      ctx.strokeStyle = `rgba(68, 34, 14, ${0.06 + rand() * 0.06})`;
+      ctx.lineWidth = 1.2 + rand() * 2.0;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.lineTo(sx + Math.cos(ang) * len, sy + Math.sin(ang) * len);
+      ctx.stroke();
+    }
+
+    this._drawGoalInteriors(ctx, "rgba(48, 24, 10, 0.46)");
+    // Líneas irregulares de cal blanca (más gruesas y espolvoreadas)
+    this._drawFieldChalkMarkings(ctx, rand, { widthScale: 1.22, jitterScale: 1.75, wearChance: 0.3 });
+  }
+
+  /**
+   * Multicancha de Colegio (Cemento gris): hormigón poroso, micro-fisuras, líneas de básquetbol y baby fútbol.
+   */
+  _paintConcretePitch(ctx, rand) {
+    const grad = ctx.createRadialGradient(
+      BOARD.CENTER_X - 30,
+      BOARD.CENTER_Y - 20,
+      60,
+      BOARD.CENTER_X,
+      BOARD.CENTER_Y,
+      650
+    );
+    grad.addColorStop(0, "#83888c");
+    grad.addColorStop(0.55, "#6f7479");
+    grad.addColorStop(1, "#595e63");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, BOARD.W, BOARD.H);
+
+    // Manchas sutiles de hormigón envejecido / humedad
+    for (let i = 0; i < 80; i++) {
+      const px = rand() * BOARD.W;
+      const py = rand() * BOARD.H;
+      const pr = 30 + rand() * 110;
+      const pg = ctx.createRadialGradient(px, py, 2, px, py, pr);
+      pg.addColorStop(0, rand() > 0.5 ? "rgba(218,222,226,0.06)" : "rgba(38,42,46,0.07)");
+      pg.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = pg;
+      ctx.beginPath();
+      ctx.arc(px, py, pr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Juntas sutiles de paños de cemento
+    ctx.strokeStyle = "rgba(36, 40, 44, 0.16)";
+    ctx.lineWidth = 1.2;
+    for (let x = BOARD.FIELD_X + 187; x < BOARD.FIELD_RIGHT - 40; x += 187) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, BOARD.H);
+      ctx.stroke();
+    }
+    for (let y = BOARD.FIELD_Y + 184; y < BOARD.FIELD_BOTTOM - 40; y += 184) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(BOARD.W, y);
+      ctx.stroke();
+    }
+
+    // Textura porosa de cemento / granito
+    for (let i = 0; i < 4600; i++) {
+      const gx = rand() * BOARD.W;
+      const gy = rand() * BOARD.H;
+      ctx.fillStyle = rand() > 0.5 ? "rgba(235,238,240,0.065)" : "rgba(28,32,36,0.095)";
+      ctx.fillRect(gx, gy, 1.5, 1.5);
+    }
+
+    // Micro-fisuras sutiles de hormigón
+    for (let c = 0; c < 11; c++) {
+      let cx = BOARD.FIELD_X + rand() * BOARD.FIELD_W;
+      let cy = BOARD.FIELD_Y + rand() * BOARD.FIELD_H;
+      let ang = rand() * Math.PI * 2;
+      ctx.strokeStyle = `rgba(34, 38, 42, ${0.18 + rand() * 0.16})`;
+      ctx.lineWidth = 0.7 + rand() * 0.8;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      const segs = 5 + Math.floor(rand() * 7);
+      for (let s = 0; s < segs; s++) {
+        ang += (rand() - 0.5) * 0.85;
+        cx += Math.cos(ang) * (8 + rand() * 14);
+        cy += Math.sin(ang) * (8 + rand() * 14);
+        ctx.lineTo(cx, cy);
+      }
+      ctx.stroke();
+    }
+
+    // Líneas superpuestas características de básquetbol (amarillas y rojas algo descascaradas)
+    const fx = BOARD.FIELD_X;
+    const fr = BOARD.FIELD_RIGHT;
+    const cy = BOARD.CENTER_Y;
+    ctx.save();
+    ctx.lineCap = "round";
+
+    // Bombas / zonas de tiro libre de básquetbol en amarillo desgastado
+    ctx.strokeStyle = "rgba(224, 174, 48, 0.58)";
+    ctx.lineWidth = 3.0;
+    const drawKey = (baseX, dir) => {
+      ctx.beginPath();
+      ctx.moveTo(baseX, cy - 82);
+      ctx.lineTo(baseX + dir * 168, cy - 54);
+      ctx.lineTo(baseX + dir * 168, cy + 54);
+      ctx.lineTo(baseX, cy + 82);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(baseX + dir * 168, cy, 54, 0, Math.PI * 2);
+      ctx.stroke();
+    };
+    drawKey(fx, 1);
+    drawKey(fr, -1);
+
+    // Arcos de 3 puntos y círculo central interior en rojo/ladrillo gastado
+    ctx.strokeStyle = "rgba(196, 68, 54, 0.52)";
+    ctx.lineWidth = 2.8;
+    ctx.beginPath();
+    ctx.arc(fx + 22, cy, 212, -1.22, 1.22);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(fr - 22, cy, 212, Math.PI - 1.22, Math.PI + 1.22);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(BOARD.CENTER_X, cy, 42, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Efecto leve de pintura descascarada sobre las líneas de básquet
+    for (let i = 0; i < 420; i++) {
+      ctx.fillStyle = "rgba(116, 121, 126, 0.35)";
+      ctx.fillRect(rand() * BOARD.W, rand() * BOARD.H, 2.2, 2.2);
+    }
+    ctx.restore();
+
+    this._drawGoalInteriors(ctx, "rgba(28, 32, 36, 0.45)");
+    // Líneas blancas de baby fútbol nítidas arriba
+    this._drawFieldCleanMarkings(ctx, rand, {
+      lineColor: "rgba(246, 248, 250, 0.9)",
+      lineWidth: 3.7,
+      chipping: true
+    });
+  }
+
+  /**
+   * Gimnasio Techado (Parquet pulido): tablillas estrechas de madera miel/ámbar barnizada y líneas nítidas.
+   */
+  _paintParquetPitch(ctx, rand) {
+    ctx.fillStyle = "#c28644";
+    ctx.fillRect(0, 0, BOARD.W, BOARD.H);
+
+    const plankH = 16;
+    const palette = [
+      [206, 148, 82],
+      [194, 134, 70],
+      [216, 160, 94],
+      [184, 122, 60],
+      [200, 142, 76]
+    ];
+
+    for (let y = 0; y < BOARD.H; y += plankH) {
+      let x = -Math.floor(rand() * 140);
+      while (x < BOARD.W) {
+        const plankW = 105 + Math.floor(rand() * 110);
+        const col = palette[Math.floor(rand() * palette.length)];
+        const jitter = (rand() - 0.5) * 14;
+        const r = Math.min(255, Math.max(0, col[0] + jitter));
+        const g = Math.min(255, Math.max(0, col[1] + jitter * 0.85));
+        const b = Math.min(255, Math.max(0, col[2] + jitter * 0.7));
+
+        ctx.fillStyle = `rgb(${r | 0}, ${g | 0}, ${b | 0})`;
+        ctx.fillRect(x, y, plankW, plankH);
+
+        // Finas vetas longitudinales dentro de cada tablilla
+        for (let v = 0; v < 4; v++) {
+          const vy = y + 2 + rand() * (plankH - 4);
+          ctx.strokeStyle =
+            rand() > 0.45 ? "rgba(110, 62, 22, 0.14)" : "rgba(255, 228, 178, 0.12)";
+          ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          ctx.moveTo(x + 2, vy);
+          ctx.lineTo(x + plankW - 2, vy + (rand() - 0.5) * 1.4);
+          ctx.stroke();
+        }
+
+        // Junta limpia entre tablillas
+        ctx.strokeStyle = "rgba(86, 48, 18, 0.34)";
+        ctx.lineWidth = 0.9;
+        ctx.strokeRect(x + 0.5, y + 0.5, plankW, plankH);
+
+        x += plankW;
+      }
+    }
+
+    // Brillo suave de barniz lustrada desde la iluminación del gimnasio
+    const sheen = ctx.createRadialGradient(
+      BOARD.CENTER_X - 80,
+      BOARD.CENTER_Y - 60,
+      30,
+      BOARD.CENTER_X,
+      BOARD.CENTER_Y,
+      580
+    );
+    sheen.addColorStop(0, "rgba(255, 244, 214, 0.16)");
+    sheen.addColorStop(0.55, "rgba(255, 240, 200, 0.04)");
+    sheen.addColorStop(1, "rgba(56, 28, 8, 0.18)");
+    ctx.fillStyle = sheen;
+    ctx.fillRect(0, 0, BOARD.W, BOARD.H);
+
+    // Acentos azules de gimnasio cubierto (anillo interior central y áreas chicas)
+    ctx.save();
+    ctx.strokeStyle = "rgba(32, 96, 172, 0.74)";
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.arc(BOARD.CENTER_X, BOARD.CENTER_Y, 54, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeRect(BOARD.FIELD_X + 6, BOARD.FIELD_Y + 6, BOARD.FIELD_W - 12, BOARD.FIELD_H - 12);
+    ctx.restore();
+
+    this._drawGoalInteriors(ctx, "rgba(58, 32, 12, 0.42)");
+    // Líneas blancas nítidas de gimnasio cubierto
+    this._drawFieldCleanMarkings(ctx, rand, {
+      lineColor: "rgba(255, 253, 248, 0.95)",
+      lineWidth: 3.8,
+      chipping: false
+    });
+  }
+
+  /**
+   * Pasto Sintético (Cancha de futbolito): césped artificial verde intenso en franjas, fibra corta y caucho.
+   */
+  _paintTurfPitch(ctx, rand) {
+    // Franjas alternadas de césped sintético de cancha de futbolito
+    const stripeCount = 12;
+    const stripeW = BOARD.FIELD_W / stripeCount;
+    ctx.fillStyle = "#1e5c26";
+    ctx.fillRect(0, 0, BOARD.W, BOARD.H);
+
+    for (let i = -1; i <= stripeCount; i++) {
+      const sx = BOARD.FIELD_X + i * stripeW;
+      ctx.fillStyle = i % 2 === 0 ? "#287632" : "#22672b";
+      ctx.fillRect(sx, 0, stripeW + 1, BOARD.H);
+    }
+
+    // Viñeta natural de iluminación
+    const vig = ctx.createRadialGradient(
+      BOARD.CENTER_X,
+      BOARD.CENTER_Y,
+      80,
+      BOARD.CENTER_X,
+      BOARD.CENTER_Y,
+      640
+    );
+    vig.addColorStop(0, "rgba(116, 206, 98, 0.12)");
+    vig.addColorStop(0.65, "rgba(0, 0, 0, 0)");
+    vig.addColorStop(1, "rgba(8, 28, 10, 0.28)");
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, BOARD.W, BOARD.H);
+
+    // Textura fina de fibra corta de pasto sintético
+    for (let i = 0; i < 6000; i++) {
+      const fx = rand() * BOARD.W;
+      const fy = rand() * BOARD.H;
+      ctx.fillStyle =
+        rand() > 0.5
+          ? `rgba(112, 204, 96, ${0.07 + rand() * 0.08})`
+          : `rgba(12, 46, 16, ${0.09 + rand() * 0.09})`;
+      ctx.fillRect(fx, fy, 1.3, 2.4);
+    }
+
+    // Puntitos oscuros sutiles de caucho molido (característicos del pasto sintético)
+    for (let i = 0; i < 2400; i++) {
+      const rx = rand() * BOARD.W;
+      const ry = rand() * BOARD.H;
+      ctx.fillStyle = `rgba(18, 22, 20, ${0.18 + rand() * 0.16})`;
+      ctx.fillRect(rx, ry, 1.4, 1.4);
+    }
+
+    this._drawGoalInteriors(ctx, "rgba(10, 28, 12, 0.5)");
+    // Líneas blancas nítidas y bien demarcadas
+    this._drawFieldCleanMarkings(ctx, rand, {
+      lineColor: "rgba(252, 255, 252, 0.96)",
+      lineWidth: 4.0,
+      chipping: false
+    });
+  }
+
+  /**
+   * Líneas pintadas limpias y definidas (para Multicancha, Parquet y Pasto Sintético).
+   */
+  _drawFieldCleanMarkings(ctx, rand, { lineColor, lineWidth = 3.8, chipping = false }) {
+    const fx = BOARD.FIELD_X;
+    const fy = BOARD.FIELD_Y;
+    const fr = BOARD.FIELD_RIGHT;
+    const fb = BOARD.FIELD_BOTTOM;
+    const cx = BOARD.CENTER_X;
+    const cy = BOARD.CENTER_Y;
+
+    ctx.save();
+    ctx.strokeStyle = lineColor;
+    ctx.fillStyle = lineColor;
+    ctx.lineWidth = lineWidth;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    ctx.strokeRect(fx, fy, fr - fx, fb - fy);
+
+    ctx.beginPath();
+    ctx.moveTo(cx, fy);
+    ctx.lineTo(cx, fb);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, 68, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, 6.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    const penW = 136;
+    const penHalfH = 148;
+    ctx.strokeRect(fx, cy - penHalfH, penW, penHalfH * 2);
+    ctx.strokeRect(fr - penW, cy - penHalfH, penW, penHalfH * 2);
+
+    const goalBoxW = 52;
+    const goalBoxHalfH = 86;
+    ctx.lineWidth = lineWidth * 0.88;
+    ctx.strokeRect(fx, cy - goalBoxHalfH, goalBoxW, goalBoxHalfH * 2);
+    ctx.strokeRect(fr - goalBoxW, cy - goalBoxHalfH, goalBoxW, goalBoxHalfH * 2);
+
+    ctx.beginPath();
+    ctx.arc(fx + 96, cy, 4.8, 0, Math.PI * 2);
+    ctx.arc(fr - 96, cy, 4.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(fx + 96, cy, 56, -0.78, 0.78);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(fr - 96, cy, 56, Math.PI - 0.78, Math.PI + 0.78);
+    ctx.stroke();
+
+    ctx.lineWidth = lineWidth * 0.8;
+    ctx.beginPath();
+    ctx.arc(fx, fy, 18, 0, Math.PI / 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(fr, fy, 18, Math.PI / 2, Math.PI);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(fx, fb, 18, -Math.PI / 2, 0);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(fr, fb, 18, Math.PI, Math.PI * 1.5);
+    ctx.stroke();
+
+    if (chipping) {
+      for (let i = 0; i < 240; i++) {
+        ctx.fillStyle = "rgba(112, 117, 122, 0.42)";
+        ctx.fillRect(rand() * BOARD.W, rand() * BOARD.H, 2.4, 2.4);
+      }
+    }
+    ctx.restore();
   }
 
   _createNetTexture() {
@@ -1265,7 +1736,8 @@ export class BoardRenderer {
     return tex;
   }
 
-  _drawFieldChalkMarkings(ctx, rand) {
+  _drawFieldChalkMarkings(ctx, rand, opts = {}) {
+    const ws = opts.widthScale || 1;
     const fx = BOARD.FIELD_X;
     const fy = BOARD.FIELD_Y;
     const fr = BOARD.FIELD_RIGHT;
@@ -1273,47 +1745,49 @@ export class BoardRenderer {
     const cx = BOARD.CENTER_X;
     const cy = BOARD.CENTER_Y;
 
-    this._drawChalkLine(ctx, fx, fy, fr, fy, rand, 3.8);
-    this._drawChalkLine(ctx, fx, fb, fr, fb, rand, 3.8);
-    this._drawChalkLine(ctx, fx, fy, fx, fb, rand, 3.8);
-    this._drawChalkLine(ctx, fr, fy, fr, fb, rand, 3.8);
+    this._drawChalkLine(ctx, fx, fy, fr, fy, rand, 3.8 * ws, opts);
+    this._drawChalkLine(ctx, fx, fb, fr, fb, rand, 3.8 * ws, opts);
+    this._drawChalkLine(ctx, fx, fy, fx, fb, rand, 3.8 * ws, opts);
+    this._drawChalkLine(ctx, fr, fy, fr, fb, rand, 3.8 * ws, opts);
 
-    this._drawChalkLine(ctx, cx, fy + 2, cx, fb - 2, rand, 3.5);
-    this._drawChalkArc(ctx, cx, cy, 68, 0, Math.PI * 2, rand, 3.5);
-    this._drawChalkSpot(ctx, cx, cy, 6.6, rand);
+    this._drawChalkLine(ctx, cx, fy + 2, cx, fb - 2, rand, 3.5 * ws, opts);
+    this._drawChalkArc(ctx, cx, cy, 68, 0, Math.PI * 2, rand, 3.5 * ws, opts);
+    this._drawChalkSpot(ctx, cx, cy, 6.6 * ws, rand);
 
     const penW = 136;
     const penHalfH = 148;
-    this._drawChalkLine(ctx, fx, cy - penHalfH, fx + penW, cy - penHalfH, rand, 3.3);
-    this._drawChalkLine(ctx, fx + penW, cy - penHalfH, fx + penW, cy + penHalfH, rand, 3.3);
-    this._drawChalkLine(ctx, fx + penW, cy + penHalfH, fx, cy + penHalfH, rand, 3.3);
+    this._drawChalkLine(ctx, fx, cy - penHalfH, fx + penW, cy - penHalfH, rand, 3.3 * ws, opts);
+    this._drawChalkLine(ctx, fx + penW, cy - penHalfH, fx + penW, cy + penHalfH, rand, 3.3 * ws, opts);
+    this._drawChalkLine(ctx, fx + penW, cy + penHalfH, fx, cy + penHalfH, rand, 3.3 * ws, opts);
 
-    this._drawChalkLine(ctx, fr, cy - penHalfH, fr - penW, cy - penHalfH, rand, 3.3);
-    this._drawChalkLine(ctx, fr - penW, cy - penHalfH, fr - penW, cy + penHalfH, rand, 3.3);
-    this._drawChalkLine(ctx, fr - penW, cy + penHalfH, fr, cy + penHalfH, rand, 3.3);
+    this._drawChalkLine(ctx, fr, cy - penHalfH, fr - penW, cy - penHalfH, rand, 3.3 * ws, opts);
+    this._drawChalkLine(ctx, fr - penW, cy - penHalfH, fr - penW, cy + penHalfH, rand, 3.3 * ws, opts);
+    this._drawChalkLine(ctx, fr - penW, cy + penHalfH, fr, cy + penHalfH, rand, 3.3 * ws, opts);
 
     const goalBoxW = 52;
     const goalBoxHalfH = 86;
-    this._drawChalkLine(ctx, fx, cy - goalBoxHalfH, fx + goalBoxW, cy - goalBoxHalfH, rand, 3.0);
-    this._drawChalkLine(ctx, fx + goalBoxW, cy - goalBoxHalfH, fx + goalBoxW, cy + goalBoxHalfH, rand, 3.0);
-    this._drawChalkLine(ctx, fx + goalBoxW, cy + goalBoxHalfH, fx, cy + goalBoxHalfH, rand, 3.0);
+    this._drawChalkLine(ctx, fx, cy - goalBoxHalfH, fx + goalBoxW, cy - goalBoxHalfH, rand, 3.0 * ws, opts);
+    this._drawChalkLine(ctx, fx + goalBoxW, cy - goalBoxHalfH, fx + goalBoxW, cy + goalBoxHalfH, rand, 3.0 * ws, opts);
+    this._drawChalkLine(ctx, fx + goalBoxW, cy + goalBoxHalfH, fx, cy + goalBoxHalfH, rand, 3.0 * ws, opts);
 
-    this._drawChalkLine(ctx, fr, cy - goalBoxHalfH, fr - goalBoxW, cy - goalBoxHalfH, rand, 3.0);
-    this._drawChalkLine(ctx, fr - goalBoxW, cy - goalBoxHalfH, fr - goalBoxW, cy + goalBoxHalfH, rand, 3.0);
-    this._drawChalkLine(ctx, fr - goalBoxW, cy + goalBoxHalfH, fr, cy + goalBoxHalfH, rand, 3.0);
+    this._drawChalkLine(ctx, fr, cy - goalBoxHalfH, fr - goalBoxW, cy - goalBoxHalfH, rand, 3.0 * ws, opts);
+    this._drawChalkLine(ctx, fr - goalBoxW, cy - goalBoxHalfH, fr - goalBoxW, cy + goalBoxHalfH, rand, 3.0 * ws, opts);
+    this._drawChalkLine(ctx, fr - goalBoxW, cy + goalBoxHalfH, fr, cy + goalBoxHalfH, rand, 3.0 * ws, opts);
 
-    this._drawChalkSpot(ctx, fx + 96, cy, 5.0, rand);
-    this._drawChalkSpot(ctx, fr - 96, cy, 5.0, rand);
-    this._drawChalkArc(ctx, fx + 96, cy, 56, -0.78, 0.78, rand, 3.1);
-    this._drawChalkArc(ctx, fr - 96, cy, 56, Math.PI - 0.78, Math.PI + 0.78, rand, 3.1);
+    this._drawChalkSpot(ctx, fx + 96, cy, 5.0 * ws, rand);
+    this._drawChalkSpot(ctx, fr - 96, cy, 5.0 * ws, rand);
+    this._drawChalkArc(ctx, fx + 96, cy, 56, -0.78, 0.78, rand, 3.1 * ws, opts);
+    this._drawChalkArc(ctx, fr - 96, cy, 56, Math.PI - 0.78, Math.PI + 0.78, rand, 3.1 * ws, opts);
 
-    this._drawChalkArc(ctx, fx, fy, 18, 0, Math.PI / 2, rand, 2.8);
-    this._drawChalkArc(ctx, fr, fy, 18, Math.PI / 2, Math.PI, rand, 2.8);
-    this._drawChalkArc(ctx, fx, fb, 18, -Math.PI / 2, 0, rand, 2.8);
-    this._drawChalkArc(ctx, fr, fb, 18, Math.PI, Math.PI * 1.5, rand, 2.8);
+    this._drawChalkArc(ctx, fx, fy, 18, 0, Math.PI / 2, rand, 2.8 * ws, opts);
+    this._drawChalkArc(ctx, fr, fy, 18, Math.PI / 2, Math.PI, rand, 2.8 * ws, opts);
+    this._drawChalkArc(ctx, fx, fb, 18, -Math.PI / 2, 0, rand, 2.8 * ws, opts);
+    this._drawChalkArc(ctx, fr, fb, 18, Math.PI, Math.PI * 1.5, rand, 2.8 * ws, opts);
   }
 
-  _drawChalkLine(ctx, x1, y1, x2, y2, rand, baseWidth = 3.4) {
+  _drawChalkLine(ctx, x1, y1, x2, y2, rand, baseWidth = 3.4, opts = {}) {
+    const js = opts.jitterScale || 1;
+    const wearChance = opts.wearChance ?? 0.2;
     const dist = Math.hypot(x2 - x1, y2 - y1);
     const steps = Math.max(8, Math.floor(dist / 10));
     for (let pass = 0; pass < 2; pass++) {
@@ -1322,12 +1796,12 @@ export class BoardRenderer {
       let py = y1;
       for (let i = 1; i <= steps; i++) {
         const t = i / steps;
-        const jx = (rand() - 0.5) * (pass === 0 ? 1.45 : 2.1);
-        const jy = (rand() - 0.5) * (pass === 0 ? 1.45 : 2.1);
+        const jx = (rand() - 0.5) * (pass === 0 ? 1.45 : 2.1) * js;
+        const jy = (rand() - 0.5) * (pass === 0 ? 1.45 : 2.1) * js;
         const x = x1 + (x2 - x1) * t + jx;
         const y = y1 + (y2 - y1) * t + jy;
         // Pequeñas variaciones de opacidad y tramos ligeramente borrados por el uso
-        const wear = rand() < 0.2 ? 0.2 + rand() * 0.28 : 0.72 + rand() * 0.26;
+        const wear = rand() < wearChance ? 0.2 + rand() * 0.28 : 0.72 + rand() * 0.26;
         const alpha = (pass === 0 ? 0.88 : 0.48) * wear;
         ctx.strokeStyle = `rgba(252, 248, 236, ${alpha.toFixed(3)})`;
         ctx.lineWidth = (pass === 0 ? baseWidth : baseWidth * 0.56) * (0.84 + rand() * 0.26);
@@ -1341,7 +1815,9 @@ export class BoardRenderer {
     }
   }
 
-  _drawChalkArc(ctx, cx, cy, r, aStart, aEnd, rand, baseWidth = 3.2) {
+  _drawChalkArc(ctx, cx, cy, r, aStart, aEnd, rand, baseWidth = 3.2, opts = {}) {
+    const js = opts.jitterScale || 1;
+    const wearChance = opts.wearChance ?? 0.22;
     const arcLen = Math.abs(aEnd - aStart) * r;
     const steps = Math.max(12, Math.floor(arcLen / 8));
     for (let pass = 0; pass < 2; pass++) {
@@ -1350,10 +1826,10 @@ export class BoardRenderer {
       let py = cy + Math.sin(aStart) * r;
       for (let i = 1; i <= steps; i++) {
         const a = aStart + ((aEnd - aStart) * i) / steps;
-        const jitterR = r + (rand() - 0.5) * 1.5;
+        const jitterR = r + (rand() - 0.5) * 1.5 * js;
         const x = cx + Math.cos(a) * jitterR;
         const y = cy + Math.sin(a) * jitterR;
-        const wear = rand() < 0.22 ? 0.2 + rand() * 0.28 : 0.72 + rand() * 0.26;
+        const wear = rand() < wearChance ? 0.2 + rand() * 0.28 : 0.72 + rand() * 0.26;
         const alpha = (pass === 0 ? 0.86 : 0.46) * wear;
         ctx.strokeStyle = `rgba(252, 248, 236, ${alpha.toFixed(3)})`;
         ctx.lineWidth = (pass === 0 ? baseWidth : baseWidth * 0.54) * (0.84 + rand() * 0.26);
@@ -1467,24 +1943,25 @@ export class BoardRenderer {
     slabMesh.receiveShadow = true;
     this.scene.add(slabMesh);
 
-    // 3. Superficie pintada verde oliva profundo con tiza y sutil relieve de madera
+    // 3. Superficie de la cancha (dinámica según FIELD_CONFIGS)
     const railThickX = 0.36;
     const railThickZ = 0.38;
     const innerH = BOARD_H_3D - railThickZ * 2;
+    const fcVis = (FIELD_CONFIGS[this.fieldType] || FIELD_CONFIGS.classic).visual;
 
-    const pitchMat = new THREE.MeshStandardMaterial({
+    this.pitchMat = new THREE.MeshStandardMaterial({
       map: this.texPitch,
       bumpMap: this.frameWoodBundle.bumpMap,
-      bumpScale: 0.006,
-      roughness: 0.82,
+      bumpScale: fcVis.bumpScale,
+      roughness: fcVis.roughness,
       metalness: 0.02,
-      envMapIntensity: 0.45
+      envMapIntensity: fcVis.envMapIntensity
     });
-    const pitchMesh = new THREE.Mesh(new THREE.PlaneGeometry(BOARD_W_3D, BOARD_H_3D), pitchMat);
-    pitchMesh.rotation.x = -Math.PI / 2;
-    pitchMesh.position.y = 0.002;
-    pitchMesh.receiveShadow = true;
-    this.scene.add(pitchMesh);
+    this.pitchMesh = new THREE.Mesh(new THREE.PlaneGeometry(BOARD_W_3D, BOARD_H_3D), this.pitchMat);
+    this.pitchMesh.rotation.x = -Math.PI / 2;
+    this.pitchMesh.position.y = 0.002;
+    this.pitchMesh.receiveShadow = true;
+    this.scene.add(this.pitchMesh);
 
     // 4. Marco de madera elevado con bordes suavemente biselados y veta alineada en los 4 listones
     const railMat = new THREE.MeshStandardMaterial({
@@ -2086,8 +2563,9 @@ export class BoardRenderer {
       this.trailPool.push(m);
     }
 
-    // Geometrías reutilizables para partículas, ondas y confeti 3D
+    // Geometrías reutilizables para partículas, polvo, ondas y confeti 3D
     this.geoSpark = new THREE.SphereGeometry(0.02, 6, 6);
+    this.geoDust = new THREE.SphereGeometry(0.055, 8, 6);
     this.geoRing = new THREE.RingGeometry(0.06, 0.095, 24);
     this.geoRing.rotateX(-Math.PI / 2);
     this.geoConfetti = new THREE.PlaneGeometry(0.09, 0.055);
@@ -2098,6 +2576,87 @@ export class BoardRenderer {
   setWorld(world) {
     this.world = world;
     this.invalidateBoardCache();
+  }
+
+  setFieldType(fieldType) {
+    const next = FIELD_CONFIGS[fieldType] ? fieldType : "classic";
+    this.fieldType = next;
+    const tex = this._getOrCreatePitchTexture(next);
+    this.texPitch = tex;
+    const fcVis = FIELD_CONFIGS[next].visual;
+    if (this.pitchMat) {
+      this.pitchMat.map = tex;
+      this.pitchMat.roughness = fcVis.roughness;
+      this.pitchMat.envMapIntensity = fcVis.envMapIntensity;
+      this.pitchMat.bumpScale = fcVis.bumpScale;
+      this.pitchMat.needsUpdate = true;
+    }
+    if (!FIELD_CONFIGS[next].hasDirtTint) {
+      this.resetBallDirt();
+    } else {
+      this._applyBallDirtTint();
+    }
+  }
+
+  resetBallDirt() {
+    this.ballDirtLevel = 0;
+    this._applyBallDirtTint();
+  }
+
+  _applyBallDirtTint() {
+    if (!this.ballMesh || !this.ballMesh.material || !this.marbleBaseColors) return;
+    const mat = this.ballMesh.material;
+    const base = this.marbleBaseColors.get(mat);
+    if (!base) return;
+    const fc = FIELD_CONFIGS[this.fieldType] || FIELD_CONFIGS.classic;
+    const tintAmt = fc.hasDirtTint ? Math.min(0.3, this.ballDirtLevel * 0.3) : 0;
+    if (tintAmt <= 0.002) {
+      mat.color.copy(base);
+    } else {
+      this._tmpColor.copy(base).lerp(this._dirtTintColor, tintAmt);
+      mat.color.copy(this._tmpColor);
+    }
+  }
+
+  spawnDirtDust(x, y, speed = 700, count = 3) {
+    const fc = FIELD_CONFIGS[this.fieldType];
+    if (!fc || !fc.hasDust || speed < 480) return;
+    const intensity = Math.max(0.2, Math.min(1, (speed - 480) / 860));
+    const vp = physicsToVisual(x, y, this.flipPerspective);
+    const wx = toWorldX(vp.x);
+    const wz = toWorldZ(vp.y);
+
+    for (let i = 0; i < count; i++) {
+      if (this.dustPuffs.length >= 28) break;
+      const mat = new THREE.MeshBasicMaterial({
+        color: i % 2 === 0 ? 0xc89564 : 0xb37c4c,
+        transparent: true,
+        opacity: 0.28 * intensity,
+        depthWrite: false
+      });
+      const mesh = new THREE.Mesh(this.geoDust, mat);
+      mesh.position.set(
+        wx + (Math.random() - 0.5) * 0.12,
+        0.045 + Math.random() * 0.04,
+        wz + (Math.random() - 0.5) * 0.12
+      );
+      mesh.scale.setScalar(0.55 + Math.random() * 0.45);
+      this.effectsGroup.add(mesh);
+
+      const ang = Math.random() * Math.PI * 2;
+      const spd = (0.18 + Math.random() * 0.42) * intensity;
+      const maxLife = 0.34 + Math.random() * 0.22;
+      this.dustPuffs.push({
+        mesh,
+        mat,
+        vx: Math.cos(ang) * spd,
+        vy: 0.22 + Math.random() * 0.28 * intensity,
+        vz: Math.sin(ang) * spd,
+        startOpacity: 0.3 * intensity,
+        life: maxLife,
+        maxLife
+      });
+    }
   }
 
   setViewMode(mode) {
@@ -2140,6 +2699,12 @@ export class BoardRenderer {
       p.mat.dispose();
     }
     this.particles = [];
+
+    for (const d of this.dustPuffs) {
+      this.effectsGroup.remove(d.mesh);
+      d.mat.dispose();
+    }
+    this.dustPuffs = [];
 
     for (const r of this.impactRings) {
       this.effectsGroup.remove(r.mesh);
@@ -2569,6 +3134,27 @@ export class BoardRenderer {
       }
     }
 
+    // Polvo de tierra sutil (cancha de tierra en tiros fuertes)
+    for (let i = this.dustPuffs.length - 1; i >= 0; i--) {
+      const d = this.dustPuffs[i];
+      d.mesh.position.x += d.vx * fxDt;
+      d.mesh.position.y += d.vy * fxDt;
+      d.mesh.position.z += d.vz * fxDt;
+      d.vx *= Math.exp(-3.8 * fxDt);
+      d.vz *= Math.exp(-3.8 * fxDt);
+      d.vy *= Math.exp(-2.8 * fxDt);
+      d.life -= fxDt;
+      const frac = Math.max(0, d.life / d.maxLife);
+      const grow = 1.65 - frac * 0.85;
+      d.mesh.scale.setScalar(grow);
+      d.mat.opacity = d.startOpacity * frac * frac;
+      if (d.life <= 0) {
+        this.effectsGroup.remove(d.mesh);
+        d.mat.dispose();
+        this.dustPuffs.splice(i, 1);
+      }
+    }
+
     // Ondas metálicas 3D
     for (let i = this.impactRings.length - 1; i >= 0; i--) {
       const r = this.impactRings[i];
@@ -2739,6 +3325,7 @@ export class BoardRenderer {
     if (this.currentMarbleStyle !== resolvedStyle) {
       this.ballMesh.material = this.marbleMaterials[resolvedStyle];
       this.currentMarbleStyle = resolvedStyle;
+      this._applyBallDirtTint();
     }
 
     const dx = (ballVis.x - this.lastVisBallX) * S;
@@ -2748,6 +3335,12 @@ export class BoardRenderer {
       this._rollAxis.set(dz / moveDist, 0, -dx / moveDist);
       this._rollQuat.setFromAxisAngle(this._rollAxis, moveDist / BALL_R);
       this.ballMesh.quaternion.premultiply(this._rollQuat);
+
+      // En cancha de tierra, la pelota adquiere progresivamente un ligero tinte terroso al rodar
+      if (!snap && FIELD_CONFIGS[this.fieldType]?.hasDirtTint && this.ballDirtLevel < 1) {
+        this.ballDirtLevel = Math.min(1, this.ballDirtLevel + moveDist * 0.065);
+        this._applyBallDirtTint();
+      }
     }
     this.lastVisBallX = ballVis.x;
     this.lastVisBallY = ballVis.y;

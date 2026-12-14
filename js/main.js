@@ -8,21 +8,22 @@
 
 import {
   BOARD,
+  FIELD_CONFIGS,
   FIXED_DT,
   FORMATIONS,
   PhysicsWorld,
   generateBoardSeed,
   speedToDisplayKmh
-} from "./physics.js?v=24";
+} from "./physics.js?v=25";
 import {
   BoardRenderer,
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=24";
-import { SoundEngine } from "./audio.js?v=24";
+} from "./renderer.js?v=25";
+import { SoundEngine } from "./audio.js?v=25";
 import { HumanAI } from "./ai.js?v=16";
-import { OnlineMultiplayer } from "./multiplayer.js?v=22";
+import { OnlineMultiplayer } from "./multiplayer.js?v=25";
 
 const PREFS_KEY = "futbol_clavos_prefs_v4";
 const TIMED_MATCH_SECONDS = 180; // 3 minutos
@@ -42,6 +43,7 @@ const DEFAULT_PREFS = {
   matchType: "goals", // 'goals' | 'time'
   goalLimit: 5, // 3 | 5 | 7
   formation: "classic", // 'classic' | 'defensive' | 'open'
+  fieldType: "classic", // 'classic' | 'dirt' | 'concrete' | 'parquet' | 'turf'
   marbleStyle: "classic-soccer", // 'classic-soccer' | 'cat-eye' | 'chrome-steel' | 'glass-blue'
   aimGuide: "short", // 'full' | 'short' | 'none'
   viewMode: "3d" // '3d' | '2d'
@@ -93,6 +95,7 @@ class GameApp {
     this.ai = new HumanAI(this.prefs.aiDifficulty);
     this.multiplayer = new OnlineMultiplayer();
     this.world = new PhysicsWorld(this.prefs.formation);
+    this.world.setFieldType(this.prefs.fieldType);
 
     // Referencias DOM
     this.el = {
@@ -161,6 +164,7 @@ class GameApp {
       goalLimitGroup: document.getElementById("goal-limit-group"),
       settingRulesBlock: document.getElementById("setting-rules-block"),
       settingFormationBlock: document.getElementById("setting-formation-block"),
+      settingFieldBlock: document.getElementById("setting-field-block"),
       btnSettingsMute: document.getElementById("btn-settings-mute"),
       btnSettingsMusic: document.getElementById("btn-settings-music"),
       btnRestartMatch: document.getElementById("btn-restart-match"),
@@ -176,6 +180,7 @@ class GameApp {
     };
 
     this.renderer = new BoardRenderer(this.el.canvas, this.world);
+    this.renderer.setFieldType(this.prefs.fieldType);
     this.renderer.setViewMode(this.prefs.viewMode || "3d");
 
     // Estado de la partida
@@ -185,6 +190,7 @@ class GameApp {
     this.isAutoJoining = false;
     this.matchConfig = {
       formation: this.prefs.formation,
+      fieldType: this.prefs.fieldType,
       matchType: this.prefs.matchType,
       goalLimit: Number(this.prefs.goalLimit),
       aimGuide: this.prefs.aimGuide,
@@ -366,6 +372,7 @@ class GameApp {
       if (this.prefs.mode === "online") return;
       this.startMatch(this.prefs.mode, {
         formation: this.prefs.formation,
+        fieldType: this.prefs.fieldType,
         matchType: this.prefs.matchType,
         goalLimit: Number(this.prefs.goalLimit),
         aiDifficulty: this.prefs.aiDifficulty
@@ -381,6 +388,9 @@ class GameApp {
       this.el.settingRulesBlock.classList.toggle("hidden", isOnlineGuest);
       this.el.goalLimitGroup.classList.toggle("hidden", isOnlineGuest || this.prefs.matchType !== "goals");
       this.el.settingFormationBlock.classList.toggle("hidden", isOnlineGuest);
+      if (this.el.settingFieldBlock) {
+        this.el.settingFieldBlock.classList.toggle("hidden", isOnlineGuest);
+      }
       this.el.btnRestartMatch.classList.toggle("hidden", !inMatch);
       this.el.settingsModal.classList.remove("hidden");
     };
@@ -492,14 +502,17 @@ class GameApp {
       const freshSeed = generateBoardSeed();
       const nextCfg = {
         formation: this.prefs.formation,
+        fieldType: this.prefs.fieldType,
         matchType: this.prefs.matchType,
         goalLimit: Number(this.prefs.goalLimit),
         aiDifficulty: this.prefs.aiDifficulty,
         boardSeed: freshSeed
       };
       if (this.mode === "online") {
-        const rematchCfg = { ...this.matchConfig, boardSeed: freshSeed };
-        this.multiplayer.sendRematch(freshSeed).catch(() => {});
+        const nextField =
+          this.multiplayer.playerNum === 1 ? this.prefs.fieldType : this.matchConfig.fieldType;
+        const rematchCfg = { ...this.matchConfig, fieldType: nextField, boardSeed: freshSeed };
+        this.multiplayer.sendRematch(freshSeed, nextField).catch(() => {});
         this.startMatch(this.mode, rematchCfg);
       } else {
         this.startMatch(this.mode, nextCfg);
@@ -513,9 +526,15 @@ class GameApp {
     this.el.btnRematch.addEventListener("click", () => {
       this.el.summaryModal.classList.add("hidden");
       const freshSeed = generateBoardSeed();
-      const rematchCfg = { ...this.matchConfig, boardSeed: freshSeed };
+      const nextField =
+        this.mode === "online"
+          ? this.multiplayer.playerNum === 1
+            ? this.prefs.fieldType
+            : this.matchConfig.fieldType
+          : this.prefs.fieldType;
+      const rematchCfg = { ...this.matchConfig, fieldType: nextField, boardSeed: freshSeed };
       if (this.mode === "online") {
-        this.multiplayer.sendRematch(freshSeed).catch(() => {});
+        this.multiplayer.sendRematch(freshSeed, nextField).catch(() => {});
       }
       this.startMatch(this.mode, rematchCfg);
     });
@@ -580,6 +599,7 @@ class GameApp {
     this._syncSegmentedButtons("matchType", this.prefs.matchType);
     this._syncSegmentedButtons("goalLimit", this.prefs.goalLimit);
     this._syncSegmentedButtons("formation", this.prefs.formation);
+    this._syncSegmentedButtons("fieldType", this.prefs.fieldType);
     this._syncSegmentedButtons("marbleStyle", this.prefs.marbleStyle);
     this._syncSegmentedButtons("aimGuide", this.prefs.aimGuide);
 
@@ -608,6 +628,14 @@ class GameApp {
       // Actualizar vista previa de la cancha desenfocada en el menú
       this.world.setFormation(val);
       this.renderer.invalidateBoardCache();
+    } else if (setting === "fieldType") {
+      const safeField = FIELD_CONFIGS[val] ? val : "classic";
+      // Aplicar al instante en el menú o en partida offline (en online el anfitrión define al crear/revancha)
+      if (this.phase === "menu" || this.mode !== "online") {
+        this.matchConfig.fieldType = safeField;
+        this.world.setFieldType(safeField);
+        this.renderer.setFieldType(safeField);
+      }
     }
   }
 
@@ -762,9 +790,10 @@ class GameApp {
     this.el.btnCreateRoom.disabled = true;
 
     try {
-      // El anfitrión define y guarda las reglas actuales y la semilla única de tabla para la sala
+      // El anfitrión define y guarda las reglas actuales, tipo de cancha y semilla única para la sala
       const cfg = {
         formation: this.prefs.formation,
+        fieldType: this.prefs.fieldType,
         matchType: this.prefs.matchType,
         goalLimit: Number(this.prefs.goalLimit),
         aimGuide: this.prefs.aimGuide,
@@ -806,6 +835,7 @@ class GameApp {
         "online",
         {
           formation: config?.formation || "classic",
+          fieldType: roomData?.fieldType || config?.fieldType || "classic",
           matchType: config?.matchType || "goals",
           goalLimit: Number(config?.goalLimit || 5),
           aimGuide: config?.aimGuide || this.prefs.aimGuide,
@@ -835,6 +865,7 @@ class GameApp {
         if (this.phase === "menu") {
           this.startMatch("online", {
             formation: roomData.config?.formation || this.prefs.formation,
+            fieldType: roomData.fieldType || roomData.config?.fieldType || this.prefs.fieldType,
             matchType: roomData.config?.matchType || this.prefs.matchType,
             goalLimit: Number(roomData.config?.goalLimit || this.prefs.goalLimit),
             aimGuide: roomData.config?.aimGuide || this.prefs.aimGuide,
@@ -864,7 +895,8 @@ class GameApp {
       onRemoteRematch: (roomData) => {
         this.el.summaryModal.classList.add("hidden");
         const nextSeed = Number(roomData?.boardSeed || roomData?.config?.boardSeed || this.matchConfig.boardSeed || 1);
-        this.startMatch("online", { ...this.matchConfig, boardSeed: nextSeed });
+        const nextField = roomData?.fieldType || roomData?.config?.fieldType || this.matchConfig.fieldType || "classic";
+        this.startMatch("online", { ...this.matchConfig, fieldType: nextField, boardSeed: nextSeed });
         this.showToast("¡Revancha iniciada!", 2200);
       },
       onRoomClosed: () => {
@@ -979,6 +1011,9 @@ class GameApp {
     } else {
       this.ballReconcile.active = false;
       this.world.resetBall(st.ballX, st.ballY);
+      if (st.scoredBy !== 0) {
+        this.renderer.resetBallDirt();
+      }
     }
 
     this.nudgeUsedThisTurn = false;
@@ -995,8 +1030,17 @@ class GameApp {
         ? Number(config.boardSeed || initialRoomData?.boardSeed || initialRoomData?.config?.boardSeed || 1)
         : Number(config.boardSeed || generateBoardSeed());
 
+    const resolvedFieldType = FIELD_CONFIGS[config.fieldType]
+      ? config.fieldType
+      : FIELD_CONFIGS[initialRoomData?.fieldType]
+        ? initialRoomData.fieldType
+        : FIELD_CONFIGS[initialRoomData?.config?.fieldType]
+          ? initialRoomData.config.fieldType
+          : this.prefs.fieldType || "classic";
+
     this.matchConfig = {
       formation: FORMATIONS[config.formation] ? config.formation : "classic",
+      fieldType: resolvedFieldType,
       matchType: config.matchType === "time" ? "time" : "goals",
       goalLimit: Number(config.goalLimit || 5),
       aimGuide: ["full", "short", "none"].includes(config.aimGuide) ? config.aimGuide : this.prefs.aimGuide,
@@ -1009,10 +1053,13 @@ class GameApp {
     this.audio.stopRollingSound(true);
     this.audio.stopGoalCelebration(0.1);
     this.world.setFormation(this.matchConfig.formation);
+    this.world.setFieldType(this.matchConfig.fieldType);
     this.world.setBoardSeed(this.matchConfig.boardSeed);
     this.world.resetBall(BOARD.CENTER_X, BOARD.CENTER_Y);
     this.world.resetVibrations();
     this.renderer.clearEffects();
+    this.renderer.setFieldType(this.matchConfig.fieldType);
+    this.renderer.resetBallDirt();
     this.renderer.setPerspectiveFlip(this._isFlipped());
     this.renderer.invalidateBoardCache();
 
@@ -1089,8 +1136,11 @@ class GameApp {
     this.mode = this.prefs.mode;
     this.renderer.setPerspectiveFlip(false);
     this.world.setFormation(this.prefs.formation);
+    this.world.setFieldType(this.prefs.fieldType);
     this.world.resetBall(BOARD.CENTER_X, BOARD.CENTER_Y);
     this.world.resetVibrations();
+    this.renderer.setFieldType(this.prefs.fieldType);
+    this.renderer.resetBallDirt();
     this.renderer.invalidateBoardCache();
 
     this.el.app.classList.add("is-menu-open");
@@ -1491,6 +1541,9 @@ class GameApp {
           "paddle",
           0.4 + this.strike.power * 0.6
         );
+        if (this.strike.power >= 0.55) {
+          this.renderer.spawnDirtDust(this.strike.bx, this.strike.by, speed, 5);
+        }
 
         const st = this.stats[this.strike.shooter];
         if (st && speed > st.maxSpeed) {
@@ -1544,6 +1597,9 @@ class GameApp {
         if (this.replayStepCounter % 2 === 0) {
           const curSpeed = Math.hypot(this.world.ball.vx, this.world.ball.vy);
           this.renderer.recordBallTrail(this.world.ball.x, this.world.ball.y, curSpeed);
+          if (curSpeed > 560 && this.replayStepCounter % 6 === 0) {
+            this.renderer.spawnDirtDust(this.world.ball.x, this.world.ball.y, curSpeed, 1);
+          }
 
           const paddleSnap = this.strike.active ? this._getActivePaddleState() : null;
           this.replayBuffer.push(this.world.captureSnapshot(paddleSnap));
@@ -1564,9 +1620,9 @@ class GameApp {
         }
       }
 
-      // Actualizar sonido continuo y dinámico de bolita rodando sobre madera
+      // Actualizar sonido continuo y dinámico de bolita rodando según pelota y superficie
       const liveSpeed = Math.hypot(this.world.ball.vx, this.world.ball.vy);
-      this.audio.updateRollingSound(liveSpeed, this.prefs.marbleStyle);
+      this.audio.updateRollingSound(liveSpeed, this.prefs.marbleStyle, this.matchConfig.fieldType);
       return;
     }
 
@@ -1678,7 +1734,10 @@ class GameApp {
     const curSpeed = dt > 0.0001 ? Math.hypot(this.world.ball.x - prevX, this.world.ball.y - prevY) / dt : 0;
     this.renderer.recordBallTrail(this.world.ball.x, this.world.ball.y, curSpeed);
     if (!isInGoalCelebration) {
-      this.audio.updateRollingSound(curSpeed, this.prefs.marbleStyle);
+      this.audio.updateRollingSound(curSpeed, this.prefs.marbleStyle, this.matchConfig.fieldType);
+      if (curSpeed > 560 && Math.random() < 0.25) {
+        this.renderer.spawnDirtDust(this.world.ball.x, this.world.ball.y, curSpeed, 1);
+      }
     } else {
       this.audio.stopRollingSound(false);
     }
@@ -1941,12 +2000,13 @@ class GameApp {
       return;
     }
 
-    // Reinicio limpio al centro; saca quien recibió el gol
+    // Reinicio limpio al centro; saca quien recibió el gol (y limpia el polvo de tierra de la pelota)
     const nextTurn = scoredBy === 1 ? 2 : 1;
     this.currentTurn = nextTurn;
     this.nudgeUsedThisTurn = false;
     this.world.resetBall(BOARD.CENTER_X, BOARD.CENTER_Y);
     this.world.resetVibrations();
+    this.renderer.resetBallDirt();
     this.phase = "ready";
 
     if (!silentSkip && this.mode === "online") {

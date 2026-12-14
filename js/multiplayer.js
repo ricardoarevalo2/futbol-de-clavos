@@ -11,7 +11,7 @@
 import { firebaseConfig, isFirebaseConfigured } from "../firebase-config.js";
 
 const FIREBASE_VERSION = "10.12.5";
-export const APP_VERSION = "22";
+export const APP_VERSION = "25";
 
 export class OnlineMultiplayer {
   constructor() {
@@ -121,14 +121,17 @@ export class OnlineMultiplayer {
     this.roomRef = ref(this.db, `salas/${code}`);
 
     const boardSeed = Number(matchConfig.boardSeed) || Math.floor(1 + Math.random() * 999999);
+    const fieldType = matchConfig.fieldType || "classic";
 
     const initialData = {
       code,
       createdAt: Date.now(),
       status: "waiting",
       boardSeed,
+      fieldType,
       config: {
         formation: matchConfig.formation || "classic",
+        fieldType,
         matchType: matchConfig.matchType || "goals",
         goalLimit: Number(matchConfig.goalLimit || 5),
         aimGuide: matchConfig.aimGuide || "short",
@@ -400,9 +403,9 @@ export class OnlineMultiplayer {
   }
 
   /**
-   * Inicia una revancha sincronizada en la misma sala con una nueva `boardSeed` compartida.
+   * Inicia una revancha sincronizada en la misma sala con una nueva `boardSeed` y `fieldType` compartidos.
    */
-  async sendRematch(boardSeed = null) {
+  async sendRematch(boardSeed = null, fieldType = null) {
     if (!this.roomRef || !this.fbDb) return;
     const nextRematch = this.lastRematchSeq + 1;
     const nextSeed = Number(boardSeed) || Math.floor(1 + Math.random() * 999999);
@@ -410,7 +413,7 @@ export class OnlineMultiplayer {
     this.lastProcessedSeq = 0;
     this.lastProcessedFinalSeq = 0;
     const { update } = this.fbDb;
-    await update(this.roomRef, {
+    const payload = {
       turn: 1,
       actionSeq: 0,
       boardSeed: nextSeed,
@@ -421,7 +424,12 @@ export class OnlineMultiplayer {
       aim: { active: false, player: 0, angle: 0, power: 0 },
       lastAction: null,
       finalState: null
-    });
+    };
+    if (fieldType) {
+      payload.fieldType = fieldType;
+      payload["config/fieldType"] = fieldType;
+    }
+    await update(this.roomRef, payload);
   }
 
   leaveRoom() {

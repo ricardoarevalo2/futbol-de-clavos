@@ -13,6 +13,8 @@
  * - Incluye un toque de madera PCM generado en memoria vía <audio> al activar el sonido.
  */
 
+import { FIELD_CONFIGS } from "./physics.js?v=25";
+
 const MUTE_STORAGE_KEY = "futbol_clavos_muted";
 const MUSIC_MUTE_STORAGE_KEY = "futbol_clavos_music_muted";
 const MUSIC_SRC = "./audio/musica.mp3";
@@ -861,12 +863,13 @@ export class SoundEngine {
   }
 
   /**
-   * Actualiza en tiempo real el sonido sutil y orgánico de rodadura sobre madera:
-   * curva no lineal (speedNorm^1.85) acoplada a la física y LFO de veta proporcional a la velocidad.
+   * Actualiza en tiempo real el sonido sutil y orgánico de rodadura sobre la cancha activa:
+   * curva generosa acoplada a la velocidad, LFO de veta y perfil tímbrico por pelota y superficie.
    * @param {number} speed velocidad lógica actual (px/s)
    * @param {string} marbleStyle 'classic-soccer' | 'cat-eye' | 'chrome-steel' | 'glass-blue'
+   * @param {string} fieldType 'classic' | 'dirt' | 'concrete' | 'parquet' | 'turf'
    */
-  updateRollingSound(speed = 0, marbleStyle = "classic-soccer") {
+  updateRollingSound(speed = 0, marbleStyle = "classic-soccer", fieldType = "classic") {
     if (this.muted || (typeof document !== "undefined" && document.hidden)) {
       if (this.rollingNodes) this.stopRollingSound(true);
       return;
@@ -886,8 +889,9 @@ export class SoundEngine {
 
     const now = this.ctx.currentTime;
     const speedNorm = Math.max(0, Math.min(1, (speed - minAudibleSpeed) / 1280));
+    const surfaceAudio = (FIELD_CONFIGS[fieldType] || FIELD_CONFIGS.classic).audio;
 
-    // Perfil cálido y seco en medios de madera (350–950 Hz, highpass 220 Hz) con matiz sutil por pelota
+    // Perfil cálido y seco en medios de madera (350–950 Hz, highpass 220 Hz) con matiz por pelota y cancha
     let profile;
     if (marbleStyle === "cat-eye" || marbleStyle === "glass-blue" || marbleStyle === "classic-marble") {
       profile = { bpBase: 430, bpSpan: 520, lpBase: 1080, lpSpan: 440, q: 2.55, gainScale: 1.0 };
@@ -897,21 +901,27 @@ export class SoundEngine {
       profile = { bpBase: 350, bpSpan: 450, lpBase: 900, lpSpan: 340, q: 2.05, gainScale: 0.9 };
     }
 
-    // Ganancia calibrada (~2.8x vs v23) con curva generosa (speedNorm^0.95) y caída limpia al frenar:
-    // audible con claridad en parlante de celular/Mac durante todo el tramo rápido, medio y lento
+    // Ganancia calibrada con curva generosa (speedNorm^0.95) y caída limpia al frenar
     const tailGate = Math.min(1, (speed - minAudibleSpeed) / 22);
-    const targetGain = Math.pow(speedNorm, 0.95) * tailGate * 0.19 * profile.gainScale;
-    const targetBp = profile.bpBase + Math.pow(speedNorm, 0.85) * profile.bpSpan;
-    const targetLp = profile.lpBase + speedNorm * profile.lpSpan;
-    // Frecuencia del LFO de veta acoplada directamente a la velocidad real de rodamiento
-    const targetLfoHz = 2.2 + speedNorm * 22.0;
+    const targetGain =
+      Math.pow(speedNorm, 0.95) * tailGate * 0.19 * profile.gainScale * surfaceAudio.gainMult;
+    const targetBp = Math.max(
+      240,
+      Math.min(1800, (profile.bpBase + Math.pow(speedNorm, 0.85) * profile.bpSpan) * surfaceAudio.bpMult)
+    );
+    const targetLp = Math.max(
+      520,
+      Math.min(2400, (profile.lpBase + speedNorm * profile.lpSpan) * surfaceAudio.lpMult)
+    );
+    const targetQ = Math.max(1.2, Math.min(3.6, profile.q * surfaceAudio.qMult));
+    const targetLfoHz = (2.2 + speedNorm * 22.0) * surfaceAudio.lfoMult;
 
-    nodes.woodBand.Q.setTargetAtTime(profile.q, now, 0.06);
+    nodes.woodBand.Q.setTargetAtTime(targetQ, now, 0.06);
     nodes.woodBand.frequency.setTargetAtTime(targetBp, now, 0.035);
     nodes.lowpass.frequency.setTargetAtTime(targetLp, now, 0.04);
     nodes.grainLfo.frequency.setTargetAtTime(targetLfoHz, now, 0.04);
     nodes.grainAmpDepth.gain.setTargetAtTime(0.16 + speedNorm * 0.14, now, 0.05);
-    nodes.grainFreqDepth.gain.setTargetAtTime(22 + speedNorm * 58, now, 0.05);
+    nodes.grainFreqDepth.gain.setTargetAtTime((22 + speedNorm * 58) * surfaceAudio.bpMult, now, 0.05);
     nodes.gain.gain.setTargetAtTime(targetGain, now, 0.035);
   }
 

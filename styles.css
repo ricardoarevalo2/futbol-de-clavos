@@ -589,6 +589,98 @@ body {
   box-shadow: 0 2px 5px rgba(10, 6, 3, 0.32);
 }
 
+/* Selector visual de 5 Canchas / Superficies dentro de Ajustes */
+.field-picker {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+}
+
+.field-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 3px 6px;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.field-btn.is-active {
+  border-color: rgba(217, 107, 39, 0.65);
+  box-shadow:
+    inset 0 0 0 1px rgba(217, 107, 39, 0.35),
+    0 2px 6px rgba(10, 6, 3, 0.36);
+}
+
+.field-btn__label {
+  font-size: 0.66rem;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.field-swatch {
+  width: 24px;
+  height: 16px;
+  border-radius: 5px;
+  border: 1.5px solid rgba(245, 238, 219, 0.35);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28);
+  flex-shrink: 0;
+}
+
+.field-btn.is-active .field-swatch {
+  border-color: rgba(42, 30, 23, 0.45);
+}
+
+.field-swatch--classic {
+  background:
+    linear-gradient(90deg, transparent 46%, rgba(252, 248, 236, 0.72) 48%, rgba(252, 248, 236, 0.72) 52%, transparent 54%),
+    linear-gradient(135deg, #4d6e34 0%, #344f22 100%);
+}
+
+.field-swatch--dirt {
+  background:
+    linear-gradient(90deg, transparent 46%, rgba(248, 240, 224, 0.65) 48%, rgba(248, 240, 224, 0.65) 52%, transparent 54%),
+    radial-gradient(circle at 30% 35%, #c98f5a 0%, #9b6336 65%, #7c4b27 100%);
+}
+
+.field-swatch--concrete {
+  background:
+    linear-gradient(135deg, transparent 36%, rgba(224, 174, 48, 0.72) 38%, rgba(224, 174, 48, 0.72) 43%, transparent 45%),
+    linear-gradient(90deg, transparent 46%, rgba(246, 248, 250, 0.8) 48%, rgba(246, 248, 250, 0.8) 52%, transparent 54%),
+    linear-gradient(135deg, #868b90 0%, #5f6469 100%);
+}
+
+.field-swatch--parquet {
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(218, 162, 94, 0.96) 0px,
+      rgba(218, 162, 94, 0.96) 4px,
+      rgba(176, 114, 52, 0.96) 4px,
+      rgba(176, 114, 52, 0.96) 5px,
+      rgba(202, 142, 76, 0.96) 5px,
+      rgba(202, 142, 76, 0.96) 9px
+    );
+}
+
+.field-swatch--turf {
+  background:
+    repeating-linear-gradient(
+      90deg,
+      #2b7b35 0px,
+      #2b7b35 6px,
+      #206328 6px,
+      #206328 12px
+    );
+}
+
 /* Panel Online integrado dentro de .menu-card */
 .online-box {
   padding-top: 10px;
