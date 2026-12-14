@@ -11,7 +11,7 @@
 import { firebaseConfig, isFirebaseConfigured } from "../firebase-config.js";
 
 const FIREBASE_VERSION = "10.12.5";
-export const APP_VERSION = "49";
+export const APP_VERSION = "62";
 
 export class OnlineMultiplayer {
   constructor() {
@@ -23,6 +23,8 @@ export class OnlineMultiplayer {
     this.playerNum = 0; // 1 o 2
     this.roomRef = null;
     this.unsubscribe = null;
+    this.unsubscribeConnected = null;
+    this._lastOpponentConnected = null;
 
     this.lastProcessedSeq = 0;
     this.lastProcessedFinalSeq = 0;
@@ -153,6 +155,7 @@ export class OnlineMultiplayer {
     await set(this.roomRef, initialData);
     onDisconnect(ref(this.db, `salas/${code}/players/p1/connected`)).set(false);
     onDisconnect(ref(this.db, `salas/${code}/aim`)).set({ active: false, player: 0, angle: 0, power: 0 });
+    this._bindPresence();
     this._subscribe();
 
     return code;
@@ -198,15 +201,41 @@ export class OnlineMultiplayer {
 
     onDisconnect(ref(this.db, `salas/${code}/players/p2/connected`)).set(false);
     onDisconnect(ref(this.db, `salas/${code}/aim`)).set({ active: false, player: 0, angle: 0, power: 0 });
+    this._bindPresence();
     this._subscribe();
 
     return { code, config: data.config, roomData: data };
+  }
+
+  /**
+   * Mantiene la presencia local sincronizada ante micro-suspensiones de red en iOS/móviles:
+   * al reconectarse el socket de Firebase (.info/connected), re-arma onDisconnect y restaura connected=true.
+   */
+  _bindPresence() {
+    if (!this.db || !this.fbDb || !this.roomCode || !this.playerNum) return;
+    if (this.unsubscribeConnected) {
+      this.unsubscribeConnected();
+      this.unsubscribeConnected = null;
+    }
+    const { ref, onValue, set, onDisconnect } = this.fbDb;
+    const myKey = this.playerNum === 1 ? "p1" : "p2";
+    const myConnRef = ref(this.db, `salas/${this.roomCode}/players/${myKey}/connected`);
+    const aimRef = ref(this.db, `salas/${this.roomCode}/aim`);
+    const infoRef = ref(this.db, ".info/connected");
+
+    this.unsubscribeConnected = onValue(infoRef, (snap) => {
+      if (!snap.val() || !this.roomCode) return;
+      onDisconnect(myConnRef).set(false);
+      onDisconnect(aimRef).set({ active: false, player: 0, angle: 0, power: 0 });
+      set(myConnRef, true).catch(() => {});
+    });
   }
 
   _subscribe() {
     if (!this.roomRef || !this.fbDb) return;
     const { onValue } = this.fbDb;
     let startedNotified = false;
+    this._lastOpponentConnected = null;
 
     this.unsubscribe = onValue(this.roomRef, (snap) => {
       if (!snap.exists()) {
@@ -219,17 +248,21 @@ export class OnlineMultiplayer {
       // Notificar inicio cuando ambos están conectados
       if (!startedNotified && data.status === "playing" && data.players?.p1?.connected && data.players?.p2?.connected) {
         startedNotified = true;
+        this._lastOpponentConnected = true;
         if (this.callbacks.onMatchReady) {
           this.callbacks.onMatchReady(data);
         }
       }
 
-      // Detectar desconexión del rival durante el partido
+      // Notificar cambios reales de presencia del rival (solo en transiciones, nunca en cada acción/apuntado)
       if (startedNotified) {
         const opponentKey = this.playerNum === 1 ? "p2" : "p1";
         const oppConnected = Boolean(data.players?.[opponentKey]?.connected);
-        if (this.callbacks.onOpponentStatus) {
-          this.callbacks.onOpponentStatus(oppConnected);
+        if (oppConnected !== this._lastOpponentConnected) {
+          this._lastOpponentConnected = oppConnected;
+          if (this.callbacks.onOpponentStatus) {
+            this.callbacks.onOpponentStatus(oppConnected);
+          }
         }
       }
 
@@ -439,6 +472,11 @@ export class OnlineMultiplayer {
     }
     this._pendingAimPayload = null;
     this._lastRemoteAimKey = "";
+    this._lastOpponentConnected = null;
+    if (this.unsubscribeConnected) {
+      this.unsubscribeConnected();
+      this.unsubscribeConnected = null;
+    }
     if (this.unsubscribe) {
       this.unsubscribe();
       this.unsubscribe = null;

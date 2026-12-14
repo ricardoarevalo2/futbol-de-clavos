@@ -22,7 +22,7 @@ import {
 } from "./renderer.js?v=60";
 import { SoundEngine } from "./audio.js?v=26";
 import { HumanAI } from "./ai.js?v=16";
-import { OnlineMultiplayer } from "./multiplayer.js?v=49";
+import { OnlineMultiplayer } from "./multiplayer.js?v=62";
 
 const PREFS_KEY = "futbol_clavos_prefs_v4";
 const TIMED_MATCH_SECONDS = 180; // 3 minutos
@@ -35,6 +35,7 @@ const REPLAY_TRANSITION_SECONDS = 0.3;
 const REPLAY_SECONDS = 2.5;
 const REPLAY_MAX_FRAMES = Math.round(REPLAY_SECONDS * 60) + 24;
 const REPLAY_SPEED = 0.34;
+const OPPONENT_DISCONNECT_GRACE_MS = 8000;
 
 const DEFAULT_PREFS = {
   mode: "ai", // 'ai' | 'local' | 'online'
@@ -294,6 +295,8 @@ class GameApp {
     this.onlineSeq = 0;
     this.pendingRemoteFinalState = null;
     this.toastTimer = null;
+    this.disconnectGraceTimer = null;
+    this.hasShownDisconnectNotice = false;
 
     // Bucle principal (bajo demanda en menú para ahorrar GPU/batería) y control de orientación horizontal en móvil
     this.lastFrameTs = 0;
@@ -480,6 +483,7 @@ class GameApp {
     });
 
     this.el.btnCancelRoom.addEventListener("click", () => {
+      this._clearDisconnectGraceState();
       this.multiplayer.leaveRoom();
       this._clearRoomQueryParam();
       this._updateOnlinePanel();
@@ -975,11 +979,31 @@ class GameApp {
         }
       },
       onOpponentStatus: (connected) => {
-        if (this.phase !== "menu" && this.phase !== "finished") {
-          if (!connected) {
-            this.showToast("Tu rival se desconectó temporalmente...", 4000);
-          } else {
-            this.showToast("Rival reconectado.", 2000);
+        if (this.mode !== "online" || this.phase === "menu" || this.phase === "finished") {
+          this._clearDisconnectGraceState();
+          return;
+        }
+        if (!connected) {
+          // Período de gracia de 8 s antes de avisar desconexión (evita falsos positivos en iOS/móviles)
+          if (!this.hasShownDisconnectNotice && !this.disconnectGraceTimer) {
+            this.disconnectGraceTimer = setTimeout(() => {
+              this.disconnectGraceTimer = null;
+              if (this.mode === "online" && this.phase !== "menu" && this.phase !== "finished") {
+                this.hasShownDisconnectNotice = true;
+                this.showToast("Tu rival se desconectó temporalmente...", 4000);
+              }
+            }, OPPONENT_DISCONNECT_GRACE_MS);
+          }
+        } else {
+          // Si reconecta antes de los 8 s, cancelar silenciosamente sin mostrar ningún aviso
+          if (this.disconnectGraceTimer) {
+            clearTimeout(this.disconnectGraceTimer);
+            this.disconnectGraceTimer = null;
+          }
+          // Mostrar aviso de reconexión únicamente si el usuario llegó a ver el aviso de desconexión
+          if (this.hasShownDisconnectNotice) {
+            this.hasShownDisconnectNotice = false;
+            this.showToast("Tu rival se reconectó.", 2200);
           }
         }
       },
@@ -1000,6 +1024,7 @@ class GameApp {
         this.showToast("¡Revancha iniciada!", 2200);
       },
       onRoomClosed: () => {
+        this._clearDisconnectGraceState();
         if (this.mode === "online" && this.phase !== "menu") {
           this.showToast("La sala fue cerrada.");
           this.returnToMenu();
@@ -1149,6 +1174,7 @@ class GameApp {
     };
 
     this._cancelPendingConfettiTimer();
+    this._clearDisconnectGraceState();
     this.ai.setDifficulty(this.matchConfig.aiDifficulty);
     this.audio.stopRollingSound(true);
     this.audio.stopGoalCelebration(0.1);
@@ -1227,6 +1253,7 @@ class GameApp {
   returnToMenu() {
     this._cancelAim();
     this._cancelPendingConfettiTimer();
+    this._clearDisconnectGraceState();
     this.audio.stopRollingSound(true);
     this.audio.stopGoalCelebration(0.15);
     this.renderer.clearEffects();
@@ -2226,6 +2253,7 @@ class GameApp {
   _enterFinishedState() {
     this.phase = "finished";
     this._cancelAim();
+    this._clearDisconnectGraceState();
     this.audio.stopRollingSound(true);
     this._updateHUD();
 
@@ -2496,6 +2524,14 @@ class GameApp {
       const rem = sec % 60;
       this.el.hudTimer.textContent = `${String(mins).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
     }
+  }
+
+  _clearDisconnectGraceState() {
+    if (this.disconnectGraceTimer) {
+      clearTimeout(this.disconnectGraceTimer);
+      this.disconnectGraceTimer = null;
+    }
+    this.hasShownDisconnectNotice = false;
   }
 
   showToast(message, durationMs = 2600) {
