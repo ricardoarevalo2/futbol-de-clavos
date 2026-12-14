@@ -89,6 +89,8 @@ export class SoundEngine {
     this.noiseBuffer = null;
     this.crowdNoiseBuffer = null;
     this.applauseBuffer = null;
+    this.rollingNoiseBuffer = null;
+    this.rollingNodes = null;
     this.activeGoalNodes = null;
     this.muted = this._loadMutePref();
 
@@ -198,9 +200,11 @@ export class SoundEngine {
   }
 
   /**
-   * Detiene y desconecta de forma inmediata cualquier sonido continuo en curso (aplausos/estadio).
+   * Detiene y desconecta de forma inmediata cualquier sonido continuo en curso (rodadura y aplausos/estadio).
    */
   stopAllContinuousSoundsImmediate() {
+    this.stopRollingSound(true);
+
     const nodes = this.activeGoalNodes;
     this.activeGoalNodes = null;
     if (!nodes) return;
@@ -526,6 +530,7 @@ export class SoundEngine {
     }
 
     if (this.muted) {
+      this.stopRollingSound(true);
       this.stopGoalCelebration(0.06);
       if (this.keepAliveAudio && !this.keepAliveAudio.paused) {
         this.keepAliveAudio.pause();
@@ -635,6 +640,7 @@ export class SoundEngine {
       this.noiseBuffer = this._createNoiseBuffer(0.35);
       this.crowdNoiseBuffer = this._createPinkNoiseBuffer(4.0);
       this.applauseBuffer = this._createApplauseBuffer(4.0);
+      this.rollingNoiseBuffer = this._createWoodRollingBuffer(3.5);
     }
 
     // 4. Reanudar si estaba suspendido o interrumpido + pulso silencioso para despertar CoreAudio
@@ -735,6 +741,170 @@ export class SoundEngine {
   }
 
   /**
+   * Ruido rosa/marrón cálido con micro-modulación orgánica de veta para simular la pelota rodando sobre madera.
+   */
+  _createWoodRollingBuffer(durationSec) {
+    const sampleRate = this.ctx.sampleRate;
+    const length = Math.floor(sampleRate * durationSec);
+    const buffer = this.ctx.createBuffer(1, length, sampleRate);
+    const data = buffer.getChannelData(0);
+    let brown = 0;
+    let b0 = 0, b1 = 0, b2 = 0;
+    for (let i = 0; i < length; i++) {
+      const white = Math.random() * 2 - 1;
+      // Mezcla cálida marrón + rosa con micro-ondulación de veta de madera
+      brown = (brown + 0.045 * white) / 1.045;
+      b0 = 0.996 * b0 + white * 0.05;
+      b1 = 0.975 * b1 + white * 0.09;
+      b2 = 0.89 * b2 + white * 0.18;
+      const t = i / sampleRate;
+      const grainMod = 0.86 + 0.14 * Math.sin(t * Math.PI * 2 * 7.5 + Math.sin(t * 19) * 0.8);
+      data[i] = (brown * 2.1 + (b0 + b1 + b2) * 0.45) * grainMod;
+    }
+    // Enlace circular suave para evitar clics en el loop
+    const fadeLen = Math.min(400, Math.floor(length * 0.02));
+    for (let i = 0; i < fadeLen; i++) {
+      const w = i / fadeLen;
+      data[i] *= w;
+      data[length - 1 - i] *= w;
+    }
+    return buffer;
+  }
+
+  _ensureRollingSynth() {
+    if (this.rollingNodes || !this.ctx || !this.masterGain || !this.rollingNoiseBuffer) return this.rollingNodes;
+    if (this.ctx.state !== "running") return null;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.rollingNoiseBuffer;
+    src.loop = true;
+
+    const bandpass = this.ctx.createBiquadFilter();
+    bandpass.type = "bandpass";
+    bandpass.frequency.value = 260;
+    bandpass.Q.value = 1.7;
+
+    const lowpass = this.ctx.createBiquadFilter();
+    lowpass.type = "lowpass";
+    lowpass.frequency.value = 780;
+    lowpass.Q.value = 0.7;
+
+    // Micro-modulación suave imitando la veta de la madera bajo la bolita
+    const grainLfo = this.ctx.createOscillator();
+    const grainDepth = this.ctx.createGain();
+    grainLfo.type = "sine";
+    grainLfo.frequency.value = 6.5;
+    grainDepth.gain.value = 28;
+    grainLfo.connect(grainDepth);
+    grainDepth.connect(bandpass.frequency);
+
+    const gain = this.ctx.createGain();
+    gain.gain.value = 0;
+
+    src.connect(bandpass);
+    bandpass.connect(lowpass);
+    lowpass.connect(gain);
+    gain.connect(this.masterGain);
+
+    const now = this.ctx.currentTime;
+    src.start(now);
+    grainLfo.start(now);
+
+    this.rollingNodes = { src, bandpass, lowpass, grainLfo, grainDepth, gain };
+    return this.rollingNodes;
+  }
+
+  /**
+   * Actualiza en tiempo real el sonido sutil de rodadura sobre madera según velocidad y tipo de pelota.
+   * @param {number} speed velocidad lógica actual (px/s)
+   * @param {string} marbleStyle 'classic-soccer' | 'cat-eye' | 'chrome-steel' | 'glass-blue'
+   */
+  updateRollingSound(speed = 0, marbleStyle = "classic-soccer") {
+    if (this.muted || (typeof document !== "undefined" && document.hidden)) {
+      if (this.rollingNodes) this.stopRollingSound(true);
+      return;
+    }
+
+    const minAudibleSpeed = 14;
+    if (!Number.isFinite(speed) || speed <= minAudibleSpeed) {
+      if (this.rollingNodes && this.ctx) {
+        const now = this.ctx.currentTime;
+        this.rollingNodes.gain.gain.setTargetAtTime(0, now, 0.04);
+      }
+      return;
+    }
+
+    const nodes = this._ensureRollingSynth();
+    if (!nodes || !this.ctx || this.ctx.state !== "running") return;
+
+    const now = this.ctx.currentTime;
+    const s = Math.max(0, Math.min(1, (speed - minAudibleSpeed) / 1180));
+
+    // Perfil tímbrico sutil según material de pelota
+    let profile;
+    if (marbleStyle === "cat-eye" || marbleStyle === "glass-blue" || marbleStyle === "classic-marble") {
+      // Vidrio / canica: toque ligeramente más cristalino y nítido
+      profile = { bpBase: 300, bpSpan: 470, lpBase: 920, lpSpan: 1320, q: 2.05, gainScale: 0.9 };
+    } else if (marbleStyle === "chrome-steel") {
+      // Acero: ligeramente más pesado y resonante en graves sobre la madera
+      profile = { bpBase: 168, bpSpan: 310, lpBase: 670, lpSpan: 940, q: 2.25, gainScale: 1.06 };
+    } else {
+      // Pelota clásica: más sorda y cálida (cuero sobre madera)
+      profile = { bpBase: 195, bpSpan: 285, lpBase: 550, lpSpan: 720, q: 1.55, gainScale: 0.78 };
+    }
+
+    // Ganancia sutil que cae a 0 limpiamente al frenar
+    const tailGate = Math.min(1, (speed - minAudibleSpeed) / 48);
+    const targetGain = Math.pow(s, 0.72) * tailGate * 0.14 * profile.gainScale;
+    const targetBp = profile.bpBase + Math.pow(s, 0.85) * profile.bpSpan;
+    const targetLp = profile.lpBase + Math.pow(s, 0.9) * profile.lpSpan;
+    const targetLfoHz = 3.6 + s * 13.5;
+
+    nodes.bandpass.Q.setTargetAtTime(profile.q, now, 0.06);
+    nodes.bandpass.frequency.setTargetAtTime(targetBp, now, 0.035);
+    nodes.lowpass.frequency.setTargetAtTime(targetLp, now, 0.035);
+    nodes.grainLfo.frequency.setTargetAtTime(targetLfoHz, now, 0.05);
+    nodes.grainDepth.gain.setTargetAtTime(16 + s * 30, now, 0.05);
+    nodes.gain.gain.setTargetAtTime(targetGain, now, 0.032);
+  }
+
+  /**
+   * Silencia o detiene inmediatamente el sonido continuo de rodadura.
+   */
+  stopRollingSound(immediate = false) {
+    const nodes = this.rollingNodes;
+    if (!nodes) return;
+
+    if (immediate) {
+      this.rollingNodes = null;
+      try {
+        if (this.ctx) {
+          const now = this.ctx.currentTime;
+          nodes.gain.gain.cancelScheduledValues(now);
+          nodes.gain.gain.setValueAtTime(0, now);
+          try {
+            nodes.src.stop(now);
+          } catch {
+            // Ya detenido
+          }
+          try {
+            nodes.grainLfo.stop(now);
+          } catch {
+            // Ya detenido
+          }
+        }
+        nodes.gain.disconnect();
+      } catch {
+        // Ignorar
+      }
+    } else if (this.ctx) {
+      const now = this.ctx.currentTime;
+      nodes.gain.gain.cancelScheduledValues(now);
+      nodes.gain.gain.setTargetAtTime(0, now, 0.03);
+    }
+  }
+
+  /**
    * Ejecuta la síntesis solo cuando AudioContext está en estado "running"
    * (evita programar nodos en t=0 sobre un contexto suspendido en iOS).
    */
@@ -758,90 +928,98 @@ export class SoundEngine {
   }
 
   /**
-   * Golpe seco de paletita de madera contra la polca:
-   * Capa 1: golpe grave seco filtrado ("thump") + Capa 2: chasquido corto de madera,
-   * con leve variación aleatoria de tono y escalado por potencia.
+   * Golpe de palito de madera contra la pelota:
+   * Diferencia claramente el toque suave (pase corto cálido/redondo) del remate fuerte (golpe seco y brillante),
+   * con micro-variación aleatoria de tono (±4%) y timbre en cada golpe.
    * @param {number} power 0..1
    */
   playPaddleHit(power = 0.6) {
     this._withRunningContext((t) => {
-      const p = Math.max(0.14, Math.min(1, power));
-      const pitchVar = 0.93 + Math.random() * 0.14;
+      const p = Math.max(0.08, Math.min(1, power));
+      const pitchVar = 0.96 + Math.random() * 0.08; // ±4%
+      const timbreVar = 0.92 + Math.random() * 0.16;
+      const isHard = Math.pow(p, 1.35);
 
-      // Capa 1: Thump grave filtrado de madera
+      // Capa 1: Cuerpo grave de madera ("thump" suave en pases cortos, más seco y punzante en remates)
       const thumpOsc = this.ctx.createOscillator();
       const thumpFilter = this.ctx.createBiquadFilter();
       const thumpGain = this.ctx.createGain();
 
       thumpOsc.type = "triangle";
-      thumpOsc.frequency.setValueAtTime((185 + p * 75) * pitchVar, t);
-      thumpOsc.frequency.exponentialRampToValueAtTime(68 * pitchVar, t + 0.068);
+      thumpOsc.frequency.setValueAtTime((165 + isHard * 115) * pitchVar, t);
+      thumpOsc.frequency.exponentialRampToValueAtTime((72 - isHard * 10) * pitchVar, t + (0.082 - isHard * 0.022));
 
       thumpFilter.type = "lowpass";
-      thumpFilter.frequency.setValueAtTime(420 + p * 260, t);
-      thumpFilter.Q.value = 1.4;
+      thumpFilter.frequency.setValueAtTime((280 + isHard * 640) * timbreVar, t);
+      thumpFilter.Q.value = 1.1 + isHard * 0.9;
 
+      const attack = 0.0055 - isHard * 0.0038;
+      const decay = 0.085 - isHard * 0.014;
       thumpGain.gain.setValueAtTime(0.001, t);
-      thumpGain.gain.linearRampToValueAtTime(0.42 + p * 0.44, t + 0.003);
-      thumpGain.gain.exponentialRampToValueAtTime(0.0008, t + 0.078);
+      thumpGain.gain.linearRampToValueAtTime(0.28 + p * 0.56, t + attack);
+      thumpGain.gain.exponentialRampToValueAtTime(0.0008, t + decay);
 
       thumpOsc.connect(thumpFilter);
       thumpFilter.connect(thumpGain);
       thumpGain.connect(this.masterGain);
       thumpOsc.start(t);
-      thumpOsc.stop(t + 0.085);
+      thumpOsc.stop(t + decay + 0.01);
 
-      // Capa 2: Resonancia media de tabla + chasquido corto de madera seca
+      // Capa 2: Resonancia de madera del palito (más marcada y aguda en remates fuertes)
       const knockOsc = this.ctx.createOscillator();
       const knockGain = this.ctx.createGain();
       knockOsc.type = "sine";
-      knockOsc.frequency.setValueAtTime((540 + p * 150) * pitchVar, t);
-      knockOsc.frequency.exponentialRampToValueAtTime(240 * pitchVar, t + 0.032);
+      knockOsc.frequency.setValueAtTime((460 + isHard * 290) * pitchVar, t);
+      knockOsc.frequency.exponentialRampToValueAtTime(215 * pitchVar, t + 0.032);
       knockGain.gain.setValueAtTime(0.001, t);
-      knockGain.gain.linearRampToValueAtTime(0.18 + p * 0.22, t + 0.002);
+      knockGain.gain.linearRampToValueAtTime(0.09 + isHard * 0.3, t + 0.002);
       knockGain.gain.exponentialRampToValueAtTime(0.0008, t + 0.036);
       knockOsc.connect(knockGain);
       knockGain.connect(this.masterGain);
       knockOsc.start(t);
       knockOsc.stop(t + 0.042);
 
+      // Capa 3: Chasquido seco de impacto (casi ausente en toques suaves, crujiente y seco en remates)
       if (this.noiseBuffer) {
         const noise = this.ctx.createBufferSource();
         noise.buffer = this.noiseBuffer;
 
         const filter = this.ctx.createBiquadFilter();
         filter.type = "bandpass";
-        filter.frequency.setValueAtTime((1250 + p * 480) * pitchVar, t);
-        filter.Q.value = 2.4;
+        filter.frequency.setValueAtTime((920 + isHard * 1250) * pitchVar * timbreVar, t);
+        filter.Q.value = 1.8 + isHard * 1.4;
 
         const nGain = this.ctx.createGain();
-        nGain.gain.setValueAtTime(0.28 + p * 0.34, t);
-        nGain.gain.exponentialRampToValueAtTime(0.001, t + 0.024);
+        const snapAmp = 0.09 + isHard * 0.56;
+        nGain.gain.setValueAtTime(snapAmp, t);
+        nGain.gain.exponentialRampToValueAtTime(0.001, t + (0.015 + isHard * 0.013));
 
         noise.connect(filter);
         filter.connect(nGain);
         nGain.connect(this.masterGain);
 
         noise.start(t);
-        noise.stop(t + 0.03);
+        noise.stop(t + 0.032);
       }
     });
   }
 
   /**
    * Tintineo metálico corto al rebotar en un clavo:
-   * Dos armónicos metálicos muy cortos con micro-variación aleatoria de pitch.
+   * Armónicos metálicos cortos con micro-variación aleatoria de tono (±4%) y timbre.
    * @param {number} speed velocidad de impacto
    */
   playNailHit(speed = 400) {
     this._withRunningContext((t) => {
       const intensity = Math.max(0.12, Math.min(1, speed / 850));
-      const baseFreq = 2280 + (Math.random() - 0.5) * 380;
-      const harmonicRatio = 1.54 + (Math.random() - 0.5) * 0.08;
+      const pitchVar = 0.96 + Math.random() * 0.08; // ±4%
+      const timbreVar = 0.94 + Math.random() * 0.12;
+      const baseFreq = 2280 * pitchVar;
+      const harmonicRatio = 1.54 * (0.98 + Math.random() * 0.04);
 
       const partials = [
-        { freq: baseFreq, amp: 0.3, decay: 0.068 },
-        { freq: baseFreq * harmonicRatio, amp: 0.19, decay: 0.044 }
+        { freq: baseFreq, amp: 0.29, decay: (0.064 + intensity * 0.012) * timbreVar },
+        { freq: baseFreq * harmonicRatio, amp: 0.17 + intensity * 0.05, decay: 0.042 * timbreVar }
       ];
 
       for (const part of partials) {
@@ -850,7 +1028,7 @@ export class SoundEngine {
         osc.type = "sine";
         osc.frequency.setValueAtTime(part.freq, t);
 
-        const peak = part.amp * (0.35 + intensity * 0.85);
+        const peak = part.amp * (0.34 + intensity * 0.86);
         gain.gain.setValueAtTime(0.0005, t);
         gain.gain.linearRampToValueAtTime(peak, t + 0.0012);
         gain.gain.exponentialRampToValueAtTime(0.0006, t + part.decay);
@@ -866,7 +1044,7 @@ export class SoundEngine {
         noise.buffer = this.noiseBuffer;
         const hp = this.ctx.createBiquadFilter();
         hp.type = "highpass";
-        hp.frequency.value = 3600;
+        hp.frequency.value = (3400 + intensity * 900) * timbreVar;
         const ng = this.ctx.createGain();
         ng.gain.setValueAtTime(0.11 * intensity, t);
         ng.gain.exponentialRampToValueAtTime(0.001, t + 0.009);
@@ -881,21 +1059,26 @@ export class SoundEngine {
   }
 
   /**
-   * Golpe en poste perimetral (metal más grave + cuerpo de madera).
+   * Golpe en poste/marco perimetral (toc de madera + resonancia metálica con ±4% variación).
    */
   playPostHit(speed = 400) {
     this._withRunningContext((t) => {
       const intensity = Math.max(0.14, Math.min(1, speed / 850));
-      const pitchVar = 0.94 + Math.random() * 0.12;
+      const pitchVar = 0.96 + Math.random() * 0.08; // ±4%
+      const timbreVar = 0.92 + Math.random() * 0.16;
 
       const wood = this.ctx.createOscillator();
+      const woodLp = this.ctx.createBiquadFilter();
       const wGain = this.ctx.createGain();
       wood.type = "triangle";
-      wood.frequency.setValueAtTime(165 * pitchVar, t);
-      wood.frequency.exponentialRampToValueAtTime(78 * pitchVar, t + 0.062);
-      wGain.gain.setValueAtTime(0.34 * intensity, t);
+      wood.frequency.setValueAtTime(168 * pitchVar, t);
+      wood.frequency.exponentialRampToValueAtTime(76 * pitchVar, t + 0.062);
+      woodLp.type = "lowpass";
+      woodLp.frequency.setValueAtTime((480 + intensity * 420) * timbreVar, t);
+      wGain.gain.setValueAtTime(0.35 * intensity, t);
       wGain.gain.exponentialRampToValueAtTime(0.001, t + 0.072);
-      wood.connect(wGain);
+      wood.connect(woodLp);
+      woodLp.connect(wGain);
       wGain.connect(this.masterGain);
       wood.start(t);
       wood.stop(t + 0.078);
@@ -903,9 +1086,9 @@ export class SoundEngine {
       const metal = this.ctx.createOscillator();
       const mGain = this.ctx.createGain();
       metal.type = "sine";
-      metal.frequency.setValueAtTime(1420 * pitchVar, t);
+      metal.frequency.setValueAtTime(1420 * pitchVar * timbreVar, t);
       mGain.gain.setValueAtTime(0.2 * intensity, t);
-      mGain.gain.exponentialRampToValueAtTime(0.0008, t + 0.064);
+      mGain.gain.exponentialRampToValueAtTime(0.0008, t + 0.062);
       metal.connect(mGain);
       mGain.connect(this.masterGain);
       metal.start(t);

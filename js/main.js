@@ -6,14 +6,14 @@
  * IA humana y estadísticas finales.
  */
 
-import { BOARD, FIXED_DT, FORMATIONS, PhysicsWorld, speedToDisplayKmh } from "./physics.js?v=16";
+import { BOARD, FIXED_DT, FORMATIONS, PhysicsWorld, speedToDisplayKmh } from "./physics.js?v=21";
 import {
   BoardRenderer,
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=20";
-import { SoundEngine } from "./audio.js?v=16";
+} from "./renderer.js?v=21";
+import { SoundEngine } from "./audio.js?v=21";
 import { HumanAI } from "./ai.js?v=16";
 import { OnlineMultiplayer } from "./multiplayer.js?v=16";
 
@@ -983,6 +983,7 @@ class GameApp {
 
     this._cancelPendingConfettiTimer();
     this.ai.setDifficulty(this.matchConfig.aiDifficulty);
+    this.audio.stopRollingSound(true);
     this.audio.stopGoalCelebration(0.1);
     this.world.setFormation(this.matchConfig.formation);
     this.world.resetBall(BOARD.CENTER_X, BOARD.CENTER_Y);
@@ -1053,6 +1054,7 @@ class GameApp {
   returnToMenu() {
     this._cancelAim();
     this._cancelPendingConfettiTimer();
+    this.audio.stopRollingSound(true);
     this.audio.stopGoalCelebration(0.15);
     this.renderer.clearEffects();
     if (this.mode === "online") {
@@ -1527,16 +1529,25 @@ class GameApp {
         }
 
         if (this.phase !== "simulating") {
+          this.audio.stopRollingSound(false);
           return;
         }
 
         if (!this.world.isBallMoving()) {
+          this.audio.stopRollingSound(false);
           this._onShotSettled();
           return;
         }
       }
+
+      // Actualizar sonido continuo y dinámico de bolita rodando sobre madera
+      const liveSpeed = Math.hypot(this.world.ball.vx, this.world.ball.vy);
+      this.audio.updateRollingSound(liveSpeed, this.prefs.marbleStyle);
       return;
     }
+
+    // Silenciar suavemente la rodadura fuera de la simulación activa
+    this.audio.stopRollingSound(false);
 
     // Fase 1 de gol: Celebración (1.5 s) mientras vibra la red y luce el cartel ¡GOL!
     if (this.phase === "goal_celebration") {
@@ -1642,17 +1653,38 @@ class GameApp {
 
     const curSpeed = dt > 0.0001 ? Math.hypot(this.world.ball.x - prevX, this.world.ball.y - prevY) / dt : 0;
     this.renderer.recordBallTrail(this.world.ball.x, this.world.ball.y, curSpeed);
+    if (!isInGoalCelebration) {
+      this.audio.updateRollingSound(curSpeed, this.prefs.marbleStyle);
+    } else {
+      this.audio.stopRollingSound(false);
+    }
 
-    // Disparar eventos de impacto sincronizados (sonidos, vibración de cuerdas, chispas y gol)
+    // Disparar eventos de impacto sincronizados (sonidos, vibración de cuerdas, clavos, chispas y gol)
     const evs = Array.isArray(traj.evs) ? traj.evs : [];
     const syntheticEvents = [];
     while (pb.nextEvIdx < evs.length && evs[pb.nextEvIdx][0] <= pb.cursor + 0.01) {
       const ev = evs[pb.nextEvIdx++];
       const code = ev[1];
       if (code === "n") {
-        syntheticEvents.push({ type: "nail", x: ev[2], y: ev[3], speed: ev[4] });
+        syntheticEvents.push({
+          type: "nail",
+          x: ev[2],
+          y: ev[3],
+          speed: ev[4],
+          id: ev[5] || "",
+          nx: ev[6] || 0,
+          ny: ev[7] || 0
+        });
       } else if (code === "p") {
-        syntheticEvents.push({ type: "post", x: ev[2], y: ev[3], speed: ev[4] });
+        syntheticEvents.push({
+          type: "post",
+          x: ev[2],
+          y: ev[3],
+          speed: ev[4],
+          id: ev[5] || "",
+          nx: ev[6] || 0,
+          ny: ev[7] || 0
+        });
       } else if (code === "s") {
         const seg = this.world.strings[ev[5]];
         if (seg) {
@@ -1699,6 +1731,7 @@ class GameApp {
 
     // Al llegar al punto final exacto
     if (pb.cursor >= maxIdx && !isInGoalCelebration && this.phase === "simulating") {
+      this.audio.stopRollingSound(false);
       this.world.ball.x = traj.finalX;
       this.world.ball.y = traj.finalY;
       this.world.ball.vx = 0;
@@ -1715,6 +1748,7 @@ class GameApp {
       if (e.type === "nail") {
         this.audio.playNailHit(e.speed);
         this.renderer.spawnImpactParticles(e.x, e.y, "nail", Math.min(1, e.speed / 750));
+        this.renderer.triggerNailVibration(e.id, e.x, e.y, e.nx || 0, e.ny || 0, e.speed);
         if (this.stats[shooter]) this.stats[shooter].nailBounces++;
       } else if (e.type === "post") {
         this.audio.playPostHit(e.speed);
@@ -1984,6 +2018,7 @@ class GameApp {
   _enterFinishedState() {
     this.phase = "finished";
     this._cancelAim();
+    this.audio.stopRollingSound(true);
     this._updateHUD();
 
     const labels = this._teamLabels();

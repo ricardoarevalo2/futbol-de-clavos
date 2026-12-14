@@ -15,7 +15,7 @@
 
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { BOARD } from "./physics.js?v=16";
+import { BOARD } from "./physics.js?v=21";
 
 const S = 0.01; // Escala de mundo: 100 px lógicos = 1 unidad Three.js (tablero = 11.2 x 6.8)
 const BOARD_W_3D = BOARD.W * S;
@@ -1819,6 +1819,7 @@ export class BoardRenderer {
     }
     this.nailsGroup = new THREE.Group();
     this.nailRingEntries = [];
+    this.nailEntriesById = new Map();
 
     // Cabezas de clavos ~13% más gruesas con pátina individual y desgaste mínimo en la base
     const shaftGeo = new THREE.CylinderGeometry(0.034, 0.038, NAIL_HEIGHT, 12);
@@ -1848,12 +1849,29 @@ export class BoardRenderer {
       ring.position.y = 0.01;
       ring.receiveShadow = true;
       grp.add(ring);
-      this.nailRingEntries.push({ mesh: ring, grp, nail: n, team: n.team });
 
-      // Vástago cilíndrico metálico con micro-inclinación artesanal casi imperceptible
+      // Vástago cilíndrico metálico con micro-inclinación artesanal y soporte para micro-vibración al impacto
       const stem = new THREE.Group();
-      stem.rotation.x = (nailRand() - 0.5) * 0.026;
-      stem.rotation.z = (nailRand() - 0.5) * 0.026;
+      const baseRx = (nailRand() - 0.5) * 0.026;
+      const baseRz = (nailRand() - 0.5) * 0.026;
+      stem.rotation.x = baseRx;
+      stem.rotation.z = baseRz;
+
+      const entry = {
+        mesh: ring,
+        grp,
+        stem,
+        nail: n,
+        team: n.team,
+        baseRx,
+        baseRz,
+        vibAmp: 0,
+        vibPhase: 0,
+        vibDirX: 1,
+        vibDirZ: 0
+      };
+      this.nailRingEntries.push(entry);
+      this.nailEntriesById.set(n.id, entry);
 
       const shaft = new THREE.Mesh(shaftGeo, shaftMat);
       shaft.position.y = NAIL_HEIGHT * 0.5;
@@ -2131,8 +2149,62 @@ export class BoardRenderer {
 
     this.clearConfetti();
 
+    if (this.nailRingEntries) {
+      for (const entry of this.nailRingEntries) {
+        entry.vibAmp = 0;
+        entry.vibPhase = 0;
+        if (entry.stem) {
+          entry.stem.rotation.x = entry.baseRx;
+          entry.stem.rotation.z = entry.baseRz;
+          entry.stem.position.set(0, 0, 0);
+        }
+      }
+    }
+
     this.shakeTime = 0;
     this.shakeAmp = 0;
+  }
+
+  /**
+   * Activa una micro-vibración amortiguada muy rápida (~140–170 ms) en el clavo golpeado
+   * cuando la pelota impacta con fuerza media o alta, proporcional a la intensidad del golpe.
+   */
+  triggerNailVibration(nailId, hitX, hitY, nx = 0, ny = 0, speed = 0) {
+    if (!this.nailRingEntries || speed < 150) return;
+
+    let entry = nailId && this.nailEntriesById ? this.nailEntriesById.get(nailId) : null;
+    if (!entry && Number.isFinite(hitX) && Number.isFinite(hitY)) {
+      let bestDistSq = 900; // Hasta 30 px lógicos del centro del clavo
+      for (let i = 0; i < this.nailRingEntries.length; i++) {
+        const cand = this.nailRingEntries[i];
+        const dx = cand.nail.x - hitX;
+        const dy = cand.nail.y - hitY;
+        const dSq = dx * dx + dy * dy;
+        if (dSq < bestDistSq) {
+          bestDistSq = dSq;
+          entry = cand;
+        }
+      }
+    }
+    if (!entry) return;
+
+    const k = Math.max(0.14, Math.min(1, (speed - 150) / 880));
+    const sign = this.flipPerspective ? -1 : 1;
+    let dx = -nx * sign;
+    let dz = -ny * sign;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.01) {
+      dx = 1;
+      dz = 0;
+    } else {
+      dx /= len;
+      dz /= len;
+    }
+
+    entry.vibDirX = dx;
+    entry.vibDirZ = dz;
+    entry.vibAmp = Math.max(entry.vibAmp, 0.045 + k * 0.115);
+    entry.vibPhase = 0;
   }
 
   resize(container, flipPerspective = false) {
@@ -2607,6 +2679,26 @@ export class BoardRenderer {
         this.effectsGroup.remove(c.mesh);
         c.mat.dispose();
         this.confetti.splice(i, 1);
+      }
+    }
+
+    if (this.nailRingEntries) {
+      for (let i = 0; i < this.nailRingEntries.length; i++) {
+        const entry = this.nailRingEntries[i];
+        if (entry.vibAmp > 0.0015) {
+          entry.vibPhase += fxDt * 88; // ~14 Hz vibración metálica rápida
+          entry.vibAmp *= Math.exp(-22 * fxDt); // Amortiguado en ~150 ms
+          const osc = Math.sin(entry.vibPhase) * entry.vibAmp;
+          entry.stem.rotation.x = entry.baseRx + osc * entry.vibDirZ;
+          entry.stem.rotation.z = entry.baseRz - osc * entry.vibDirX;
+          entry.stem.position.x = osc * entry.vibDirX * 0.05;
+          entry.stem.position.z = osc * entry.vibDirZ * 0.05;
+        } else if (entry.vibAmp > 0) {
+          entry.vibAmp = 0;
+          entry.stem.rotation.x = entry.baseRx;
+          entry.stem.rotation.z = entry.baseRz;
+          entry.stem.position.set(0, 0, 0);
+        }
       }
     }
 

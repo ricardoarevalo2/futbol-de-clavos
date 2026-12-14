@@ -37,8 +37,12 @@ export const BOARD = {
   RESTITUTION_POST: 0.70,
   RESTITUTION_NET: 0.28,
 
-  WOOD_DRAG: 0.56,
-  ROLLING_DECEL: 118,
+  WOOD_DRAG: 0.50,
+  ROLLING_DECEL: 98,
+  LOW_SPEED_THRESHOLD: 240,
+  LOW_SPEED_EXTRA_DECEL: 165,
+  MICRO_SLOPE_SPEED_MAX: 175,
+  MICRO_SLOPE_ACCEL: 22,
   STOP_SPEED: 7.5
 };
 
@@ -123,6 +127,23 @@ export function speedToDisplayKmh(speed) {
 
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
+}
+
+/**
+ * Campo determinista de micro-relieve de la madera (sin Math.random).
+ * Produce una desviación casi imperceptible solo cuando la pelota frena despacio
+ * en los últimos centímetros, manteniendo 100% de determinismo en multijugador.
+ */
+function woodMicroSlope(x, y) {
+  const gx =
+    Math.sin(x * 0.017 + y * 0.011) * 0.52 +
+    Math.cos(x * 0.039 - y * 0.027 + 1.1) * 0.3 +
+    Math.sin(y * 0.062 + 0.4) * 0.18;
+  const gy =
+    Math.cos(x * 0.014 - y * 0.019 + 0.7) * 0.52 +
+    Math.sin(x * 0.031 + y * 0.043 - 0.5) * 0.3 +
+    Math.cos(x * 0.058 - 0.9) * 0.18;
+  return { gx, gy };
 }
 
 function buildPerimeterGeometry() {
@@ -411,14 +432,35 @@ export class PhysicsWorld {
         break;
       }
 
-      // Fricción realista sobre tablero de madera (arrastre + rodamiento)
+      // Fricción orgánica en dos etapas sobre tablero de madera (100% determinista):
+      // deslizamiento fluido a velocidad media/alta + mayor "mordida" de la madera al frenar despacio
       if (curSpeed > 0.001) {
         const expFactor = Math.exp(-BOARD.WOOD_DRAG * subDt);
         const afterDrag = curSpeed * expFactor;
-        const afterRoll = Math.max(0, afterDrag - BOARD.ROLLING_DECEL * subDt);
+        let decel = BOARD.ROLLING_DECEL;
+        if (curSpeed < BOARD.LOW_SPEED_THRESHOLD) {
+          const lowFrac = 1 - curSpeed / BOARD.LOW_SPEED_THRESHOLD;
+          decel += BOARD.LOW_SPEED_EXTRA_DECEL * lowFrac * lowFrac;
+        }
+        const afterRoll = Math.max(0, afterDrag - decel * subDt);
         const ratio = afterRoll / curSpeed;
         this.ball.vx *= ratio;
         this.ball.vy *= ratio;
+
+        // Micro-imperfecciones deterministas de la madera (solo en los últimos centímetros al frenar)
+        if (
+          this.goalScoredBy === 0 &&
+          afterRoll > BOARD.STOP_SPEED &&
+          afterRoll < BOARD.MICRO_SLOPE_SPEED_MAX
+        ) {
+          const slowFrac = 1 - afterRoll / BOARD.MICRO_SLOPE_SPEED_MAX;
+          const tailFade = Math.min(1, (afterRoll - BOARD.STOP_SPEED) / 28);
+          const slopeWeight = Math.pow(slowFrac, 1.6) * tailFade;
+          const { gx, gy } = woodMicroSlope(this.ball.x, this.ball.y);
+          const mag = BOARD.MICRO_SLOPE_ACCEL * slopeWeight * subDt;
+          this.ball.vx += gx * mag;
+          this.ball.vy += gy * mag;
+        }
       }
 
       this.ball.x += this.ball.vx * subDt;
@@ -530,9 +572,31 @@ export class PhysicsWorld {
         const vn = ball.vx * nx + ball.vy * ny;
         if (vn < 0) {
           const impactSpeed = -vn;
-          const j = -(1 + restitution) * vn;
-          ball.vx += j * nx;
-          ball.vy += j * ny;
+          // Restitución sensible a la fuerza del impacto (toques suaves absorben más, remates rebotan más secos)
+          let effRest = restitution;
+          if (kind === "nail" || kind === "post") {
+            const forceFrac = clamp((impactSpeed - 40) / 760, 0, 1);
+            const scale =
+              kind === "nail"
+                ? 0.88 + 0.15 * Math.pow(forceFrac, 0.75)
+                : 0.86 + 0.17 * Math.pow(forceFrac, 0.75);
+            effRest = clamp(restitution * scale, 0.45, 0.86);
+          }
+
+          // Descomposición normal + tangencial para pérdida orgánica en roces rasantes contra clavos/postes
+          const tx = -ny;
+          const ty = nx;
+          const vt = ball.vx * tx + ball.vy * ty;
+          const vnOut = -effRest * vn;
+          let vtOut = vt;
+          if (kind === "nail" || kind === "post") {
+            const grazeRatio = clamp(Math.abs(vt) / (Math.abs(vt) + impactSpeed + 1), 0, 1);
+            const tangLoss = clamp(0.03 + 0.075 * grazeRatio, 0, 0.11);
+            vtOut = vt * (1 - tangLoss);
+          }
+
+          ball.vx = nx * vnOut + tx * vtOut;
+          ball.vy = ny * vnOut + ty * vtOut;
 
           if (!silent && impactSpeed > 18 && this._canEmitHit(c.id)) {
             events.push({
@@ -540,6 +604,8 @@ export class PhysicsWorld {
               id: c.id,
               x: c.x + nx * c.r,
               y: c.y + ny * c.r,
+              nx,
+              ny,
               speed: impactSpeed,
               isGoalPost: Boolean(c.isGoalPost),
               goalSide: c.goalSide || 0
@@ -589,7 +655,13 @@ export class PhysicsWorld {
         const vn = ball.vx * nx + ball.vy * ny;
         if (vn < 0) {
           const impactSpeed = -vn;
-          const j = -(1 + restitution) * vn;
+          // Restitución sensible a la velocidad en hilos/bordes (toques suaves más amortiguados, remates más secos)
+          let effRest = restitution;
+          if (kind === "string") {
+            const forceFrac = clamp((impactSpeed - 40) / 780, 0, 1);
+            effRest = clamp(restitution * (0.86 + 0.17 * Math.pow(forceFrac, 0.75)), 0.65, 0.94);
+          }
+          const j = -(1 + effRest) * vn;
           ball.vx += j * nx;
           ball.vy += j * ny;
 
@@ -961,9 +1033,27 @@ export class PhysicsWorld {
         const e = stepEvents[i];
         const framePos = Number((s / sampleStride).toFixed(2));
         if (e.type === "nail") {
-          evs.push([framePos, "n", Math.round(e.x), Math.round(e.y), Math.round(e.speed)]);
+          evs.push([
+            framePos,
+            "n",
+            Math.round(e.x),
+            Math.round(e.y),
+            Math.round(e.speed),
+            e.id || "",
+            Number((e.nx || 0).toFixed(2)),
+            Number((e.ny || 0).toFixed(2))
+          ]);
         } else if (e.type === "post") {
-          evs.push([framePos, "p", Math.round(e.x), Math.round(e.y), Math.round(e.speed)]);
+          evs.push([
+            framePos,
+            "p",
+            Math.round(e.x),
+            Math.round(e.y),
+            Math.round(e.speed),
+            e.id || "",
+            Number((e.nx || 0).toFixed(2)),
+            Number((e.ny || 0).toFixed(2))
+          ]);
         } else if (e.type === "string") {
           const idx = stringIdxById.get(e.id) ?? -1;
           const seg = idx >= 0 ? sim.strings[idx] : null;
