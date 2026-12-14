@@ -1544,99 +1544,203 @@ body {
   color: var(--cream);
 }
 
-/* Resumen final y estadísticas */
-.summary-header {
+/* Fin de partido minimalista (alineado con el HUD superior) */
+.summary-card {
+  max-width: 392px;
+  padding: 22px 24px 20px;
+  background: #231913;
+  border: 1px solid rgba(245, 238, 219, 0.16);
+  border-bottom: 4px solid var(--walnut-950);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
   text-align: center;
-  border-bottom: 1px solid var(--walnut-line);
-  padding-bottom: 14px;
-  margin-bottom: 14px;
 }
 
 .summary-kicker {
   font-size: 0.72rem;
   font-weight: 800;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
-  color: var(--bronze);
-}
-
-.summary-title {
-  margin: 5px 0 11px;
-  font-family: var(--font-display);
-  font-size: 1.7rem;
-  font-weight: 900;
-  color: var(--cream);
-}
-
-.summary-final-score {
-  display: inline-flex;
-  align-items: center;
-  gap: 14px;
-  background: rgba(22, 15, 11, 0.72);
-  border: 1px solid var(--walnut-line);
-  border-radius: 999px;
-  padding: 6px 18px;
-  font-size: 0.88rem;
-  font-weight: 700;
-}
-
-.summary-team--blue {
-  color: var(--team-blue-light);
-}
-
-.summary-team--red {
-  color: var(--team-red-light);
-}
-
-.summary-final-score strong {
-  font-family: var(--font-display);
-  font-size: 1.44rem;
-  font-weight: 800;
-  color: var(--cream);
-}
-
-.stats-table {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  margin-bottom: 16px;
-}
-
-.stat-row {
-  display: grid;
-  grid-template-columns: 1fr auto 1fr;
-  align-items: center;
-  gap: 10px;
-  background: rgba(58, 40, 30, 0.62);
-  border: 1px solid var(--walnut-line);
-  border-radius: var(--radius-sm);
-  padding: 8px 13px;
-  font-size: 0.86rem;
-}
-
-.stat-row__blue {
-  text-align: left;
-  font-weight: 800;
-  color: var(--team-blue-light);
-}
-
-.stat-row__label {
-  text-align: center;
-  font-size: 0.78rem;
-  font-weight: 600;
   color: var(--cream-muted);
 }
 
-.stat-row__red {
+.summary-scoreboard {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 14px 12px;
+  background: rgba(16, 11, 8, 0.56);
+  border: 1px solid rgba(245, 238, 219, 0.1);
+  border-radius: 14px;
+}
+
+.summary-side {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  transition: opacity 0.2s ease;
+}
+
+.summary-side--blue {
+  justify-content: flex-end;
+}
+
+.summary-side--red {
+  justify-content: flex-start;
+}
+
+.summary-side.is-loser {
+  opacity: 0.52;
+}
+
+.summary-side__info {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.summary-side--blue .summary-side__info {
+  align-items: flex-end;
   text-align: right;
+}
+
+.summary-side--red .summary-side__info {
+  align-items: flex-start;
+  text-align: left;
+}
+
+.summary-side__badge {
+  visibility: hidden;
+  font-size: 0.58rem;
   font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  line-height: 1.1;
+  margin-bottom: 1px;
+}
+
+.summary-side.is-winner .summary-side__badge {
+  visibility: visible;
+}
+
+.summary-side--blue .summary-side__badge {
+  color: var(--team-blue-light);
+}
+
+.summary-side--red .summary-side__badge {
   color: var(--team-red-light);
 }
 
+.summary-side__team {
+  font-size: 0.92rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1.15;
+}
+
+.summary-side--blue .summary-side__team {
+  color: var(--team-blue-light);
+}
+
+.summary-side--red .summary-side__team {
+  color: var(--team-red-light);
+}
+
+.summary-side__role {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--cream-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 92px;
+}
+
+.summary-tile {
+  min-width: 54px;
+  height: 58px;
+  padding: 0 10px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border: 1.5px solid transparent;
+}
+
+.summary-tile--blue {
+  background: rgba(35, 104, 176, 0.34);
+  border-color: rgba(124, 192, 255, 0.42);
+}
+
+.summary-side--blue.is-winner .summary-tile--blue {
+  background: rgba(35, 104, 176, 0.62);
+  border-color: var(--team-blue-light);
+  box-shadow: 0 0 0 2px rgba(124, 192, 255, 0.2);
+}
+
+.summary-tile--red {
+  background: rgba(201, 61, 48, 0.34);
+  border-color: rgba(255, 142, 130, 0.42);
+}
+
+.summary-side--red.is-winner .summary-tile--red {
+  background: rgba(201, 61, 48, 0.62);
+  border-color: var(--team-red-light);
+  box-shadow: 0 0 0 2px rgba(255, 142, 130, 0.2);
+}
+
+.summary-tile__num {
+  font-family: var(--font-display);
+  font-size: 2.35rem;
+  font-weight: 900;
+  line-height: 1;
+  color: var(--cream-bright);
+  font-variant-numeric: tabular-nums;
+}
+
+.summary-dash {
+  font-family: var(--font-display);
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: var(--cream-dim);
+  flex-shrink: 0;
+}
+
 .summary-actions {
+  width: 100%;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: 1.25fr 1fr;
   gap: 10px;
+}
+
+.summary-btn--rematch {
+  background: var(--accent);
+  color: var(--cream-bright);
+  border: 1px solid rgba(255, 214, 178, 0.28);
+  border-bottom: 3px solid var(--accent-edge);
+  padding: 11px 16px;
+  font-size: 0.96rem;
+  font-weight: 800;
+  box-shadow: 0 4px 12px rgba(10, 6, 3, 0.32);
+}
+
+.summary-btn--menu {
+  background: rgba(30, 22, 17, 0.92);
+  color: var(--cream);
+  border: 1px solid rgba(245, 238, 219, 0.2);
+  border-bottom: 3px solid var(--walnut-950);
+  padding: 11px 16px;
+  font-size: 0.94rem;
+  font-weight: 700;
+  box-shadow: 0 4px 12px rgba(10, 6, 3, 0.26);
 }
 
 /* ==================== RESPONSIVE MÓVIL (CERO SCROLL + HUD COMPACTO) ==================== */
@@ -2299,55 +2403,48 @@ body {
     line-height: 1.32;
   }
 
-  /* Fin de partido en 2 columnas para que Revancha y Menú siempre queden visibles */
-  .summary-header {
-    margin-bottom: 8px;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: 6px 12px;
+  /* Fin de partido minimalista y compacto en horizontal móvil (cero scroll) */
+  .summary-card {
+    max-width: min(100%, 368px);
+    padding: 14px 18px 14px;
+    gap: 12px;
   }
 
   .summary-kicker {
-    width: 100%;
-    font-size: 0.65rem;
+    font-size: 0.66rem;
   }
 
-  .summary-title {
-    margin: 0;
-    font-size: 1.24rem;
-  }
-
-  .summary-final-score {
-    padding: 3px 13px;
-    font-size: 0.8rem;
+  .summary-scoreboard {
+    padding: 10px 10px;
     gap: 10px;
+    border-radius: 12px;
   }
 
-  .summary-final-score strong {
-    font-size: 1.15rem;
+  .summary-side {
+    gap: 9px;
   }
 
-  .stats-table {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 5px 8px;
-    margin-bottom: 9px;
+  .summary-side__team {
+    font-size: 0.82rem;
   }
 
-  .stat-row {
-    padding: 5px 9px;
-    font-size: 0.76rem;
-    gap: 6px;
+  .summary-side__role {
+    font-size: 0.66rem;
   }
 
-  .stat-row__label {
-    font-size: 0.69rem;
+  .summary-tile {
+    min-width: 44px;
+    height: 46px;
+    border-radius: 10px;
   }
 
-  .summary-actions .wood-btn--md {
-    padding: 8px 12px;
+  .summary-tile__num {
+    font-size: 1.9rem;
+  }
+
+  .summary-btn--rematch,
+  .summary-btn--menu {
+    padding: 9px 12px;
     font-size: 0.88rem;
   }
 

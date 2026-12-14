@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,800;9..144,900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=54" />
+  <link rel="stylesheet" href="./styles.css?v=61" />
   <script type="importmap">
     {
       "imports": {
@@ -235,7 +235,7 @@
           Jugar
         </button>
       </div>
-      <span class="version-tag" aria-label="Versión del juego">v60</span>
+      <span class="version-tag" aria-label="Versión del juego">v61</span>
     </section>
 
     <!-- ==================== OVERLAY DE CONEXIÓN DIRECTA (?sala=CODIGO) ==================== -->
@@ -367,24 +367,40 @@
       </div>
     </div>
 
-    <!-- ==================== MODAL RESUMEN Y ESTADÍSTICAS ==================== -->
-    <div id="summary-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="summary-title">
-      <div class="modal-card">
-        <div class="summary-header">
-          <span id="summary-kicker" class="summary-kicker">Final del partido</span>
-          <h2 id="summary-title" class="summary-title">¡Victoria del Azul!</h2>
-          <div class="summary-final-score">
-            <span id="summary-blue-name" class="summary-team--blue">Azul (Tú)</span>
-            <strong id="summary-score-val">5 - 3</strong>
-            <span id="summary-red-name" class="summary-team--red">Rojo (Máquina)</span>
+    <!-- ==================== MODAL FIN DE PARTIDO (MINIMALISTA) ==================== -->
+    <div id="summary-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="summary-kicker">
+      <div class="modal-card summary-card">
+        <span id="summary-kicker" class="summary-kicker">FINAL DEL PARTIDO</span>
+
+        <div class="summary-scoreboard" aria-live="polite">
+          <div id="summary-side-blue" class="summary-side summary-side--blue">
+            <div class="summary-side__info">
+              <span class="summary-side__badge">GANADOR</span>
+              <span class="summary-side__team">AZUL</span>
+              <span id="summary-blue-role" class="summary-side__role">Tú</span>
+            </div>
+            <div class="summary-tile summary-tile--blue">
+              <strong id="summary-score-blue" class="summary-tile__num">0</strong>
+            </div>
+          </div>
+
+          <span class="summary-dash" aria-hidden="true">–</span>
+
+          <div id="summary-side-red" class="summary-side summary-side--red">
+            <div class="summary-tile summary-tile--red">
+              <strong id="summary-score-red" class="summary-tile__num">0</strong>
+            </div>
+            <div class="summary-side__info">
+              <span class="summary-side__badge">GANADOR</span>
+              <span class="summary-side__team">ROJO</span>
+              <span id="summary-red-role" class="summary-side__role">Máquina</span>
+            </div>
           </div>
         </div>
 
-        <div class="stats-table" id="summary-stats"></div>
-
         <div class="summary-actions">
-          <button type="button" id="btn-rematch" class="wood-btn wood-btn--play wood-btn--md">Revancha</button>
-          <button type="button" id="btn-summary-menu" class="wood-btn wood-btn--neutral wood-btn--md">Menú</button>
+          <button type="button" id="btn-rematch" class="wood-btn summary-btn--rematch">Revancha</button>
+          <button type="button" id="btn-summary-menu" class="wood-btn summary-btn--menu">Menú</button>
         </div>
       </div>
     </div>
@@ -412,6 +428,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=60"></script>
+  <script type="module" src="./js/main.js?v=61"></script>
 </body>
 </html>

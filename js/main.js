@@ -12,8 +12,7 @@ import {
   FIXED_DT,
   FORMATIONS,
   PhysicsWorld,
-  generateBoardSeed,
-  speedToDisplayKmh
+  generateBoardSeed
 } from "./physics.js?v=60";
 import {
   BoardRenderer,
@@ -173,11 +172,12 @@ class GameApp {
       btnRestartMatch: document.getElementById("btn-restart-match"),
 
       summaryKicker: document.getElementById("summary-kicker"),
-      summaryTitle: document.getElementById("summary-title"),
-      summaryBlueName: document.getElementById("summary-blue-name"),
-      summaryRedName: document.getElementById("summary-red-name"),
-      summaryScoreVal: document.getElementById("summary-score-val"),
-      summaryStats: document.getElementById("summary-stats"),
+      summarySideBlue: document.getElementById("summary-side-blue"),
+      summarySideRed: document.getElementById("summary-side-red"),
+      summaryBlueRole: document.getElementById("summary-blue-role"),
+      summaryRedRole: document.getElementById("summary-red-role"),
+      summaryScoreBlue: document.getElementById("summary-score-blue"),
+      summaryScoreRed: document.getElementById("summary-score-red"),
       btnRematch: document.getElementById("btn-rematch"),
       btnSummaryMenu: document.getElementById("btn-summary-menu")
     };
@@ -378,16 +378,10 @@ class GameApp {
     return pNum === 1 ? this.scores.p1 : this.scores.p2;
   }
 
-  _teamLabels() {
-    const isCompact =
-      typeof window !== "undefined" && (window.innerWidth <= 950 || window.innerHeight <= 560);
-    if (this.mode === "ai") {
-      return isCompact ? { blue: "Tú", red: "Máquina" } : { blue: "Azul (Tú)", red: "Rojo (Máquina)" };
-    }
-    if (this.mode === "online") {
-      return isCompact ? { blue: "Tú", red: "Rival" } : { blue: "Azul (Tú)", red: "Rojo (Rival)" };
-    }
-    return { blue: "Azul", red: "Rojo" };
+  _teamRoles() {
+    if (this.mode === "ai") return { blue: "Tú", red: "Máquina" };
+    if (this.mode === "online") return { blue: "Tú", red: "Rival" };
+    return { blue: "Jugador 1", red: "Jugador 2" };
   }
 
   /* ==================== CONFIGURACIÓN Y EVENTOS DE UI ==================== */
@@ -2235,40 +2229,22 @@ class GameApp {
     this.audio.stopRollingSound(true);
     this._updateHUD();
 
-    const labels = this._teamLabels();
+    const roles = this._teamRoles();
     const blueP = this._bluePlayer();
     const redP = this._redPlayer();
     const blueWon = this.winner === blueP;
+    const redWon = this.winner === redP;
 
-    this.el.summaryKicker.textContent = this.goldenGoal ? "Definición por Gol de Oro" : "Final del partido";
-    this.el.summaryTitle.textContent = blueWon ? "¡Victoria del Azul!" : "¡Victoria del Rojo!";
-    this.el.summaryBlueName.textContent = labels.blue;
-    this.el.summaryRedName.textContent = labels.red;
-    this.el.summaryScoreVal.textContent = `${this._scoreForPlayer(blueP)} - ${this._scoreForPlayer(redP)}`;
+    this.el.summaryKicker.textContent = this.goldenGoal ? "GOL DE ORO" : "FINAL DEL PARTIDO";
+    this.el.summaryBlueRole.textContent = roles.blue;
+    this.el.summaryRedRole.textContent = roles.red;
+    this.el.summaryScoreBlue.textContent = String(this._scoreForPlayer(blueP));
+    this.el.summaryScoreRed.textContent = String(this._scoreForPlayer(redP));
 
-    const sBlue = this.stats[blueP];
-    const sRed = this.stats[redP];
-    const fmtPower = (s) =>
-      s.maxSpeed > 0 ? `${s.maxPower}% (${speedToDisplayKmh(s.maxSpeed)} km/h)` : "—";
-
-    const rows = [
-      { label: "Goles", v1: sBlue.goals, v2: sRed.goals },
-      { label: "Tiros al arco", v1: sBlue.shotsOnGoal, v2: sRed.shotsOnGoal },
-      { label: "Rebotes en clavos", v1: sBlue.nailBounces, v2: sRed.nailBounces },
-      { label: "Rebotes en hilos", v1: sBlue.stringBounces, v2: sRed.stringBounces },
-      { label: "Tiro más potente", v1: fmtPower(sBlue), v2: fmtPower(sRed) }
-    ];
-
-    this.el.summaryStats.innerHTML = rows
-      .map(
-        (r) => `
-        <div class="stat-row">
-          <span class="stat-row__blue">${r.v1}</span>
-          <span class="stat-row__label">${r.label}</span>
-          <span class="stat-row__red">${r.v2}</span>
-        </div>`
-      )
-      .join("");
+    this.el.summarySideBlue.classList.toggle("is-winner", blueWon);
+    this.el.summarySideBlue.classList.toggle("is-loser", redWon);
+    this.el.summarySideRed.classList.toggle("is-winner", redWon);
+    this.el.summarySideRed.classList.toggle("is-loser", blueWon);
 
     this.el.summaryModal.classList.remove("hidden");
   }
