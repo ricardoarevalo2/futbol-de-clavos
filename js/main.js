@@ -20,10 +20,10 @@ import {
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=36";
+} from "./renderer.js?v=37";
 import { SoundEngine } from "./audio.js?v=26";
 import { HumanAI } from "./ai.js?v=16";
-import { OnlineMultiplayer } from "./multiplayer.js?v=36";
+import { OnlineMultiplayer } from "./multiplayer.js?v=37";
 
 const PREFS_KEY = "futbol_clavos_prefs_v4";
 const TIMED_MATCH_SECONDS = 180; // 3 minutos
