@@ -3816,12 +3816,15 @@ export class BoardRenderer {
     this._refreshTeamColors();
 
     const rect = container.getBoundingClientRect();
-    this.stageW = Math.max(260, Math.floor(rect.width));
-    this.stageH = Math.max(260, Math.floor(rect.height));
+    const rawW = rect.width || container.clientWidth || window.innerWidth;
+    const rawH = rect.height || container.clientHeight || window.innerHeight;
+    this.stageW = Math.max(260, Math.round(rawW));
+    this.stageH = Math.max(260, Math.round(rawH));
 
     const useVertical = this.stageH > this.stageW * 1.05;
     this.orientation = useVertical ? "portrait" : "landscape";
 
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setSize(this.stageW, this.stageH, false);
     this.camera.fov = useVertical ? 34 : this.stageH <= 500 ? 34 : 35;
     this.camera.aspect = this.stageW / this.stageH;

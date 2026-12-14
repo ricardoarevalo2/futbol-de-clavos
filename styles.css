@@ -61,7 +61,7 @@ body {
   margin: 0;
   padding: 0;
   width: 100%;
-  height: 100%;
+  height: 100vh;
   height: 100dvh;
   max-height: 100dvh;
   overflow: hidden;
@@ -90,9 +90,10 @@ body {
 }
 
 .app-shell {
-  position: relative;
+  position: fixed;
+  inset: 0;
   width: 100%;
-  height: 100%;
+  height: 100vh;
   height: 100dvh;
   max-height: 100dvh;
   overflow: hidden;
@@ -428,7 +429,7 @@ body {
 
 .brand-logo {
   display: block;
-  width: min(76vw, 290px);
+  width: min(76%, 290px);
   max-height: 29dvh;
   height: auto;
   object-fit: contain;
@@ -863,7 +864,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: calc(16px + env(safe-area-inset-top)) calc(18px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(18px + env(safe-area-inset-left));
   background: rgba(16, 10, 6, 0.62);
   backdrop-filter: blur(5px);
   -webkit-backdrop-filter: blur(5px);
@@ -906,24 +907,26 @@ body {
   color: var(--cream-muted);
 }
 
-/* ==================== BARRA SUPERIOR DEL PARTIDO Y MARCADOR (UNIFICADO) ==================== */
+/* ==================== BARRA SUPERIOR DEL PARTIDO Y MARCADOR (LIVIANO Y COMPACTO) ==================== */
 .hud-bar {
   flex: 0 0 auto;
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   grid-template-areas: "left score right";
   align-items: center;
-  gap: 10px;
-  padding: calc(6px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 6px calc(12px + env(safe-area-inset-left));
+  gap: 8px;
+  padding: calc(5px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 4px calc(12px + env(safe-area-inset-left));
   z-index: 6;
   width: 100%;
+  max-width: 100%;
+  overflow: hidden;
 }
 
 .hud-left,
 .hud-right {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
 }
 
@@ -936,53 +939,124 @@ body {
   justify-content: flex-end;
 }
 
-.room-badge {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 0.74rem;
+/* Botones de esquina en partida: superficie oscura mate liviana y buen área táctil */
+.hud-bar .chip-btn {
+  background: rgba(26, 19, 14, 0.88);
+  border: 1px solid rgba(245, 238, 219, 0.16);
+  border-bottom: 1px solid rgba(245, 238, 219, 0.12);
+  border-radius: 9px;
+  min-width: 34px;
+  min-height: 34px;
+  height: 34px;
+  padding: 0 10px;
+  font-size: 0.78rem;
   font-weight: 700;
-  padding: 4px 8px;
-  border-radius: 8px;
-  background: rgba(42, 30, 23, 0.9);
-  border: 1px solid var(--walnut-line-strong);
   color: var(--cream);
+  box-shadow: 0 2px 6px rgba(6, 3, 1, 0.28);
 }
 
-/* Marcador físico de tablillas abatibles en madera nogal oscura */
+.hud-bar .chip-btn:active {
+  transform: translateY(1px);
+  border-bottom-width: 1px;
+}
+
+.hud-bar .chip-btn--icon {
+  width: 34px;
+  padding: 0;
+  font-size: 0.9rem;
+}
+
+.hud-bar .chip-btn--view {
+  min-width: 38px;
+  padding: 0 8px;
+  font-size: 0.75rem;
+  letter-spacing: 0.04em;
+}
+
+.hud-bar .chip-btn.is-3d {
+  background: var(--cream-soft);
+  border-color: var(--cream-bright);
+  color: var(--walnut-800);
+  box-shadow: 0 2px 6px rgba(6, 3, 1, 0.26);
+}
+
+.hud-bar .chip-btn--nudge {
+  background: var(--accent);
+  border-color: rgba(255, 214, 178, 0.36);
+  color: var(--cream-bright);
+  padding: 0 8px;
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.room-badge {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 3px 7px;
+  border-radius: 7px;
+  background: rgba(26, 19, 14, 0.82);
+  border: 1px solid rgba(245, 238, 219, 0.14);
+  color: var(--cream-muted);
+  white-space: nowrap;
+}
+
+/* Marcador superior compacto, mate y liviano (Azul vs Rojo) */
 .flip-scoreboard {
   grid-area: score;
-  display: flex;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 10px;
-  background: linear-gradient(180deg, rgba(58, 40, 30, 0.95) 0%, rgba(42, 30, 23, 0.97) 100%);
-  border: 1px solid var(--walnut-line-strong);
-  border-bottom: 3.5px solid var(--walnut-950);
-  border-radius: 14px;
-  padding: 5px 13px;
-  box-shadow:
-    inset 0 1px 0 rgba(245, 238, 219, 0.14),
-    0 6px 18px rgba(8, 4, 2, 0.44);
+  background: rgba(24, 17, 13, 0.88);
+  border: 1px solid rgba(245, 238, 219, 0.15);
+  border-radius: 12px;
+  padding: 3px 10px;
+  box-shadow: 0 3px 10px rgba(6, 3, 1, 0.32);
+  min-width: 0;
 }
 
 .flip-team {
   display: flex;
   align-items: center;
-  gap: 8px;
-  opacity: 0.72;
-  transition: opacity 0.2s ease, transform 0.2s ease;
+  gap: 6px;
+  padding: 2px 2px;
+  border-bottom: 2px solid transparent;
+  opacity: 0.62;
+  transition: opacity 0.18s ease, border-color 0.18s ease;
 }
 
 .flip-team.is-turn {
   opacity: 1;
 }
 
+.flip-team--blue.is-turn {
+  border-bottom-color: var(--team-blue-light);
+}
+
+.flip-team--red.is-turn {
+  border-bottom-color: var(--team-red-light);
+}
+
+.hud-emblem {
+  display: block;
+  flex-shrink: 0;
+}
+
+.hud-emblem--blue {
+  color: var(--team-blue-light);
+}
+
+.hud-emblem--red {
+  color: var(--team-red-light);
+}
+
 .flip-team__name {
-  font-size: 0.82rem;
+  font-size: 0.74rem;
   font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 112px;
 }
 
 .flip-team--blue .flip-team__name {
@@ -993,101 +1067,77 @@ body {
   color: var(--team-red-light);
 }
 
-/* Tablillas abatibles — Azul y Rojo reservados solo para los equipos */
+/* Número de marcador grande, limpio y con acento sobrio por equipo */
 .flip-tile {
   position: relative;
-  width: 38px;
-  height: 41px;
+  min-width: 32px;
+  height: 32px;
+  padding: 0 6px;
   border-radius: 8px;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.26),
-    0 3px 8px rgba(10, 6, 3, 0.42);
-  overflow: hidden;
   flex-shrink: 0;
-}
-
-.flip-tile::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 50%;
-  height: 1.5px;
-  background: rgba(0, 0, 0, 0.28);
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.14);
-  pointer-events: none;
-}
-
-.flip-tile__hinge {
-  position: absolute;
-  top: 2px;
-  left: 8px;
-  right: 8px;
-  height: 4px;
-  display: flex;
-  justify-content: space-between;
-  pointer-events: none;
-}
-
-.flip-tile__hinge::before,
-.flip-tile__hinge::after {
-  content: "";
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: rgba(245, 238, 219, 0.65);
-  box-shadow: 0 1px 1px rgba(0, 0, 0, 0.4);
+  border: 1px solid transparent;
 }
 
 .flip-tile--blue {
-  background: linear-gradient(180deg, #2e79c6 0%, var(--team-blue) 52%, #1a4f86 100%);
-  border: 1.5px solid #143f6d;
-  border-bottom: 3px solid #0d2b4c;
+  background: rgba(35, 104, 176, 0.34);
+  border-color: rgba(124, 192, 255, 0.42);
+}
+
+.flip-team--blue.is-turn .flip-tile--blue {
+  background: rgba(35, 104, 176, 0.54);
+  border-color: rgba(124, 192, 255, 0.72);
 }
 
 .flip-tile--red {
-  background: linear-gradient(180deg, #da4d3f 0%, var(--team-red) 52%, #9d281e 100%);
-  border: 1.5px solid #7d1e16;
-  border-bottom: 3px solid #58140e;
+  background: rgba(201, 61, 48, 0.34);
+  border-color: rgba(255, 142, 130, 0.42);
+}
+
+.flip-team--red.is-turn .flip-tile--red {
+  background: rgba(201, 61, 48, 0.54);
+  border-color: rgba(255, 142, 130, 0.72);
 }
 
 .flip-tile__num {
   font-family: var(--font-display);
-  font-size: 1.52rem;
+  font-size: 1.38rem;
   font-weight: 800;
   line-height: 1;
   color: var(--cream-bright);
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.38);
+  font-variant-numeric: tabular-nums;
 }
 
 .flip-tile.is-flipping {
-  animation: tile-flip 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: tile-flip 0.32s ease-out;
 }
 
 @keyframes tile-flip {
-  0% { transform: scaleY(1); }
-  38% { transform: scaleY(0.18); }
-  100% { transform: scaleY(1); }
+  0% { transform: scale(1); }
+  40% { transform: scale(1.18); }
+  100% { transform: scale(1); }
 }
 
 .flip-center {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 0 9px;
-  min-width: 96px;
-  border-left: 1px solid rgba(245, 238, 219, 0.14);
-  border-right: 1px solid rgba(245, 238, 219, 0.14);
+  justify-content: center;
+  padding: 0 4px;
+  min-width: 64px;
+  line-height: 1.1;
 }
 
 .flip-meta {
-  font-size: 0.72rem;
+  font-size: 0.68rem;
   font-weight: 800;
   color: var(--cream);
-  letter-spacing: 0.02em;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .flip-meta.is-golden {
@@ -1095,11 +1145,21 @@ body {
 }
 
 .flip-turn {
-  font-size: 0.7rem;
-  font-weight: 600;
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
   color: var(--cream-muted);
-  margin-top: 1px;
+  margin-top: 2px;
   white-space: nowrap;
+}
+
+.flip-turn.is-blue-turn {
+  color: var(--team-blue-light);
+}
+
+.flip-turn.is-red-turn {
+  color: var(--team-red-light);
 }
 
 /* ==================== OVERLAYS DE GOL Y REPETICIÓN ==================== */
@@ -1261,7 +1321,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: calc(14px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
   z-index: 25;
 }
 
@@ -1451,7 +1511,7 @@ body {
   }
 
   .brand-logo {
-    width: min(68vw, 236px);
+    width: min(68%, 236px);
     max-height: 22dvh;
     margin: -10px auto -8px;
   }
@@ -1496,7 +1556,7 @@ body {
       "left right"
       "score score";
     gap: 3px 6px;
-    padding: max(3px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) 3px max(8px, env(safe-area-inset-left));
+    padding: calc(4px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 3px calc(10px + env(safe-area-inset-left));
   }
 
   .hud-left,
@@ -1504,24 +1564,24 @@ body {
     gap: 5px;
   }
 
-  .chip-btn {
-    min-width: 32px;
-    min-height: 29px;
-    padding: 3px 8px;
-    font-size: 0.79rem;
-    border-bottom-width: 2px;
-    border-radius: 8px;
+  .hud-bar .chip-btn {
+    min-width: 30px;
+    min-height: 28px;
+    height: 28px;
+    padding: 0 7px;
+    font-size: 0.74rem;
+    border-radius: 7px;
   }
 
-  .chip-btn--icon {
-    width: 32px;
-    padding: 3px;
+  .hud-bar .chip-btn--icon {
+    width: 30px;
+    padding: 0;
   }
 
-  .chip-btn--view {
-    min-width: 36px;
-    padding: 3px 7px;
-    font-size: 0.76rem;
+  .hud-bar .chip-btn--view {
+    min-width: 34px;
+    padding: 0 6px;
+    font-size: 0.72rem;
   }
 
   .flip-scoreboard {
@@ -1529,8 +1589,7 @@ body {
     justify-content: space-between;
     padding: 2px 8px;
     gap: 5px;
-    border-radius: 11px;
-    border-bottom-width: 2.5px;
+    border-radius: 10px;
   }
 
   .flip-team {
@@ -1539,40 +1598,40 @@ body {
     gap: 5px;
   }
 
-  .flip-team--blue,
+  .flip-team--blue {
+    justify-content: flex-start;
+  }
+
   .flip-team--red {
-    justify-content: space-between;
+    justify-content: flex-end;
   }
 
   .flip-team__name {
-    max-width: none;
-    overflow: visible;
-    text-overflow: clip;
-    font-size: 0.77rem;
+    font-size: 0.7rem;
   }
 
   .flip-tile {
-    width: 28px;
-    height: 30px;
+    min-width: 26px;
+    height: 26px;
     border-radius: 6px;
   }
 
   .flip-tile__num {
-    font-size: 1.16rem;
+    font-size: 1.14rem;
   }
 
   .flip-center {
-    min-width: 74px;
-    padding: 0 5px;
+    min-width: 58px;
+    padding: 0 4px;
     flex-shrink: 0;
   }
 
   .flip-meta {
-    font-size: 0.66rem;
+    font-size: 0.62rem;
   }
 
   .flip-turn {
-    font-size: 0.63rem;
+    font-size: 0.56rem;
   }
 
   .canvas-stage {
@@ -1587,7 +1646,7 @@ body {
   }
 
   .brand-logo {
-    width: min(58vw, 185px);
+    width: min(58%, 185px);
     max-height: 18dvh;
     margin: -8px auto -6px;
   }
@@ -1707,17 +1766,17 @@ body {
   80% { transform: rotate(0deg); }
 }
 
-/* ==================== OPTIMIZACIÓN MÓVIL EN HORIZONTAL (LANDSCAPE, ALTURA REDUCIDA) ==================== */
-@media (max-width: 950px) and (max-height: 560px) and (orientation: landscape) {
-  /* Menú principal en 2 columnas con márgenes laterales cómodos y safe-area-inset para isla dinámica/notch */
+/* ==================== OPTIMIZACIÓN MÓVIL EN HORIZONTAL (LANDSCAPE, TODOS LOS IPHONE Y ANDROID) ==================== */
+@media (max-width: 1024px) and (max-height: 560px) and (orientation: landscape) {
+  /* Menú principal en 2 columnas con safe-area-inset completo para isla dinámica/notch */
   .menu-overlay {
-    padding: calc(8px + env(safe-area-inset-top)) calc(22px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(22px + env(safe-area-inset-left));
+    padding: calc(8px + env(safe-area-inset-top)) calc(18px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(18px + env(safe-area-inset-left));
   }
 
   .menu-topbar {
     top: calc(8px + env(safe-area-inset-top));
-    left: calc(14px + env(safe-area-inset-left));
-    right: calc(14px + env(safe-area-inset-right));
+    left: calc(12px + env(safe-area-inset-left));
+    right: calc(12px + env(safe-area-inset-right));
   }
 
   .menu-center {
@@ -1873,57 +1932,57 @@ body {
     font-size: 0.76rem;
   }
 
-  /* Barra superior en partida: 1 sola fila horizontal equilibrada sin desborde ni recorte derecho */
+  /* Barra superior en partida: 1 sola fila horizontal liviana dentro del safe-area sin recortes */
   .hud-bar {
-    grid-template-columns: minmax(0, auto) minmax(0, 1fr) minmax(0, auto);
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     grid-template-areas: "left score right";
     gap: 6px;
-    padding: max(4px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) 3px max(12px, env(safe-area-inset-left));
+    padding: calc(3px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 2px calc(10px + env(safe-area-inset-left));
+    width: 100%;
     max-width: 100%;
     overflow: hidden;
   }
 
   .hud-left,
   .hud-right {
-    gap: 5px;
-    flex-shrink: 0;
+    gap: 4px;
+    min-width: 0;
   }
 
   .room-badge {
-    font-size: 0.64rem;
-    padding: 2px 6px;
+    font-size: 0.62rem;
+    padding: 2px 5px;
   }
 
-  .chip-btn {
-    min-width: 32px;
-    min-height: 30px;
-    height: 30px;
-    padding: 0 8px;
-    font-size: 0.74rem;
-    border-bottom-width: 2px;
-    border-radius: 8px;
-    gap: 4px;
+  .hud-bar .chip-btn {
+    min-width: 30px;
+    min-height: 28px;
+    height: 28px;
+    padding: 0 7px;
+    font-size: 0.71rem;
+    border-radius: 7px;
+    gap: 3px;
   }
 
-  .chip-btn--icon {
-    width: 32px;
-    min-width: 32px;
-    height: 30px;
-    min-height: 30px;
+  .hud-bar .chip-btn--icon {
+    width: 30px;
+    min-width: 30px;
+    height: 28px;
+    min-height: 28px;
     padding: 0;
-    font-size: 0.88rem;
+    font-size: 0.84rem;
   }
 
-  .chip-btn--view {
-    min-width: 34px;
-    height: 30px;
-    padding: 0 7px;
-    font-size: 0.72rem;
+  .hud-bar .chip-btn--view {
+    min-width: 32px;
+    height: 28px;
+    padding: 0 6px;
+    font-size: 0.69rem;
   }
 
-  .chip-btn--nudge {
-    padding: 0 7px;
-    font-size: 0.68rem;
+  .hud-bar .chip-btn--nudge {
+    padding: 0 6px;
+    font-size: 0.66rem;
     white-space: nowrap;
   }
 
@@ -1933,66 +1992,71 @@ body {
     min-width: 0;
     justify-self: center;
     padding: 2px 8px;
-    gap: 6px;
+    gap: 7px;
     border-radius: 10px;
-    border-bottom-width: 2.5px;
   }
 
   .flip-team {
-    flex: 0 1 auto;
-    min-width: 0;
+    flex: 0 0 auto;
     gap: 4px;
+    padding: 1px 1px;
+  }
+
+  .hud-emblem {
+    width: 13px;
+    height: 15px;
   }
 
   .flip-team__name {
-    font-size: 0.72rem;
-    max-width: 68px;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    font-size: 0.66rem;
+    letter-spacing: 0.06em;
   }
 
   .flip-tile {
-    width: 25px;
-    height: 27px;
+    min-width: 24px;
+    height: 24px;
+    padding: 0 4px;
     border-radius: 6px;
   }
 
   .flip-tile__num {
-    font-size: 1.08rem;
+    font-size: 1.06rem;
   }
 
   .flip-center {
-    min-width: 64px;
-    padding: 0 5px;
+    min-width: 50px;
+    padding: 0 2px;
   }
 
   .flip-meta {
-    font-size: 0.62rem;
+    font-size: 0.6rem;
+    letter-spacing: 0.05em;
   }
 
   .flip-turn {
-    font-size: 0.58rem;
+    font-size: 0.54rem;
+    margin-top: 1px;
   }
 
   .canvas-stage {
     padding: 0;
   }
 
-  /* Modales adaptados a altura horizontal móvil (más anchos y en 2 columnas sin cortes ni scroll incómodo) */
+  /* Modales adaptados a altura horizontal móvil (contenidos dentro del safe-area sin 100vw) */
   .modal {
-    padding: calc(6px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+    padding: calc(6px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right)) calc(6px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
   }
 
   .modal-card {
-    max-width: min(92vw, 620px);
-    max-height: calc(100dvh - 12px);
+    max-width: min(100%, 620px);
+    max-height: calc(100dvh - 12px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     padding: 11px 15px;
     border-radius: 15px;
     border-bottom-width: 3.5px;
   }
 
   .modal-card--sm {
-    max-width: min(88vw, 540px);
+    max-width: min(100%, 540px);
   }
 
   .modal-header {

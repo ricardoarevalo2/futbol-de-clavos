@@ -20,10 +20,10 @@ import {
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=44";
+} from "./renderer.js?v=45";
 import { SoundEngine } from "./audio.js?v=26";
 import { HumanAI } from "./ai.js?v=16";
-import { OnlineMultiplayer } from "./multiplayer.js?v=44";
+import { OnlineMultiplayer } from "./multiplayer.js?v=45";
 
 const PREFS_KEY = "futbol_clavos_prefs_v4";
 const TIMED_MATCH_SECONDS = 180; // 3 minutos
@@ -576,22 +576,23 @@ class GameApp {
       this.returnToMenu();
     });
 
-    // Redimensionado responsive + detección instantánea de giro vertical <-> horizontal
+    // Redimensionado responsive + detección instantánea de giro vertical <-> horizontal (incluye safe-area iOS)
     const onResize = () => {
+      if (window.scrollX !== 0 || window.scrollY !== 0) {
+        window.scrollTo(0, 0);
+      }
       this._syncOrientationGate();
       this._resizeBoard();
     };
     window.addEventListener("resize", onResize);
     window.addEventListener("orientationchange", () => {
-      this._syncOrientationGate();
-      this._resizeBoard();
-      setTimeout(() => {
-        this._syncOrientationGate();
-        this._resizeBoard();
-      }, 150);
+      onResize();
+      setTimeout(onResize, 150);
+      setTimeout(onResize, 320);
     });
     if (window.visualViewport) {
       window.visualViewport.addEventListener("resize", onResize);
+      window.visualViewport.addEventListener("scroll", onResize);
     }
     if (window.matchMedia) {
       const portraitMql = window.matchMedia("(max-width: 900px) and (orientation: portrait)");
@@ -1179,10 +1180,9 @@ class GameApp {
     this.el.replayHud.classList.add("hidden");
     this.el.summaryModal.classList.add("hidden");
 
-    // Etiquetas naturales Azul vs Rojo
-    const labels = this._teamLabels();
-    this.el.labelBlue.textContent = labels.blue;
-    this.el.labelRed.textContent = labels.red;
+    // Etiquetas compactas y coherentes en el marcador superior (AZUL vs ROJO)
+    this.el.labelBlue.textContent = "AZUL";
+    this.el.labelRed.textContent = "ROJO";
 
     // Insignia de código de sala
     if (this.mode === "online" && this.multiplayer.roomCode) {
@@ -1236,9 +1236,7 @@ class GameApp {
   _resizeBoard() {
     this.renderer.resize(this.el.canvasStage, this._isFlipped());
     if (this.phase !== "menu") {
-      const labels = this._teamLabels();
-      this.el.labelBlue.textContent = labels.blue;
-      this.el.labelRed.textContent = labels.red;
+      this._updateTimerDisplay();
     }
   }
 
@@ -2406,28 +2404,31 @@ class GameApp {
     const blueP = this._bluePlayer();
     const redP = this._redPlayer();
 
-    const labels = this._teamLabels();
-    this.el.labelBlue.textContent = labels.blue;
-    this.el.labelRed.textContent = labels.red;
+    this.el.labelBlue.textContent = "AZUL";
+    this.el.labelRed.textContent = "ROJO";
 
     this.el.scoreBlue.textContent = String(this._scoreForPlayer(blueP));
     this.el.scoreRed.textContent = String(this._scoreForPlayer(redP));
 
-    this.el.scoreSideBlue.classList.toggle("is-turn", this.currentTurn === blueP);
-    this.el.scoreSideRed.classList.toggle("is-turn", this.currentTurn === redP);
+    const isBlueTurn = this.currentTurn === blueP;
+    const isRedTurn = this.currentTurn === redP;
+    this.el.scoreSideBlue.classList.toggle("is-turn", isBlueTurn);
+    this.el.scoreSideRed.classList.toggle("is-turn", isRedTurn);
 
     this._updateTimerDisplay();
 
-    // Textos naturales de turno
+    // Indicador breve y claro del turno actual
+    this.el.hudTurnPill.classList.toggle("is-blue-turn", this.phase !== "finished" && isBlueTurn);
+    this.el.hudTurnPill.classList.toggle("is-red-turn", this.phase !== "finished" && isRedTurn);
     if (this.phase === "finished") {
-      this.el.hudTurnPill.textContent = "Finalizado";
+      this.el.hudTurnPill.textContent = "FINAL";
     } else if (this.mode === "ai") {
-      this.el.hudTurnPill.textContent = this.currentTurn === 1 ? "Tu turno" : "Turno del rival";
+      this.el.hudTurnPill.textContent = this.currentTurn === 1 ? "TU TURNO" : "RIVAL";
     } else if (this.mode === "online") {
       const myTurn = this.currentTurn === this.multiplayer.playerNum;
-      this.el.hudTurnPill.textContent = myTurn ? "Tu turno" : "Turno del rival";
+      this.el.hudTurnPill.textContent = myTurn ? "TU TURNO" : "RIVAL";
     } else {
-      this.el.hudTurnPill.textContent = this.currentTurn === 1 ? "Turno del Azul" : "Turno del Rojo";
+      this.el.hudTurnPill.textContent = this.currentTurn === 1 ? "AZUL" : "ROJO";
     }
 
     const showNudge =
@@ -2444,7 +2445,9 @@ class GameApp {
 
     this.el.hudTimer.classList.remove("is-golden");
     if (this.matchConfig.matchType === "goals") {
-      this.el.hudTimer.textContent = `A ${this.matchConfig.goalLimit} goles`;
+      const isNarrow = typeof window !== "undefined" && window.innerWidth < 680;
+      const limit = this.matchConfig.goalLimit;
+      this.el.hudTimer.textContent = isNarrow ? `A ${limit}` : `${limit} GOLES`;
     } else {
       const sec = Math.ceil(this.timeLeft);
       const mins = Math.floor(sec / 60);
