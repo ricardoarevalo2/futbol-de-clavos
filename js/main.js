@@ -20,10 +20,10 @@ import {
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=27";
+} from "./renderer.js?v=28";
 import { SoundEngine } from "./audio.js?v=26";
 import { HumanAI } from "./ai.js?v=16";
-import { OnlineMultiplayer } from "./multiplayer.js?v=27";
+import { OnlineMultiplayer } from "./multiplayer.js?v=28";
 
 const PREFS_KEY = "futbol_clavos_prefs_v4";
 const TIMED_MATCH_SECONDS = 180; // 3 minutos
@@ -110,6 +110,7 @@ class GameApp {
       btnMenuSettings: document.getElementById("btn-menu-settings"),
       modeTiles: Array.from(document.querySelectorAll(".wood-tile[data-mode]")),
       aiOptions: document.getElementById("ai-options"),
+      menuFieldStrip: document.getElementById("menu-field-strip"),
       onlinePanel: document.getElementById("online-panel"),
       onlineNotConfigured: document.getElementById("online-not-configured"),
       onlineReady: document.getElementById("online-ready"),
@@ -607,6 +608,9 @@ class GameApp {
     this.el.onlinePanel.classList.toggle("hidden", this.prefs.mode !== "online");
     this.el.btnStartMatch.classList.toggle("hidden", this.prefs.mode === "online");
     this.el.goalLimitGroup.classList.toggle("hidden", this.prefs.matchType !== "goals");
+    if (this.el.menuFieldStrip) {
+      this.el.menuFieldStrip.classList.remove("hidden");
+    }
 
     if (this.prefs.mode === "online") {
       this._updateOnlinePanel();
@@ -740,6 +744,9 @@ class GameApp {
     const inLobby = Boolean(this.multiplayer.roomCode) && this.phase === "menu";
     this.el.onlineReady.classList.toggle("hidden", inLobby);
     this.el.onlineLobby.classList.toggle("hidden", !inLobby);
+    if (this.el.menuFieldStrip) {
+      this.el.menuFieldStrip.classList.toggle("hidden", inLobby);
+    }
     this.el.onlineStatusMsg.textContent = "";
     this.el.onlineStatusMsg.classList.remove("is-error");
   }
@@ -1541,14 +1548,6 @@ class GameApp {
           "paddle",
           0.4 + this.strike.power * 0.6
         );
-        if (this.strike.power >= 0.42) {
-          this.renderer.spawnDirtDust(
-            this.strike.bx,
-            this.strike.by,
-            speed,
-            this.strike.power > 0.72 ? 7 : 5
-          );
-        }
         if (this.strike.power > 0.75) {
           const shakeK = Math.min(1, (this.strike.power - 0.75) / 0.25);
           this.renderer.triggerImpactShake(
@@ -1610,9 +1609,6 @@ class GameApp {
         if (this.replayStepCounter % 2 === 0) {
           const curSpeed = Math.hypot(this.world.ball.vx, this.world.ball.vy);
           this.renderer.recordBallTrail(this.world.ball.x, this.world.ball.y, curSpeed);
-          if (curSpeed > 560 && this.replayStepCounter % 6 === 0) {
-            this.renderer.spawnDirtDust(this.world.ball.x, this.world.ball.y, curSpeed, 1);
-          }
 
           const paddleSnap = this.strike.active ? this._getActivePaddleState() : null;
           this.replayBuffer.push(this.world.captureSnapshot(paddleSnap));
@@ -1748,9 +1744,6 @@ class GameApp {
     this.renderer.recordBallTrail(this.world.ball.x, this.world.ball.y, curSpeed);
     if (!isInGoalCelebration) {
       this.audio.updateRollingSound(curSpeed, this.prefs.marbleStyle, this.matchConfig.fieldType);
-      if (curSpeed > 560 && Math.random() < 0.25) {
-        this.renderer.spawnDirtDust(this.world.ball.x, this.world.ball.y, curSpeed, 1);
-      }
     } else {
       this.audio.stopRollingSound(false);
     }

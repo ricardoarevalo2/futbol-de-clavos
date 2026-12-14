@@ -523,17 +523,19 @@ body {
   color: #6b533c;
 }
 
-/* Selector discreto de dificultad dentro de la tarjeta */
-.difficulty-strip {
+/* Selector discreto de dificultad y cancha dentro de la tarjeta */
+.difficulty-strip,
+.menu-field-strip {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding-top: 9px;
+  gap: 5px;
+  padding-top: 8px;
   border-top: 1px solid rgba(245, 238, 219, 0.11);
 }
 
-.difficulty-strip__label {
-  font-size: 0.7rem;
+.difficulty-strip__label,
+.menu-field-strip__label {
+  font-size: 0.68rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.1em;
@@ -597,6 +599,11 @@ body {
   padding: 4px;
 }
 
+.field-picker--menu {
+  gap: 3px;
+  padding: 3px;
+}
+
 .field-btn {
   display: flex;
   flex-direction: column;
@@ -606,6 +613,21 @@ body {
   padding: 7px 3px 6px;
   min-width: 0;
   white-space: nowrap;
+}
+
+.field-picker--menu .field-btn {
+  gap: 3px;
+  padding: 5px 2px 4px;
+}
+
+.field-picker--menu .field-swatch {
+  width: 22px;
+  height: 13px;
+  border-radius: 4px;
+}
+
+.field-picker--menu .field-btn__label {
+  font-size: 0.62rem;
 }
 
 .field-btn.is-active {
@@ -1421,36 +1443,46 @@ body {
 @media (max-width: 720px) {
   .menu-center {
     max-width: 344px;
-    gap: 11px;
+    gap: 9px;
   }
 
   .brand-logo {
-    width: min(74vw, 255px);
-    max-height: 26dvh;
+    width: min(68vw, 236px);
+    max-height: 22dvh;
     margin: -10px auto -8px;
   }
 
   .menu-card {
-    padding: 10px;
-    gap: 8px;
+    padding: 9px;
+    gap: 7px;
     border-radius: 16px;
   }
 
+  .mode-stack {
+    gap: 5px;
+  }
+
   .wood-tile {
-    padding: 9px 12px;
+    padding: 8px 11px;
   }
 
   .wood-tile__title {
-    font-size: 0.91rem;
+    font-size: 0.89rem;
   }
 
   .wood-tile__sub {
-    font-size: 0.72rem;
+    font-size: 0.71rem;
+  }
+
+  .difficulty-strip,
+  .menu-field-strip {
+    padding-top: 7px;
+    gap: 4px;
   }
 
   .wood-btn--play {
-    padding: 13px 18px;
-    font-size: 1.18rem;
+    padding: 12px 18px;
+    font-size: 1.15rem;
   }
 
   /* Barra superior ultra compacta en celulares para maximizar altura de la cancha 3D */
@@ -1547,21 +1579,42 @@ body {
 /* Celulares muy bajitos (ej. iPhone SE 667px) — compactación extra sin scroll */
 @media (max-height: 700px) and (max-width: 720px) {
   .menu-center {
-    gap: 9px;
+    gap: 7px;
   }
 
   .brand-logo {
-    width: min(64vw, 205px);
-    max-height: 22dvh;
+    width: min(58vw, 185px);
+    max-height: 18dvh;
     margin: -8px auto -6px;
   }
 
+  .menu-card {
+    padding: 8px;
+    gap: 6px;
+  }
+
   .wood-tile {
-    padding: 8px 11px;
+    padding: 7px 10px;
+  }
+
+  .difficulty-strip,
+  .menu-field-strip {
+    padding-top: 6px;
+    gap: 3px;
+  }
+
+  .field-picker--menu .field-btn {
+    padding: 4px 2px 3px;
+    gap: 2px;
+  }
+
+  .field-picker--menu .field-swatch {
+    width: 19px;
+    height: 11px;
   }
 
   .wood-btn--play {
-    padding: 11px 16px;
-    font-size: 1.08rem;
+    padding: 10px 16px;
+    font-size: 1.06rem;
   }
 }

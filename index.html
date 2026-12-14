@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,800;9..144,900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=27" />
+  <link rel="stylesheet" href="./styles.css?v=28" />
   <script type="importmap">
     {
       "imports": {
@@ -163,6 +163,33 @@
             </div>
           </div>
 
+          <!-- Selector compacto de Cancha integrado en el menú principal -->
+          <div id="menu-field-strip" class="menu-field-strip" role="group" aria-label="Cancha">
+            <span class="menu-field-strip__label">Cancha</span>
+            <div class="segmented segmented--wood field-picker field-picker--menu" data-setting="fieldType">
+              <button type="button" class="seg-btn field-btn is-active" data-value="classic">
+                <span class="field-swatch field-swatch--classic" aria-hidden="true"></span>
+                <span class="field-btn__label">Clásica</span>
+              </button>
+              <button type="button" class="seg-btn field-btn" data-value="dirt">
+                <span class="field-swatch field-swatch--dirt" aria-hidden="true"></span>
+                <span class="field-btn__label">Tierra</span>
+              </button>
+              <button type="button" class="seg-btn field-btn" data-value="concrete">
+                <span class="field-swatch field-swatch--concrete" aria-hidden="true"></span>
+                <span class="field-btn__label">Cemento</span>
+              </button>
+              <button type="button" class="seg-btn field-btn" data-value="parquet">
+                <span class="field-swatch field-swatch--parquet" aria-hidden="true"></span>
+                <span class="field-btn__label">Parquet</span>
+              </button>
+              <button type="button" class="seg-btn field-btn" data-value="turf">
+                <span class="field-swatch field-swatch--turf" aria-hidden="true"></span>
+                <span class="field-btn__label">Sintético</span>
+              </button>
+            </div>
+          </div>
+
           <!-- Panel Online integrado en la misma tarjeta (al elegir Jugar con un amigo) -->
           <div id="online-panel" class="online-box hidden">
             <div id="online-not-configured" class="notice notice--warn hidden">
@@ -202,7 +229,7 @@
           Jugar
         </button>
       </div>
-      <span class="version-tag" aria-label="Versión del juego">v27</span>
+      <span class="version-tag" aria-label="Versión del juego">v28</span>
     </section>
 
     <!-- ==================== OVERLAY DE CONEXIÓN DIRECTA (?sala=CODIGO) ==================== -->
@@ -273,7 +300,7 @@
               </button>
               <button type="button" class="field-btn seg-btn" data-value="concrete">
                 <span class="field-swatch field-swatch--concrete" aria-hidden="true"></span>
-                <span class="field-btn__label">Multicancha</span>
+                <span class="field-btn__label">Cemento</span>
               </button>
               <button type="button" class="field-btn seg-btn" data-value="parquet">
                 <span class="field-swatch field-swatch--parquet" aria-hidden="true"></span>
@@ -357,6 +384,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=27"></script>
+  <script type="module" src="./js/main.js?v=28"></script>
 </body>
 </html>

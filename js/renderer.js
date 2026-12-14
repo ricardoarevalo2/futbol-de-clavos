@@ -171,12 +171,11 @@ export class BoardRenderer {
     this.fieldType = world?.fieldType || "classic";
     this.pitchBundles = {};
     this.ballDirtLevel = 0;
-    this._dirtTintColor = new THREE.Color(0xc49566);
+    this._dirtTintColor = new THREE.Color(0xb47942);
     this._tmpColor = new THREE.Color();
 
     // Efectos 3D ("Juice")
     this.particles = [];
-    this.dustPuffs = [];
     this.impactRings = [];
     this.ballTrail = [];
     this.confetti = [];
@@ -764,29 +763,6 @@ export class BoardRenderer {
     map.colorSpace = THREE.SRGBColorSpace;
     const bumpMap = new THREE.CanvasTexture(bumpCanvas);
     return { map, bumpMap };
-  }
-
-  /**
-   * Textura suave con borde difuminado (gradiente radial orgánico) para micro-nubes de polvo en tierra.
-   */
-  _createSoftDustTexture() {
-    const s = 64;
-    const c = document.createElement("canvas");
-    c.width = s;
-    c.height = s;
-    const ctx = c.getContext("2d");
-    const cx = s * 0.5;
-    const cy = s * 0.5;
-    const g = ctx.createRadialGradient(cx, cy, 1, cx, cy, s * 0.48);
-    g.addColorStop(0, "rgba(255, 255, 255, 0.92)");
-    g.addColorStop(0.38, "rgba(255, 255, 255, 0.52)");
-    g.addColorStop(0.72, "rgba(255, 255, 255, 0.14)");
-    g.addColorStop(1, "rgba(255, 255, 255, 0)");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, s, s);
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    return tex;
   }
 
   /**
@@ -2997,9 +2973,8 @@ export class BoardRenderer {
       this.trailPool.push(m);
     }
 
-    // Geometrías reutilizables y textura difuminada para partículas, polvo orgánico, ondas y confeti 3D
+    // Geometrías reutilizables para partículas, ondas y confeti 3D
     this.geoSpark = new THREE.SphereGeometry(0.02, 6, 6);
-    this.texDustPuff = this._createSoftDustTexture();
     this.geoRing = new THREE.RingGeometry(0.06, 0.095, 24);
     this.geoRing.rotateX(-Math.PI / 2);
     this.geoConfetti = new THREE.PlaneGeometry(0.09, 0.055);
@@ -3048,59 +3023,13 @@ export class BoardRenderer {
     const base = this.marbleBaseColors.get(mat);
     if (!base) return;
     const fc = FIELD_CONFIGS[this.fieldType] || FIELD_CONFIGS.classic;
-    // Tinte terroso muy sutil (máximo 22%) para empolvar sin tapar el diseño de la pelota
-    const tintAmt = fc.hasDirtTint ? Math.min(0.22, this.ballDirtLevel * 0.22) : 0;
+    // Tinte terroso perceptible al rodar sobre tierra (máximo 38% para no tapar nunca el diseño de la pelota)
+    const tintAmt = fc.hasDirtTint ? Math.min(0.38, this.ballDirtLevel * 0.38) : 0;
     if (tintAmt <= 0.002) {
       mat.color.copy(base);
     } else {
       this._tmpColor.copy(base).lerp(this._dirtTintColor, tintAmt);
       mat.color.copy(this._tmpColor);
-    }
-  }
-
-  spawnDirtDust(x, y, speed = 700, count = 4) {
-    const fc = FIELD_CONFIGS[this.fieldType];
-    if (!fc || !fc.hasDust || speed < 360) return;
-    const intensity = Math.max(0.22, Math.min(1, (speed - 360) / 900));
-    const vp = physicsToVisual(x, y, this.flipPerspective);
-    const wx = toWorldX(vp.x);
-    const wz = toWorldZ(vp.y);
-    const palette = [0xcda06e, 0xba8856, 0xd4ae80];
-
-    for (let i = 0; i < count; i++) {
-      if (this.dustPuffs.length >= 34) break;
-      const startOpacity = (0.17 + Math.random() * 0.14) * intensity;
-      const mat = new THREE.SpriteMaterial({
-        map: this.texDustPuff,
-        color: palette[i % palette.length],
-        transparent: true,
-        opacity: startOpacity,
-        depthWrite: false
-      });
-      const sprite = new THREE.Sprite(mat);
-      const baseScale = (0.14 + Math.random() * 0.1) * (0.75 + intensity * 0.45);
-      sprite.position.set(
-        wx + (Math.random() - 0.5) * 0.14,
-        0.04 + Math.random() * 0.045,
-        wz + (Math.random() - 0.5) * 0.14
-      );
-      sprite.scale.set(baseScale, baseScale, 1);
-      this.effectsGroup.add(sprite);
-
-      const ang = Math.random() * Math.PI * 2;
-      const spd = (0.22 + Math.random() * 0.48) * intensity;
-      const maxLife = 0.3 + Math.random() * 0.15; // 300–450 ms, disipación orgánica y rápida
-      this.dustPuffs.push({
-        mesh: sprite,
-        mat,
-        baseScale,
-        vx: Math.cos(ang) * spd,
-        vy: 0.16 + Math.random() * 0.22 * intensity,
-        vz: Math.sin(ang) * spd,
-        startOpacity,
-        life: maxLife,
-        maxLife
-      });
     }
   }
 
@@ -3144,12 +3073,6 @@ export class BoardRenderer {
       p.mat.dispose();
     }
     this.particles = [];
-
-    for (const d of this.dustPuffs) {
-      this.effectsGroup.remove(d.mesh);
-      d.mat.dispose();
-    }
-    this.dustPuffs = [];
 
     for (const r of this.impactRings) {
       this.effectsGroup.remove(r.mesh);
@@ -3613,30 +3536,6 @@ export class BoardRenderer {
       }
     }
 
-    // Polvo de tierra sutil (sprites difuminados en cancha de tierra al golpear con fuerza media/alta)
-    for (let i = this.dustPuffs.length - 1; i >= 0; i--) {
-      const d = this.dustPuffs[i];
-      d.mesh.position.x += d.vx * fxDt;
-      d.mesh.position.y += d.vy * fxDt;
-      d.mesh.position.z += d.vz * fxDt;
-      d.vx *= Math.exp(-4.6 * fxDt);
-      d.vz *= Math.exp(-4.6 * fxDt);
-      d.vy *= Math.exp(-3.4 * fxDt);
-      d.life -= fxDt;
-      const frac = Math.max(0, d.life / d.maxLife);
-      const u = 1 - frac;
-      // Expansión suave al brotar y disipación gradual
-      const curScale = d.baseScale * (0.75 + 1.15 * (1 - Math.pow(1 - u, 2)));
-      d.mesh.scale.set(curScale, curScale, 1);
-      const fadeIn = Math.min(1, u * 5.5);
-      d.mat.opacity = d.startOpacity * fadeIn * frac * frac;
-      if (d.life <= 0) {
-        this.effectsGroup.remove(d.mesh);
-        d.mat.dispose();
-        this.dustPuffs.splice(i, 1);
-      }
-    }
-
     // Ondas metálicas 3D
     for (let i = this.impactRings.length - 1; i >= 0; i--) {
       const r = this.impactRings[i];
@@ -3827,9 +3726,9 @@ export class BoardRenderer {
       this._rollQuat.setFromAxisAngle(this._rollAxis, moveDist / BALL_R);
       this.ballMesh.quaternion.premultiply(this._rollQuat);
 
-      // En cancha de tierra, la pelota adquiere progresivamente un tinte polvoriento muy sutil al rodar
+      // En cancha de tierra, la pelota se empolva progresivamente de tono tierra al rodar
       if (!snap && FIELD_CONFIGS[this.fieldType]?.hasDirtTint && this.ballDirtLevel < 1) {
-        this.ballDirtLevel = Math.min(1, this.ballDirtLevel + moveDist * 0.052);
+        this.ballDirtLevel = Math.min(1, this.ballDirtLevel + moveDist * 0.145);
         this._applyBallDirtTint();
       }
     }
