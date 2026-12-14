@@ -20,7 +20,7 @@ import {
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=53";
+} from "./renderer.js?v=55";
 import { SoundEngine } from "./audio.js?v=26";
 import { HumanAI } from "./ai.js?v=16";
 import { OnlineMultiplayer } from "./multiplayer.js?v=49";

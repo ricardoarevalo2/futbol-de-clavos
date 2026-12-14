@@ -2168,7 +2168,7 @@ export class BoardRenderer {
     lctx.beginPath();
     lctx.moveTo(fr, cy - cornerYOff);
     lctx.lineTo(rightArcEndX, cy - cornerYOff);
-    lctx.arc(fr - 28, cy, threeR, Math.PI - threeAng, Math.PI + threeAng, true);
+    lctx.arc(fr - 28, cy, threeR, Math.PI + threeAng, Math.PI - threeAng, true);
     lctx.lineTo(fr, cy + cornerYOff);
     lctx.stroke();
 
