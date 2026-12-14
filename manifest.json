@@ -1,7 +1,7 @@
 {
-  "name": "Fútbol de Clavos",
-  "short_name": "Fútbol Clavos",
-  "description": "Juego artesanal de mesa de Fútbol de Clavos en 3D con modo local, IA humana y multijugador en línea.",
+  "name": "Futbolito de Clavos",
+  "short_name": "Futbolito",
+  "description": "Juego artesanal de mesa de Futbolito de Clavos en 3D con modo local, IA humana y multijugador en línea.",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",

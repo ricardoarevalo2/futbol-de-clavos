@@ -397,10 +397,16 @@ body {
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: radial-gradient(circle at 32% 30%, #ffffff 0%, #faf3e2 48%, #d7c7a5 100%);
+  background:
+    radial-gradient(circle at 50% 50%, #1d1f22 0 21%, transparent 23%),
+    radial-gradient(circle at 18% 24%, #1d1f22 0 15%, transparent 17%),
+    radial-gradient(circle at 84% 26%, #1d1f22 0 15%, transparent 17%),
+    radial-gradient(circle at 22% 84%, #1d1f22 0 14%, transparent 16%),
+    radial-gradient(circle at 80% 82%, #1d1f22 0 14%, transparent 16%),
+    radial-gradient(circle at 34% 28%, #ffffff 0%, #f4f1e8 58%, #cfc8b8 100%);
   box-shadow:
-    inset -2px -2px 4px rgba(130, 108, 72, 0.25),
-    0 2px 5px rgba(40, 28, 12, 0.32);
+    inset -2px -2px 3px rgba(32, 26, 18, 0.25),
+    0 2px 5px rgba(32, 22, 10, 0.34);
 }
 
 .hero-title {
@@ -508,8 +514,8 @@ body {
 }
 
 .segmented--4 .seg-btn {
-  font-size: 0.78rem;
-  padding: 7px 4px;
+  font-size: 0.74rem;
+  padding: 7px 3px;
 }
 
 .seg-btn.is-active {

@@ -14,6 +14,7 @@
  */
 
 const MUTE_STORAGE_KEY = "futbol_clavos_muted";
+const MAX_GOAL_CELEBRATION_SEC = 5.0; // Tope absoluto en línea de tiempo de AudioContext
 
 /**
  * Codifica muestras Float32 (-1..1) en un Blob WAV PCM 16-bit mono y devuelve su URL.
@@ -104,18 +105,88 @@ export class SoundEngine {
     window.addEventListener("mouseup", onActivation, opts);
 
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") {
-        if (this.ctx && this.ctx.state !== "running") {
-          this.ctx.resume().catch(() => {});
-        }
-        if (!this.muted && this.keepAliveAudio && this.keepAliveAudio.paused) {
-          this.keepAliveAudio.play().catch(() => {});
-        }
-      } else if (this.keepAliveAudio && !this.keepAliveAudio.paused) {
-        this.keepAliveAudio.pause();
-        this.keepAlivePlaying = false;
+      if (document.hidden || document.visibilityState !== "visible") {
+        this.handleAppHidden();
+      } else {
+        this.handleAppVisible();
       }
     });
+
+    window.addEventListener("pagehide", () => {
+      this.handleAppHidden();
+    });
+  }
+
+  /**
+   * Llamado al ocultar la pestaña, minimizar o bloquear el dispositivo:
+   * corta de inmediato cualquier sonido continuo/celebración y suspende el AudioContext.
+   */
+  handleAppHidden() {
+    this.stopAllContinuousSoundsImmediate();
+
+    if (this.keepAliveAudio && !this.keepAliveAudio.paused) {
+      try {
+        this.keepAliveAudio.pause();
+      } catch {
+        // Ignorar
+      }
+      this.keepAlivePlaying = false;
+    }
+
+    if (this.ctx && this.ctx.state === "running") {
+      this.ctx.suspend().catch(() => {});
+    }
+  }
+
+  /**
+   * Llamado al volver a la pestaña: reanuda limpiamente el AudioContext sin retomar aplausos viejos.
+   */
+  handleAppVisible() {
+    if (this.ctx && this.ctx.state === "suspended") {
+      this.ctx.resume().catch(() => {});
+    }
+    if (!this.muted && this.keepAliveAudio && this.keepAliveAudio.paused) {
+      this.keepAliveAudio.play().catch(() => {});
+    }
+  }
+
+  /**
+   * Detiene y desconecta de forma inmediata cualquier sonido continuo en curso (aplausos/estadio).
+   */
+  stopAllContinuousSoundsImmediate() {
+    const nodes = this.activeGoalNodes;
+    this.activeGoalNodes = null;
+    if (!nodes) return;
+
+    if (nodes.cleanupTimer) {
+      clearTimeout(nodes.cleanupTimer);
+    }
+
+    try {
+      if (this.ctx) {
+        const now = this.ctx.currentTime;
+        nodes.bus.gain.cancelScheduledValues(now);
+        nodes.bus.gain.setValueAtTime(0, now);
+        try {
+          nodes.roarSrc.stop(now);
+        } catch {
+          // Ya detenido
+        }
+        try {
+          nodes.clapSrc.stop(now);
+        } catch {
+          // Ya detenido
+        }
+        try {
+          nodes.swellLfo.stop(now);
+        } catch {
+          // Ya detenido
+        }
+      }
+      nodes.bus.disconnect();
+    } catch {
+      // Ignorar si ya fue desconectado
+    }
   }
 
   _loadMutePref() {
@@ -606,14 +677,16 @@ export class SoundEngine {
 
   /**
    * Gol: silbato corto de árbitro seguido de rugido de estadio y aplausos orgánicos
-   * (sin escalas musicales ni tonos sintéticos). El ambiente se mantiene vivo durante
-   * la repetición y se atenúa limpiamente con fadeOutGoalCelebration().
+   * (sin escalas musicales ni tonos sintéticos). Siempre programa una parada obligatoria
+   * (hard stop + fade out <= 5 s) directamente en la línea de tiempo del AudioContext.
    */
   playGoalSound() {
-    this.stopGoalCelebration(0.05);
+    this.stopAllContinuousSoundsImmediate();
+    if (typeof document !== "undefined" && document.hidden) return;
     this.playNetHit(560);
 
     this._withRunningContext((t) => {
+      if (typeof document !== "undefined" && document.hidden) return;
       // 1. Silbato corto de árbitro (trino natural con aire, ~0.27s)
       const whistleFreq = 2810 + (Math.random() - 0.5) * 90;
       const whistle1 = this.ctx.createOscillator();
@@ -680,10 +753,17 @@ export class SoundEngine {
       // 2. Rugido de estadio + aplausos en capas (sin melodías ni tonos musicales)
       if (!this.crowdNoiseBuffer || !this.applauseBuffer) return;
 
+      const hardEnd = t + MAX_GOAL_CELEBRATION_SEC;
+      const autoFadeStart = hardEnd - 0.85;
+
       const bus = this.ctx.createGain();
       bus.gain.setValueAtTime(0.001, t + 0.08);
       bus.gain.linearRampToValueAtTime(0.68, t + 0.42);
       bus.gain.setValueAtTime(0.62, t + 1.15);
+      // Parada obligatoria en la línea de tiempo del AudioContext (nunca supera 5 s aunque rAF se pause)
+      bus.gain.setValueAtTime(0.62, autoFadeStart);
+      bus.gain.exponentialRampToValueAtTime(0.0005, hardEnd - 0.04);
+      bus.gain.setValueAtTime(0, hardEnd);
       bus.connect(this.masterGain);
 
       // Capa A: Rugido cálido de hinchada (dos formantes filtrados + respiración orgánica)
@@ -742,27 +822,53 @@ export class SoundEngine {
       clapSrc.start(t + 0.12);
       swellLfo.start(t + 0.08);
 
-      // Seguridad: fade out automático si por cualquier motivo no se llama manualmente tras 14 s
-      bus.gain.setTargetAtTime(0.0001, t + 13.5, 0.4);
+      // Hard stop obligatorio directamente en la línea de tiempo de Web Audio (máximo 5 s)
+      roarSrc.stop(hardEnd);
+      clapSrc.stop(hardEnd);
+      swellLfo.stop(hardEnd);
 
-      this.activeGoalNodes = { bus, roarSrc, clapSrc, swellLfo };
+      const goalNodes = { bus, roarSrc, clapSrc, swellLfo, hardEnd, cleanupTimer: null };
+      const release = () => {
+        if (this.activeGoalNodes === goalNodes) {
+          this.activeGoalNodes = null;
+        }
+        try {
+          bus.disconnect();
+        } catch {
+          // Ignorar
+        }
+      };
+      roarSrc.onended = release;
+      goalNodes.cleanupTimer = setTimeout(release, Math.ceil((MAX_GOAL_CELEBRATION_SEC + 0.3) * 1000));
+
+      this.activeGoalNodes = goalNodes;
     });
   }
 
   /**
-   * Suaviza los aplausos y el rugido a un plano cálido de fondo durante la repetición en cámara lenta.
+   * Suaviza los aplausos y el rugido a un plano cálido de fondo durante la repetición en cámara lenta,
+   * preservando siempre el fade out y el hard stop obligatorio antes de los 5 s.
    */
   duckGoalCelebration() {
     if (!this.activeGoalNodes || !this.ctx) return;
     const t = this.ctx.currentTime;
-    const { bus } = this.activeGoalNodes;
+    const { bus, hardEnd } = this.activeGoalNodes;
+    if (t >= hardEnd - 0.1) return;
+
+    const duckTarget = 0.24;
+    const duckDoneAt = Math.min(t + 0.45, hardEnd - 0.15);
+    const fadeStart = Math.max(duckDoneAt, hardEnd - 0.65);
+
     bus.gain.cancelScheduledValues(t);
     bus.gain.setValueAtTime(Math.max(0.001, bus.gain.value), t);
-    bus.gain.linearRampToValueAtTime(0.26, t + 0.45);
+    bus.gain.linearRampToValueAtTime(duckTarget, duckDoneAt);
+    bus.gain.setValueAtTime(duckTarget, fadeStart);
+    bus.gain.exponentialRampToValueAtTime(0.0005, Math.max(fadeStart + 0.04, hardEnd - 0.04));
+    bus.gain.setValueAtTime(0, hardEnd);
   }
 
   /**
-   * Fade out limpio de la celebración cuando la polca vuelve al centro para el saque.
+   * Fade out limpio de la celebración cuando la pelota vuelve al centro para el saque.
    */
   stopGoalCelebration(fadeSec = 0.55) {
     if (!this.activeGoalNodes || !this.ctx) {
@@ -771,17 +877,44 @@ export class SoundEngine {
     }
     const nodes = this.activeGoalNodes;
     this.activeGoalNodes = null;
+    if (nodes.cleanupTimer) {
+      clearTimeout(nodes.cleanupTimer);
+    }
 
     try {
       const t = this.ctx.currentTime;
+      const safeFade = Math.max(0.04, fadeSec);
+      const fadeEnd = Math.min(nodes.hardEnd || t + safeFade, t + safeFade);
+      const stopAt = Math.min(nodes.hardEnd || fadeEnd + 0.04, fadeEnd + 0.04);
+
       nodes.bus.gain.cancelScheduledValues(t);
       nodes.bus.gain.setValueAtTime(Math.max(0.001, nodes.bus.gain.value), t);
-      nodes.bus.gain.exponentialRampToValueAtTime(0.0005, t + Math.max(0.04, fadeSec));
+      nodes.bus.gain.exponentialRampToValueAtTime(0.0005, Math.max(t + 0.03, fadeEnd));
+      nodes.bus.gain.setValueAtTime(0, stopAt);
 
-      const stopAt = t + Math.max(0.06, fadeSec) + 0.04;
-      nodes.roarSrc.stop(stopAt);
-      nodes.clapSrc.stop(stopAt);
-      nodes.swellLfo.stop(stopAt);
+      try {
+        nodes.roarSrc.stop(stopAt);
+      } catch {
+        // Ignorar si ya tenía un stop anterior
+      }
+      try {
+        nodes.clapSrc.stop(stopAt);
+      } catch {
+        // Ignorar
+      }
+      try {
+        nodes.swellLfo.stop(stopAt);
+      } catch {
+        // Ignorar
+      }
+
+      setTimeout(() => {
+        try {
+          nodes.bus.disconnect();
+        } catch {
+          // Ignorar
+        }
+      }, Math.ceil((Math.max(0.06, stopAt - t) + 0.1) * 1000));
     } catch {
       // Ignorar si ya estaban detenidos
     }

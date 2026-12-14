@@ -1,23 +1,23 @@
 /**
- * Controlador principal de "Fútbol de Clavos".
+ * Controlador principal de "Futbolito de Clavos".
  * Coordina el menú minimalista sobre cancha viva, marcador de tablillas abatibles (Azul vs Rojo),
  * perspectiva unificada en línea estilo "Clash Royale", ritmo de gol (1.5 s celebración ->
  * 0.3 s transición -> 2.5 s repetición en cámara lenta con toque para saltar -> reinicio),
  * IA humana y estadísticas finales.
  */
 
-import { BOARD, FIXED_DT, FORMATIONS, PhysicsWorld, speedToDisplayKmh } from "./physics.js?v=12";
+import { BOARD, FIXED_DT, FORMATIONS, PhysicsWorld, speedToDisplayKmh } from "./physics.js?v=13";
 import {
   BoardRenderer,
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=12";
-import { SoundEngine } from "./audio.js?v=12";
-import { HumanAI } from "./ai.js?v=12";
-import { OnlineMultiplayer } from "./multiplayer.js?v=12";
+} from "./renderer.js?v=13";
+import { SoundEngine } from "./audio.js?v=13";
+import { HumanAI } from "./ai.js?v=13";
+import { OnlineMultiplayer } from "./multiplayer.js?v=13";
 
-const PREFS_KEY = "futbol_clavos_prefs_v3";
+const PREFS_KEY = "futbol_clavos_prefs_v4";
 const TIMED_MATCH_SECONDS = 180; // 3 minutos
 const RECONCILE_DURATION = 0.12; // 120 ms de interpolación suave de diferencias residuales
 
@@ -34,7 +34,7 @@ const DEFAULT_PREFS = {
   matchType: "goals", // 'goals' | 'time'
   goalLimit: 5, // 3 | 5 | 7
   formation: "classic", // 'classic' | 'defensive' | 'open'
-  marbleStyle: "ivory-white", // 'ivory-white' | 'chrome-steel' | 'glass-blue' | 'classic-marble'
+  marbleStyle: "classic-soccer", // 'classic-soccer' | 'cat-eye' | 'chrome-steel' | 'glass-blue'
   aimGuide: "short", // 'full' | 'short' | 'none'
   viewMode: "3d" // '3d' | '2d'
 };
@@ -45,8 +45,10 @@ function loadPrefs() {
     if (raw) {
       return { ...DEFAULT_PREFS, ...JSON.parse(raw) };
     }
-    // Migrar preferencias previas (v2) estrenando el nuevo color Marfil de alto contraste por defecto
-    const legacy = localStorage.getItem("futbol_clavos_prefs_v2");
+    // Migrar preferencias previas (v3/v2) activando la nueva Pelota de Fútbol clásica por defecto
+    const legacy =
+      localStorage.getItem("futbol_clavos_prefs_v3") ||
+      localStorage.getItem("futbol_clavos_prefs_v2");
     if (legacy) {
       const parsed = JSON.parse(legacy);
       return { ...DEFAULT_PREFS, ...parsed, marbleStyle: DEFAULT_PREFS.marbleStyle };
@@ -495,6 +497,24 @@ class GameApp {
     if (window.visualViewport) {
       window.visualViewport.addEventListener("resize", onResize);
     }
+
+    // Ciclo de vida de pestaña/ventana: cortar audio continuo y cancelar arrastre al ocultarse
+    const onHidden = () => {
+      if (this.aim.active) {
+        this._cancelAim();
+      }
+      this.audio.handleAppHidden();
+      this.lastFrameTs = 0;
+    };
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden || document.visibilityState !== "visible") {
+        onHidden();
+      } else {
+        this.lastFrameTs = 0;
+        this.audio.handleAppVisible();
+      }
+    });
+    window.addEventListener("pagehide", onHidden);
 
     // Teclado: Escape cancela puntería / cierra modales; Espacio o Escape salta repetición
     window.addEventListener("keydown", (e) => {

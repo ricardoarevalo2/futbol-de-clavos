@@ -11,7 +11,7 @@
 import { firebaseConfig, isFirebaseConfigured } from "../firebase-config.js";
 
 const FIREBASE_VERSION = "10.12.5";
-export const APP_VERSION = "12";
+export const APP_VERSION = "13";
 
 export class OnlineMultiplayer {
   constructor() {
@@ -91,7 +91,7 @@ export class OnlineMultiplayer {
 
   getWhatsAppInviteUrl(code = this.roomCode) {
     const shareUrl = this.getShareUrl(code);
-    const text = `¡Te desafío a una partida de Fútbol de Clavos! Entrá directo a mi sala (${code}) acá: ${shareUrl}`;
+    const text = `¡Te desafío a una partida de Futbolito de Clavos! Entrá directo a mi sala (${code}) acá: ${shareUrl}`;
     return `https://wa.me/?text=${encodeURIComponent(text)}`;
   }
 

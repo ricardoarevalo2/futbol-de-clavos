@@ -1,13 +1,13 @@
 /**
  * Renderizador 3D real en WebGL usando Three.js (vía CDN ES Modules, sin build step)
- * para "Fútbol de Clavos".
+ * para "Futbolito de Clavos".
  *
- * - Escena artesanal: mesa oscura mate cálida con viñeta suave, tablero grueso de roble con marco
- *   biselado (veta alineada en los 4 listones) y 4 tornillos de latón, cancha verde oliva en textura HD
- * - Clavos 3D metálicos (vástago + cabeza brillante + arandela Azul/Rojo) con sombras reales
+ * - Escena artesanal vivida: mesa oscura mate cálida con viñeta suave, tablero grueso de roble
+ *   con marco biselado (veta alineada en los 4 listones) y desgaste sutil, cancha verde oliva en textura HD
+ * - Clavos 3D metálicos con pátina individual (variación de roughness y tono) y aro de desgaste en la base
  * - Postes perimetrales, hilos elásticos 3D que vibran físicamente en el impacto y arcos 3D con malla
- * - Polca 3D con rodamiento físico real (cuaterniones) y 4 materiales: marfil, vidrio azul, acero y canica
- * - Paletita de madera 3D interactiva con retroceso, vibración al 100% y golpe
+ * - Pelota 3D con rodamiento físico real (cuaterniones): Fútbol clásica por defecto, Ojo de gato, Acero claro y Azul
+ * - Palito de helado de madera 3D en posición vertical/inclinada (~22°) con animación de empuje
  * - Cámara PerspectiveCamera equilibrada (~57°) + transición suave a vista cenital 2D (90°)
  * - Raycasting exacto sobre el plano y = 0 para apuntar con mouse y touch
  * - Efectos 3D: ondas/destellos metálicos, estela suave en tiros potentes, micro-vibración y confeti 3D
@@ -15,7 +15,7 @@
 
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { BOARD } from "./physics.js?v=12";
+import { BOARD } from "./physics.js?v=13";
 
 const S = 0.01; // Escala de mundo: 100 px lógicos = 1 unidad Three.js (tablero = 11.2 x 6.8)
 const BOARD_W_3D = BOARD.W * S;
@@ -26,7 +26,10 @@ const NAIL_HEIGHT = 0.26;
 const POST_HEIGHT = 0.29;
 const NET_BACK_HEIGHT = 0.26;
 const STRING_Y = 0.135;
-const PADDLE_Y = 0.165;
+const STICK_LEN = 0.66; // ~2.54 veces la altura del clavo
+const STICK_WIDTH = 0.145;
+const STICK_THICK = 0.022;
+const STICK_BASE_Y = 0.024;
 const BALL_R = BOARD.BALL_RADIUS * S;
 
 function mulberry32(seed) {
@@ -233,26 +236,21 @@ export class BoardRenderer {
     this.tableMatteBundle = this._createMatteTableBundle(1024, 1024, 101);
     this.tableMatteBundle.map.anisotropy = maxAniso;
 
-    // Texturas orgánicas de madera barnizada con veta más fina y natural para el marco y la paletita
+    // Texturas orgánicas de madera barnizada con leve desgaste artesanal para el marco
     this.frameWoodBundle = this._createOrganicWoodBundle(
       512,
       256,
-      { base: [156, 102, 54], dark: [98, 58, 25], light: [196, 138, 82], knots: 1, warpScale: 0.55 },
+      { base: [154, 100, 52], dark: [94, 55, 24], light: [194, 136, 80], knots: 1, warpScale: 0.55, addWear: true },
       202,
       1.35
     );
     this.frameWoodBundle.map.anisotropy = maxAniso;
 
-    this.paddleWoodBundle = this._createOrganicWoodBundle(
-      256,
-      128,
-      { base: [216, 178, 124], dark: [162, 118, 68], light: [242, 214, 166], knots: 1, warpScale: 0.6 },
-      303,
-      1
-    );
-    this.paddleWoodBundle.map.anisotropy = maxAniso;
+    // Textura de madera clara tipo abedul para el palito de helado (con desgaste sutil en la punta inferior)
+    this.birchStickBundle = this._createBirchStickBundle(256, 512, 309);
+    this.birchStickBundle.map.anisotropy = maxAniso;
 
-    // Textura HD de la cancha verde oliva profundo pintado a mano + marcas de desgaste y tiza nítida
+    // Textura HD de la cancha verde oliva profundo pintado a mano + marcas de uso y tiza vivida
     this.texPitch = this._createPitchTexture();
     this.texPitch.anisotropy = maxAniso;
 
@@ -261,45 +259,88 @@ export class BoardRenderer {
     this.texNet.wrapS = THREE.RepeatWrapping;
     this.texNet.wrapT = THREE.RepeatWrapping;
 
-    // Materiales metálicos realistas potenciados por RoomEnvironment
-    this.matMetalNail = new THREE.MeshStandardMaterial({
-      color: 0xeaf0f6,
-      metalness: 0.94,
-      roughness: 0.16,
-      envMapIntensity: 1.45
+    // Textura de desgaste y sombreado sutil alrededor de la base de cada clavo
+    this.texNailWear = this._createNailWearTexture();
+    this.matNailWear = new THREE.MeshBasicMaterial({
+      map: this.texNailWear,
+      transparent: true,
+      opacity: 0.52,
+      depthWrite: false
     });
 
-    this.matMetalShaft = new THREE.MeshStandardMaterial({
-      color: 0xd0d8e0,
-      metalness: 0.9,
-      roughness: 0.24,
-      envMapIntensity: 1.3
-    });
+    // Pool de materiales metálicos con pátina y micro-variación real de roughness (0.28..0.48) y tinte envejecido
+    const nailPatinaSpecs = [
+      { color: 0xe0e5ea, roughness: 0.28, metalness: 0.88, env: 1.25 },
+      { color: 0xd8dce0, roughness: 0.33, metalness: 0.86, env: 1.18 },
+      { color: 0xdad5c9, roughness: 0.36, metalness: 0.84, env: 1.12 },
+      { color: 0xd2d7dc, roughness: 0.31, metalness: 0.87, env: 1.2 },
+      { color: 0xd6cfc2, roughness: 0.42, metalness: 0.82, env: 1.05 },
+      { color: 0xccd0d4, roughness: 0.39, metalness: 0.84, env: 1.1 },
+      { color: 0xd1cac0, roughness: 0.46, metalness: 0.8, env: 1.0 },
+      { color: 0xd7dbe0, roughness: 0.48, metalness: 0.79, env: 0.98 }
+    ];
+    this.nailMetalPool = nailPatinaSpecs.map(
+      (sp) =>
+        new THREE.MeshStandardMaterial({
+          color: sp.color,
+          metalness: sp.metalness,
+          roughness: sp.roughness,
+          envMapIntensity: sp.env
+        })
+    );
+    this.nailShaftPool = nailPatinaSpecs.map(
+      (sp) =>
+        new THREE.MeshStandardMaterial({
+          color: sp.color,
+          metalness: Math.max(0.76, sp.metalness - 0.04),
+          roughness: Math.min(0.52, sp.roughness + 0.05),
+          envMapIntensity: sp.env * 0.9
+        })
+    );
+
+    this.matMetalNail = this.nailMetalPool[0];
+    this.matMetalShaft = this.nailShaftPool[1];
 
     this.matBrassScrew = new THREE.MeshStandardMaterial({
-      color: 0xe2bc6a,
-      metalness: 0.9,
-      roughness: 0.2,
-      envMapIntensity: 1.4
+      color: 0xd4ae5c,
+      metalness: 0.84,
+      roughness: 0.34,
+      envMapIntensity: 1.15
     });
 
     this.matTeamBlue = new THREE.MeshStandardMaterial({
       color: 0x1e6ec4,
-      roughness: 0.34,
-      metalness: 0.16,
-      envMapIntensity: 1.0
+      roughness: 0.38,
+      metalness: 0.14,
+      envMapIntensity: 0.95
     });
 
     this.matTeamRed = new THREE.MeshStandardMaterial({
       color: 0xd4382a,
-      roughness: 0.34,
-      metalness: 0.16,
-      envMapIntensity: 1.0
+      roughness: 0.38,
+      metalness: 0.14,
+      envMapIntensity: 0.95
+    });
+
+    this.matStickBandBlue = new THREE.MeshStandardMaterial({
+      color: 0x2270c4,
+      roughness: 0.48,
+      metalness: 0.06,
+      transparent: true,
+      opacity: 1
+    });
+
+    this.matStickBandRed = new THREE.MeshStandardMaterial({
+      color: 0xd13a2d,
+      roughness: 0.48,
+      metalness: 0.06,
+      transparent: true,
+      opacity: 1
     });
 
     this.matString = new THREE.MeshStandardMaterial({
-      color: 0xfaf6ec,
-      roughness: 0.68,
+      color: 0xf6f1e4,
+      roughness: 0.72,
       metalness: 0.02
     });
 
@@ -313,44 +354,354 @@ export class BoardRenderer {
       depthWrite: false
     });
 
-    // 4 materiales de polca con reflejos reales del entorno (Marfil brillante por defecto: máximo contraste)
+    // Materiales de pelota/canica (Fútbol clásica por defecto + Ojo de gato + Acero claro + Azul)
+    const soccerBundle = this._createSoccerBallBundle(512, 256);
+    soccerBundle.map.anisotropy = maxAniso;
+
+    const matSoccer = new THREE.MeshStandardMaterial({
+      map: soccerBundle.map,
+      bumpMap: soccerBundle.bumpMap,
+      bumpScale: 0.015,
+      roughness: 0.38,
+      metalness: 0.05,
+      envMapIntensity: 0.85
+    });
+
+    const matCatEye = new THREE.MeshPhysicalMaterial({
+      color: 0xffe49e,
+      map: this._createMarbleSwirlTexture("cat-eye"),
+      roughness: 0.05,
+      metalness: 0.04,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.02,
+      envMapIntensity: 1.85,
+      transparent: true,
+      opacity: 0.94
+    });
+
+    const matChromeBright = new THREE.MeshPhysicalMaterial({
+      color: 0xf8fbff,
+      metalness: 0.84,
+      roughness: 0.09,
+      clearcoat: 0.92,
+      clearcoatRoughness: 0.04,
+      emissive: 0x333c47,
+      emissiveIntensity: 0.32,
+      envMapIntensity: 1.9
+    });
+
+    const matGlassBlue = new THREE.MeshPhysicalMaterial({
+      color: 0x2f8cf0,
+      map: this._createMarbleSwirlTexture("blue"),
+      roughness: 0.05,
+      metalness: 0.08,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.03,
+      envMapIntensity: 1.75,
+      transparent: true,
+      opacity: 0.93
+    });
+
     this.marbleMaterials = {
-      "ivory-white": new THREE.MeshPhysicalMaterial({
-        color: 0xfffdf8,
-        map: this._createMarbleSwirlTexture("ivory"),
-        roughness: 0.07,
-        metalness: 0.04,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.03,
-        envMapIntensity: 1.65
-      }),
-      "glass-blue": new THREE.MeshPhysicalMaterial({
-        color: 0x2f8cf0,
-        map: this._createMarbleSwirlTexture("blue"),
-        roughness: 0.05,
-        metalness: 0.08,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.03,
-        envMapIntensity: 1.75,
-        transparent: true,
-        opacity: 0.93
-      }),
-      "chrome-steel": new THREE.MeshStandardMaterial({
-        color: 0xf4f8fc,
-        metalness: 1.0,
-        roughness: 0.04,
-        envMapIntensity: 1.55
-      }),
-      "classic-marble": new THREE.MeshPhysicalMaterial({
-        color: 0xffffff,
-        map: this._createMarbleSwirlTexture("classic"),
-        roughness: 0.07,
-        metalness: 0.04,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.04,
-        envMapIntensity: 1.55
-      })
+      "classic-soccer": matSoccer,
+      "cat-eye": matCatEye,
+      "chrome-steel": matChromeBright,
+      "glass-blue": matGlassBlue,
+      // Alias de respaldo para preferencias heredadas
+      "classic-marble": matCatEye,
+      "ivory-white": matSoccer
     };
+  }
+
+  /**
+   * Genera la textura de alta resolución (color + bumpMap de costuras) de la pelota de fútbol clásica
+   * mediante geometría esférica exacta de icosaedro truncado (12 pentágonos negros + 20 hexágonos blancos),
+   * sin deformación polar y con leves marcas de uso/roce realistas.
+   */
+  _createSoccerBallBundle(w, h) {
+    const colorCanvas = document.createElement("canvas");
+    colorCanvas.width = w;
+    colorCanvas.height = h;
+    const cctx = colorCanvas.getContext("2d");
+
+    const bumpCanvas = document.createElement("canvas");
+    bumpCanvas.width = w;
+    bumpCanvas.height = h;
+    const bctx = bumpCanvas.getContext("2d");
+
+    const cImg = cctx.createImageData(w, h);
+    const bImg = bctx.createImageData(w, h);
+    const cd = cImg.data;
+    const bd = bImg.data;
+
+    // 1. Construir los 12 vértices del icosaedro regular (centros exactos de los 12 pentágonos negros)
+    const phi = (1 + Math.sqrt(5)) * 0.5;
+    const inv = 1 / Math.hypot(1, phi);
+    const a = inv;
+    const b = phi * inv;
+    const rawVerts = [
+      [0, a, b], [0, -a, b], [0, a, -b], [0, -a, -b],
+      [a, b, 0], [-a, b, 0], [a, -b, 0], [-a, -b, 0],
+      [b, 0, a], [-b, 0, a], [b, 0, -a], [-b, 0, -a]
+    ];
+
+    // Vecinos de cada vértice y normales de corte para cada arista del pentágono (truncamiento 1/3)
+    const vertEdgeNormals = rawVerts.map((v, i) => {
+      const normals = [];
+      for (let j = 0; j < 12; j++) {
+        if (i === j) continue;
+        const u = rawVerts[j];
+        const dot = v[0] * u[0] + v[1] * u[1] + v[2] * u[2];
+        if (dot > 0.35) {
+          const dx = u[0] - v[0];
+          const dy = u[1] - v[1];
+          const dz = u[2] - v[2];
+          const len = Math.hypot(dx, dy, dz);
+          normals.push([dx / len, dy / len, dz / len]);
+        }
+      }
+      return normals;
+    });
+
+    // 2. Construir los 20 centros de caras del icosaedro (centros exactos de los 20 hexágonos blancos)
+    const faces = [];
+    for (let i = 0; i < 12; i++) {
+      for (let j = i + 1; j < 12; j++) {
+        const vij = rawVerts[i][0] * rawVerts[j][0] + rawVerts[i][1] * rawVerts[j][1] + rawVerts[i][2] * rawVerts[j][2];
+        if (vij < 0.35) continue;
+        for (let k = j + 1; k < 12; k++) {
+          const vik = rawVerts[i][0] * rawVerts[k][0] + rawVerts[i][1] * rawVerts[k][1] + rawVerts[i][2] * rawVerts[k][2];
+          const vjk = rawVerts[j][0] * rawVerts[k][0] + rawVerts[j][1] * rawVerts[k][1] + rawVerts[j][2] * rawVerts[k][2];
+          if (vik > 0.35 && vjk > 0.35) {
+            const fx = rawVerts[i][0] + rawVerts[j][0] + rawVerts[k][0];
+            const fy = rawVerts[i][1] + rawVerts[j][1] + rawVerts[k][1];
+            const fz = rawVerts[i][2] + rawVerts[j][2] + rawVerts[k][2];
+            const fl = Math.hypot(fx, fy, fz);
+            faces.push([fx / fl, fy / fl, fz / fl]);
+          }
+        }
+      }
+    }
+
+    const PENT_CUT = -0.20177; // Plano exacto de truncamiento 1/3 del icosaedro truncado
+
+    for (let py = 0; py < h; py++) {
+      const vNorm = (py + 0.5) / h;
+      const polar = vNorm * Math.PI;
+      const sinP = Math.sin(polar);
+      const cosP = Math.cos(polar);
+
+      for (let px = 0; px < w; px++) {
+        const uNorm = (px + 0.5) / w;
+        const az = uNorm * Math.PI * 2;
+        const x = Math.cos(az) * sinP;
+        const y = cosP;
+        const z = Math.sin(az) * sinP;
+
+        // Encontrar el vértice más cercano (posible pentágono)
+        let bestV = 0;
+        let bestVDot = -2;
+        for (let i = 0; i < 12; i++) {
+          const rv = rawVerts[i];
+          const d = x * rv[0] + y * rv[1] + z * rv[2];
+          if (d > bestVDot) {
+            bestVDot = d;
+            bestV = i;
+          }
+        }
+
+        // Evaluar si está dentro del pentágono esférico de bestV
+        const norms = vertEdgeNormals[bestV];
+        let maxEdge = -2;
+        for (let m = 0; m < 5; m++) {
+          const nm = norms[m];
+          const val = x * nm[0] + y * nm[1] + z * nm[2];
+          if (val > maxEdge) maxEdge = val;
+        }
+
+        // Anti-aliasing suave en el borde del pentágono
+        const edgeDist = maxEdge - PENT_CUT;
+        const pentMask = Math.max(0, Math.min(1, 0.5 - edgeDist / 0.018));
+
+        // Costura entre pentágono y hexágono
+        const pentSeam = Math.max(0, 1 - Math.abs(edgeDist) / 0.017);
+
+        // Costura entre hexágonos blancos adyacentes
+        let hexSeam = 0;
+        if (pentMask < 0.85) {
+          let f1 = -2;
+          let f2 = -2;
+          for (let f = 0; f < 20; f++) {
+            const fc = faces[f];
+            const d = x * fc[0] + y * fc[1] + z * fc[2];
+            if (d > f1) {
+              f2 = f1;
+              f1 = d;
+            } else if (d > f2) {
+              f2 = d;
+            }
+          }
+          const diff = f1 - f2;
+          if (diff < 0.019) {
+            hexSeam = 1 - diff / 0.019;
+          }
+        }
+
+        const seamDepth = Math.max(pentSeam, hexSeam * (1 - pentMask));
+
+        // Grano de cuero sintético y leves marcas de uso/roce en 3D (sin costuras UV)
+        const scuffField =
+          Math.sin(x * 7.3 + y * 5.1 - z * 6.4) * Math.cos(y * 8.2 + z * 4.7) +
+          0.55 * Math.sin(x * 15.1 - z * 12.8 + y * 9.3);
+        const scuff = Math.max(0, scuffField - 0.55) * 0.65;
+        const fineGrain =
+          (((Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453) % 1) + 1) % 1;
+        const grainDelta = (fineGrain - 0.5) * 11;
+
+        // Blanco cuero ligeramente cálido (#f4f0e7) con leves roces gris-oliva/arena
+        const wR = 244 - scuff * 36 + grainDelta;
+        const wG = 240 - scuff * 35 + grainDelta;
+        const wB = 231 - scuff * 40 + grainDelta;
+
+        // Negro carbón de cuero con leve desgaste satinado (#1e2024)
+        const bR = 29 + scuff * 24 + grainDelta * 0.45;
+        const bG = 31 + scuff * 24 + grainDelta * 0.45;
+        const bB = 34 + scuff * 21 + grainDelta * 0.45;
+
+        let r = wR + (bR - wR) * pentMask;
+        let g = wG + (bG - wG) * pentMask;
+        let bl = wB + (bB - wB) * pentMask;
+
+        // Oscurecer suavemente las ranuras de costura entre paneles
+        const seamShade = 1 - seamDepth * 0.38;
+        r *= seamShade;
+        g *= seamShade;
+        bl *= seamShade;
+
+        const idx = (py * w + px) * 4;
+        cd[idx] = Math.max(0, Math.min(255, r));
+        cd[idx + 1] = Math.max(0, Math.min(255, g));
+        cd[idx + 2] = Math.max(0, Math.min(255, bl));
+        cd[idx + 3] = 255;
+
+        // Relieve (bumpMap): paneles ligeramente acolchados y costuras hundidas
+        const bVal = Math.max(0, Math.min(255, Math.round(168 - seamDepth * 125 + grainDelta * 1.4)));
+        bd[idx] = bVal;
+        bd[idx + 1] = bVal;
+        bd[idx + 2] = bVal;
+        bd[idx + 3] = 255;
+      }
+    }
+
+    cctx.putImageData(cImg, 0, 0);
+    bctx.putImageData(bImg, 0, 0);
+
+    const map = new THREE.CanvasTexture(colorCanvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+    return { map, bumpMap };
+  }
+
+  /**
+   * Textura procedural de madera clara tipo abedul para el palito de helado vertical,
+   * con fibras verticales finas y un leve desgaste/oscurecimiento en la punta inferior (v = 0).
+   */
+  _createBirchStickBundle(w, h, seed) {
+    const colorCanvas = document.createElement("canvas");
+    colorCanvas.width = w;
+    colorCanvas.height = h;
+    const cctx = colorCanvas.getContext("2d");
+
+    const bumpCanvas = document.createElement("canvas");
+    bumpCanvas.width = w;
+    bumpCanvas.height = h;
+    const bctx = bumpCanvas.getContext("2d");
+
+    const rand = mulberry32(seed);
+    const cImg = cctx.createImageData(w, h);
+    const bImg = bctx.createImageData(w, h);
+    const cd = cImg.data;
+    const bd = bImg.data;
+
+    const p1 = rand() * 8;
+    const p2 = rand() * 8;
+
+    for (let y = 0; y < h; y++) {
+      // y = 0 es la punta superior del palito; y = h es la punta inferior que golpea la pelota
+      const ny = y / h;
+      // Oscurecimiento/desgaste cálido muy natural en el 22% inferior del palito
+      const tipWear = ny > 0.74 ? Math.pow((ny - 0.74) / 0.26, 1.5) : 0;
+
+      for (let x = 0; x < w; x++) {
+        const nx = x / w;
+        const warp = Math.sin(ny * Math.PI * 2 + p1) * 0.025 + Math.sin(ny * 14 + nx * 4 + p2) * 0.008;
+        const fiber =
+          0.5 +
+          0.5 * Math.sin((nx + warp) * 78) * 0.55 +
+          0.25 * Math.cos((nx + warp * 0.5) * 190 + ny * 6);
+        const micro = (((Math.sin(x * 12.9898 + y * 78.233) * 43758.5453) % 1) + 1) % 1;
+
+        // Abedul claro cálido (#e8d4af .. #f3e5c8) con sutiles vetas doradas (#cfb284)
+        const tone = fiber * 0.7 + micro * 0.3;
+        let r = 216 + tone * 29;
+        let g = 190 + tone * 32;
+        let b = 148 + tone * 30;
+
+        // Desgaste y roce en la punta inferior (madera más sobada y oscurecida por los golpes)
+        if (tipWear > 0) {
+          const spot = 0.78 + 0.22 * Math.sin(nx * 24 + ny * 32);
+          const wearAmt = tipWear * spot;
+          r -= wearAmt * 42;
+          g -= wearAmt * 44;
+          b -= wearAmt * 40;
+        }
+
+        const idx = (y * w + x) * 4;
+        cd[idx] = Math.max(0, Math.min(255, r));
+        cd[idx + 1] = Math.max(0, Math.min(255, g));
+        cd[idx + 2] = Math.max(0, Math.min(255, b));
+        cd[idx + 3] = 255;
+
+        const bVal = Math.max(0, Math.min(255, Math.round(115 + fiber * 75 + micro * 25)));
+        bd[idx] = bVal;
+        bd[idx + 1] = bVal;
+        bd[idx + 2] = bVal;
+        bd[idx + 3] = 255;
+      }
+    }
+
+    cctx.putImageData(cImg, 0, 0);
+    bctx.putImageData(bImg, 0, 0);
+
+    const map = new THREE.CanvasTexture(colorCanvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    const bumpMap = new THREE.CanvasTexture(bumpCanvas);
+    return { map, bumpMap };
+  }
+
+  /**
+   * Halo circular muy tenue de desgaste/sombreado en la madera alrededor de la base de cada clavo.
+   */
+  _createNailWearTexture() {
+    const s = 64;
+    const c = document.createElement("canvas");
+    c.width = s;
+    c.height = s;
+    const ctx = c.getContext("2d");
+    const cx = s * 0.5;
+    const cy = s * 0.5;
+
+    const g = ctx.createRadialGradient(cx, cy, s * 0.14, cx, cy, s * 0.48);
+    g.addColorStop(0, "rgba(14, 20, 8, 0.72)");
+    g.addColorStop(0.52, "rgba(22, 30, 12, 0.34)");
+    g.addColorStop(0.76, "rgba(186, 170, 128, 0.14)");
+    g.addColorStop(1, "rgba(186, 170, 128, 0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, s, s);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
   }
 
   /**
@@ -544,6 +895,33 @@ export class BoardRenderer {
     bctx.putImageData(bImg, 0, 0);
     rctx.putImageData(rImg, 0, 0);
 
+    // Leves marcas de uso artesanal y pátina en los bordes del listón si está habilitado
+    if (palette.addWear) {
+      for (let i = 0; i < 42; i++) {
+        const sx = rand() * w;
+        const sy = rand() * h;
+        const sl = 6 + rand() * 24;
+        const ang = (rand() - 0.5) * 0.45;
+        cctx.strokeStyle =
+          rand() > 0.35
+            ? `rgba(42, 22, 8, ${0.08 + rand() * 0.1})`
+            : `rgba(232, 198, 148, ${0.06 + rand() * 0.07})`;
+        cctx.lineWidth = 0.7 + rand() * 1.1;
+        cctx.beginPath();
+        cctx.moveTo(sx, sy);
+        cctx.lineTo(sx + Math.cos(ang) * sl, sy + Math.sin(ang) * sl);
+        cctx.stroke();
+      }
+      // Sutil oscurecimiento longitudinal hacia los bordes del listón
+      const edgeGrad = cctx.createLinearGradient(0, 0, 0, h);
+      edgeGrad.addColorStop(0, "rgba(38, 20, 8, 0.22)");
+      edgeGrad.addColorStop(0.16, "rgba(38, 20, 8, 0)");
+      edgeGrad.addColorStop(0.84, "rgba(38, 20, 8, 0)");
+      edgeGrad.addColorStop(1, "rgba(38, 20, 8, 0.24)");
+      cctx.fillStyle = edgeGrad;
+      cctx.fillRect(0, 0, w, h);
+    }
+
     const wrap = (tex, isColor) => {
       tex.wrapS = THREE.RepeatWrapping;
       tex.wrapT = THREE.RepeatWrapping;
@@ -614,9 +992,11 @@ export class BoardRenderer {
 
     // Sutiles marcas de desgaste artesanal por uso (en el círculo central y frente a los arcos)
     const wearSpots = [
-      [BOARD.CENTER_X, BOARD.CENTER_Y, 85, 0.075],
-      [BOARD.FIELD_X + 75, BOARD.CENTER_Y, 72, 0.065],
-      [BOARD.FIELD_RIGHT - 75, BOARD.CENTER_Y, 72, 0.065]
+      [BOARD.CENTER_X, BOARD.CENTER_Y, 92, 0.09],
+      [BOARD.FIELD_X + 78, BOARD.CENTER_Y, 78, 0.08],
+      [BOARD.FIELD_RIGHT - 78, BOARD.CENTER_Y, 78, 0.08],
+      [BOARD.CENTER_X - 150, BOARD.CENTER_Y + 35, 55, 0.04],
+      [BOARD.CENTER_X + 150, BOARD.CENTER_Y - 35, 55, 0.04]
     ];
     for (const [wx, wy, wr, alpha] of wearSpots) {
       const wg = ctx.createRadialGradient(wx, wy, 4, wx, wy, wr);
@@ -629,7 +1009,43 @@ export class BoardRenderer {
       ctx.fill();
     }
 
-    // Finas rayitas y polvo sutil de tiza por uso de la polca
+    // Sutiles marcas de rodadura de pelota y micro-rayones tenues (concentrados en centro y áreas)
+    for (let i = 0; i < 68; i++) {
+      const zone = rand();
+      let sx, sy;
+      if (zone < 0.42) {
+        sx = BOARD.CENTER_X + (rand() - 0.5) * 260;
+        sy = BOARD.CENTER_Y + (rand() - 0.5) * 210;
+      } else if (zone < 0.7) {
+        sx = BOARD.FIELD_X + 25 + rand() * 175;
+        sy = BOARD.CENTER_Y + (rand() - 0.5) * 240;
+      } else if (zone < 0.96) {
+        sx = BOARD.FIELD_RIGHT - 200 + rand() * 175;
+        sy = BOARD.CENTER_Y + (rand() - 0.5) * 240;
+      } else {
+        sx = BOARD.FIELD_X + rand() * (BOARD.FIELD_RIGHT - BOARD.FIELD_X);
+        sy = BOARD.FIELD_Y + rand() * (BOARD.FIELD_BOTTOM - BOARD.FIELD_Y);
+      }
+      const ang = rand() * Math.PI * 2;
+      const len = 16 + rand() * 58;
+      const cxp = sx + Math.cos(ang + 0.25) * len * 0.5;
+      const cyp = sy + Math.sin(ang + 0.25) * len * 0.5;
+      const ex = sx + Math.cos(ang) * len;
+      const ey = sy + Math.sin(ang) * len;
+
+      ctx.strokeStyle =
+        rand() > 0.32
+          ? `rgba(222, 212, 178, ${0.024 + rand() * 0.032})`
+          : `rgba(18, 28, 10, ${0.028 + rand() * 0.032})`;
+      ctx.lineWidth = 0.8 + rand() * 1.6;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(sx, sy);
+      ctx.quadraticCurveTo(cxp, cyp, ex, ey);
+      ctx.stroke();
+    }
+
+    // Finas rayitas y polvo sutil de tiza por uso de la pelota
     for (let i = 0; i < 1800; i++) {
       const gx = rand() * BOARD.W;
       const gy = rand() * BOARD.H;
@@ -699,43 +1115,36 @@ export class BoardRenderer {
     c.height = h;
     const ctx = c.getContext("2d");
 
-    if (kind === "ivory") {
-      // Blanco marfil perlado brillante con sutiles vetas alabastro para percibir el rodamiento 3D
+    if (kind === "cat-eye") {
+      // Canica "Ojo de gato": vidrio translúcido cálido ámbar/dorado con veta interna en espiral
       const g = ctx.createLinearGradient(0, 0, 0, h);
-      g.addColorStop(0, "#f2ead8");
-      g.addColorStop(0.28, "#fffdf8");
-      g.addColorStop(0.56, "#faf4e6");
-      g.addColorStop(0.82, "#fffcf5");
-      g.addColorStop(1, "#ebe0c8");
+      g.addColorStop(0, "#a85c10");
+      g.addColorStop(0.24, "#e69f28");
+      g.addColorStop(0.5, "#fff2c2");
+      g.addColorStop(0.76, "#e39522");
+      g.addColorStop(1, "#964d0c");
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, w, h);
 
-      // Vetas nacaradas muy sutiles (dan sensación táctil de bola de marfil/billar al girar)
-      ctx.strokeStyle = "rgba(218, 202, 174, 0.36)";
-      ctx.lineWidth = 7;
-      ctx.beginPath();
-      for (let x = 0; x <= w; x += 8) {
-        const y = h * 0.44 + Math.sin((x / w) * Math.PI * 2) * 18;
-        if (x === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+      // Vetas internas en espiral clásicas del ojo de gato (núcleo crema + cintas ámbar y miel)
+      const ribbons = [
+        { color: "rgba(156, 62, 10, 0.85)", off: -15, w: 14, freq: 2 },
+        { color: "rgba(255, 220, 110, 0.92)", off: -4, w: 15, freq: 2 },
+        { color: "rgba(255, 252, 236, 0.96)", off: 3, w: 9, freq: 2 },
+        { color: "rgba(218, 112, 18, 0.88)", off: 13, w: 11, freq: 2 }
+      ];
+      for (const rib of ribbons) {
+        ctx.strokeStyle = rib.color;
+        ctx.lineWidth = rib.w;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        for (let x = 0; x <= w; x += 6) {
+          const y = h * 0.5 + rib.off + Math.sin((x / w) * Math.PI * rib.freq) * 26;
+          if (x === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
       }
-      ctx.stroke();
-
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.72)";
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      for (let x = 0; x <= w; x += 8) {
-        const y = h * 0.6 + Math.cos((x / w) * Math.PI * 2) * 15;
-        if (x === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-
-      // Pequeño punto nacarado dorado muy discreto para resaltar el giro
-      ctx.fillStyle = "rgba(196, 172, 128, 0.32)";
-      ctx.beginPath();
-      ctx.arc(w * 0.35, h * 0.48, 9, 0, Math.PI * 2);
-      ctx.fill();
     } else if (kind === "blue") {
       const g = ctx.createLinearGradient(0, 0, 0, h);
       g.addColorStop(0, "#143e70");
@@ -838,20 +1247,27 @@ export class BoardRenderer {
     const dist = Math.hypot(x2 - x1, y2 - y1);
     const steps = Math.max(8, Math.floor(dist / 10));
     for (let pass = 0; pass < 2; pass++) {
-      ctx.beginPath();
-      ctx.strokeStyle = pass === 0 ? "rgba(255, 252, 244, 0.9)" : "rgba(255, 255, 250, 0.56)";
-      ctx.lineWidth = pass === 0 ? baseWidth : baseWidth * 0.58;
       ctx.lineCap = "round";
-      for (let i = 0; i <= steps; i++) {
+      let px = x1;
+      let py = y1;
+      for (let i = 1; i <= steps; i++) {
         const t = i / steps;
-        const jx = (rand() - 0.5) * (pass === 0 ? 1.3 : 1.9);
-        const jy = (rand() - 0.5) * (pass === 0 ? 1.3 : 1.9);
+        const jx = (rand() - 0.5) * (pass === 0 ? 1.45 : 2.1);
+        const jy = (rand() - 0.5) * (pass === 0 ? 1.45 : 2.1);
         const x = x1 + (x2 - x1) * t + jx;
         const y = y1 + (y2 - y1) * t + jy;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+        // Pequeñas variaciones de opacidad y tramos ligeramente borrados por el uso
+        const wear = rand() < 0.11 ? 0.36 + rand() * 0.22 : 0.76 + rand() * 0.24;
+        const alpha = (pass === 0 ? 0.88 : 0.5) * wear;
+        ctx.strokeStyle = `rgba(255, 252, 244, ${alpha.toFixed(3)})`;
+        ctx.lineWidth = (pass === 0 ? baseWidth : baseWidth * 0.56) * (0.88 + rand() * 0.22);
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+        px = x;
+        py = y;
       }
-      ctx.stroke();
     }
   }
 
@@ -859,19 +1275,25 @@ export class BoardRenderer {
     const arcLen = Math.abs(aEnd - aStart) * r;
     const steps = Math.max(12, Math.floor(arcLen / 8));
     for (let pass = 0; pass < 2; pass++) {
-      ctx.beginPath();
-      ctx.strokeStyle = pass === 0 ? "rgba(255, 252, 244, 0.88)" : "rgba(255, 255, 250, 0.52)";
-      ctx.lineWidth = pass === 0 ? baseWidth : baseWidth * 0.55;
       ctx.lineCap = "round";
-      for (let i = 0; i <= steps; i++) {
+      let px = cx + Math.cos(aStart) * r;
+      let py = cy + Math.sin(aStart) * r;
+      for (let i = 1; i <= steps; i++) {
         const a = aStart + ((aEnd - aStart) * i) / steps;
-        const jitterR = r + (rand() - 0.5) * 1.4;
+        const jitterR = r + (rand() - 0.5) * 1.5;
         const x = cx + Math.cos(a) * jitterR;
         const y = cy + Math.sin(a) * jitterR;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+        const wear = rand() < 0.12 ? 0.35 + rand() * 0.24 : 0.76 + rand() * 0.24;
+        const alpha = (pass === 0 ? 0.86 : 0.48) * wear;
+        ctx.strokeStyle = `rgba(255, 252, 244, ${alpha.toFixed(3)})`;
+        ctx.lineWidth = (pass === 0 ? baseWidth : baseWidth * 0.54) * (0.88 + rand() * 0.22);
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+        px = x;
+        py = y;
       }
-      ctx.stroke();
     }
   }
 
@@ -1022,20 +1444,50 @@ export class BoardRenderer {
     addBeveledRail(innerH + 0.03, railThickX, -(BOARD_W_3D - railThickX) * 0.5, 0, Math.PI / 2);
     addBeveledRail(innerH + 0.03, railThickX, (BOARD_W_3D - railThickX) * 0.5, 0, Math.PI / 2);
 
-    // 5. 4 tornillos metálicos de latón en las esquinas del marco
+    // 5. Sombreado / pátina muy sutil en las esquinas y bordes interiores del marco
+    const cornerWearMat = new THREE.MeshBasicMaterial({
+      color: 0x241306,
+      transparent: true,
+      opacity: 0.24,
+      depthWrite: false
+    });
+    const innerEdgeW = BOARD_W_3D - railThickX * 2;
+    const innerEdgeH = BOARD_H_3D - railThickZ * 2;
+    const lipGeoX = new THREE.PlaneGeometry(innerEdgeW + 0.04, 0.09);
+    const lipGeoZ = new THREE.PlaneGeometry(0.09, innerEdgeH + 0.04);
+    const lipPos = [
+      { geo: lipGeoX, x: 0, z: -(innerEdgeH * 0.5) + 0.045 },
+      { geo: lipGeoX, x: 0, z: innerEdgeH * 0.5 - 0.045 },
+      { geo: lipGeoZ, x: -(innerEdgeW * 0.5) + 0.045, z: 0 },
+      { geo: lipGeoZ, x: innerEdgeW * 0.5 - 0.045, z: 0 }
+    ];
+    for (const lp of lipPos) {
+      const strip = new THREE.Mesh(lp.geo, cornerWearMat);
+      strip.rotation.x = -Math.PI / 2;
+      strip.position.set(lp.x, 0.0032, lp.z);
+      this.scene.add(strip);
+    }
+
+    // 6. 4 tornillos metálicos de latón envejecido en las esquinas del marco
     const screwGeo = new THREE.CylinderGeometry(0.068, 0.068, 0.016, 16);
     const slotGeo = new THREE.BoxGeometry(0.095, 0.006, 0.014);
     const slotMat = new THREE.MeshStandardMaterial({ color: 0x3b2810, roughness: 0.9 });
+    const cornerHaloGeo = new THREE.CircleGeometry(0.24, 18);
+    cornerHaloGeo.rotateX(-Math.PI / 2);
 
     const cornerX = (BOARD_W_3D - railThickX) * 0.5;
     const cornerZ = (BOARD_H_3D - railThickZ) * 0.5;
     const corners = [
-      [-cornerX, -cornerZ],
-      [cornerX, -cornerZ],
-      [-cornerX, cornerZ],
-      [cornerX, cornerZ]
+      [-cornerX, -cornerZ, 0.42],
+      [cornerX, -cornerZ, 1.18],
+      [-cornerX, cornerZ, -0.35],
+      [cornerX, cornerZ, 0.85]
     ];
-    for (const [cx, cz] of corners) {
+    for (const [cx, cz, slotAng] of corners) {
+      const halo = new THREE.Mesh(cornerHaloGeo, this.matNailWear);
+      halo.position.set(cx, FRAME_RISE + 0.002, cz);
+      this.scene.add(halo);
+
       const screw = new THREE.Mesh(screwGeo, this.matBrassScrew);
       screw.position.set(cx, FRAME_RISE + 0.008, cz);
       screw.castShadow = true;
@@ -1043,7 +1495,7 @@ export class BoardRenderer {
 
       const slot = new THREE.Mesh(slotGeo, slotMat);
       slot.position.set(cx, FRAME_RISE + 0.017, cz);
-      slot.rotation.y = 0.45;
+      slot.rotation.y = slotAng;
       this.scene.add(slot);
     }
   }
@@ -1051,23 +1503,31 @@ export class BoardRenderer {
   _buildPerimeterAndGoals() {
     this.goalPostRings = [];
 
-    // 1. Postes perimetrales (cabezas ~10% más nítidas en móvil)
+    // 1. Postes perimetrales con pátina individual y halo sutil de desgaste en la madera
     const shaftGeo = new THREE.CylinderGeometry(0.04, 0.044, POST_HEIGHT, 12);
     const headGeo = new THREE.CylinderGeometry(0.106, 0.102, 0.032, 18);
     const wrapGeo = new THREE.TorusGeometry(0.052, 0.015, 8, 16);
     const ringGeo = new THREE.CylinderGeometry(0.126, 0.132, 0.02, 18);
+    const postWearGeo = new THREE.CircleGeometry(0.19, 16);
+    postWearGeo.rotateX(-Math.PI / 2);
 
+    const postRand = mulberry32(4177);
     for (const p of this.world.posts) {
       const grp = new THREE.Group();
       grp.position.set(toWorldX(p.x), 0, toWorldZ(p.y));
 
-      const shaft = new THREE.Mesh(shaftGeo, this.matMetalShaft);
+      const pIdx = Math.floor(postRand() * this.nailMetalPool.length);
+      const wear = new THREE.Mesh(postWearGeo, this.matNailWear);
+      wear.position.y = 0.0038;
+      grp.add(wear);
+
+      const shaft = new THREE.Mesh(shaftGeo, this.nailShaftPool[pIdx]);
       shaft.position.y = POST_HEIGHT * 0.5;
       shaft.castShadow = true;
       shaft.receiveShadow = true;
       grp.add(shaft);
 
-      const head = new THREE.Mesh(headGeo, this.matMetalNail);
+      const head = new THREE.Mesh(headGeo, this.nailMetalPool[pIdx]);
       head.position.y = POST_HEIGHT;
       head.castShadow = true;
       grp.add(head);
@@ -1264,16 +1724,28 @@ export class BoardRenderer {
     this.nailsGroup = new THREE.Group();
     this.nailRingEntries = [];
 
-    // Cabezas de clavos ~13% más gruesas y definidas para máxima legibilidad en celular
+    // Cabezas de clavos ~13% más gruesas con pátina individual y desgaste mínimo en la base
     const shaftGeo = new THREE.CylinderGeometry(0.034, 0.038, NAIL_HEIGHT, 12);
     const headGeo = new THREE.CylinderGeometry(0.1, 0.095, 0.028, 20);
     const capGeo = new THREE.SphereGeometry(0.1, 18, 8, 0, Math.PI * 2, 0, Math.PI * 0.36);
     const ringGeo = new THREE.CylinderGeometry(0.118, 0.124, 0.02, 20);
+    const nailWearGeo = new THREE.CircleGeometry(0.185, 16);
+    nailWearGeo.rotateX(-Math.PI / 2);
 
+    const nailRand = mulberry32(90210);
     for (const n of this.world.nails) {
       const vp = physicsToVisual(n.x, n.y, this.flipPerspective);
       const grp = new THREE.Group();
       grp.position.set(toWorldX(vp.x), 0, toWorldZ(vp.y));
+
+      const matIdx = Math.floor(nailRand() * this.nailMetalPool.length);
+      const nailMat = this.nailMetalPool[matIdx];
+      const shaftMat = this.nailShaftPool[matIdx];
+
+      // Sombreado / desgaste sutil alrededor de la base del clavo clavado en la madera
+      const wearHalo = new THREE.Mesh(nailWearGeo, this.matNailWear);
+      wearHalo.position.y = 0.0038;
+      grp.add(wearHalo);
 
       // Aro pintado en la base (Azul = equipo local en nuestro arco, Rojo = rival)
       const ring = new THREE.Mesh(ringGeo, this._teamMaterial(n.team));
@@ -1282,24 +1754,29 @@ export class BoardRenderer {
       grp.add(ring);
       this.nailRingEntries.push({ mesh: ring, grp, nail: n, team: n.team });
 
-      // Vástago cilíndrico metálico
-      const shaft = new THREE.Mesh(shaftGeo, this.matMetalShaft);
+      // Vástago cilíndrico metálico con micro-inclinación artesanal casi imperceptible
+      const stem = new THREE.Group();
+      stem.rotation.x = (nailRand() - 0.5) * 0.026;
+      stem.rotation.z = (nailRand() - 0.5) * 0.026;
+
+      const shaft = new THREE.Mesh(shaftGeo, shaftMat);
       shaft.position.y = NAIL_HEIGHT * 0.5;
       shaft.castShadow = true;
       shaft.receiveShadow = true;
-      grp.add(shaft);
+      stem.add(shaft);
 
-      // Cabeza redonda metálica con brillo
-      const head = new THREE.Mesh(headGeo, this.matMetalNail);
+      // Cabeza redonda metálica con pátina individual
+      const head = new THREE.Mesh(headGeo, nailMat);
       head.position.y = NAIL_HEIGHT;
       head.castShadow = true;
-      grp.add(head);
+      stem.add(head);
 
-      const cap = new THREE.Mesh(capGeo, this.matMetalNail);
+      const cap = new THREE.Mesh(capGeo, nailMat);
       cap.scale.y = 0.28;
       cap.position.y = NAIL_HEIGHT + 0.008;
-      grp.add(cap);
+      stem.add(cap);
 
+      grp.add(stem);
       this.nailsGroup.add(grp);
     }
 
@@ -1341,70 +1818,83 @@ export class BoardRenderer {
 
   _buildBall() {
     const geo = new THREE.SphereGeometry(BALL_R, 36, 26);
-    this.ballMesh = new THREE.Mesh(geo, this.marbleMaterials["ivory-white"]);
+    this.ballMesh = new THREE.Mesh(geo, this.marbleMaterials["classic-soccer"]);
     this.ballMesh.position.set(0, BALL_R, 0);
     this.ballMesh.castShadow = true;
     this.ballMesh.receiveShadow = true;
     this.scene.add(this.ballMesh);
-    this.currentMarbleStyle = "ivory-white";
+    this.currentMarbleStyle = "classic-soccer";
   }
 
   _buildPaddle() {
-    // Paletita artesanal de madera 3D (extrusión de silueta redondeada)
+    // Palito de helado de madera 3D en posición vertical/inclinada (~2.5x altura de clavo)
+    // Forma de cápsula plana con ambos extremos redondeados y bisel muy suave
+    const bevelSize = 0.005;
+    const bevelThick = 0.005;
+    const hw = (STICK_WIDTH - bevelSize * 2) * 0.5;
+    const bottomCenterY = hw + bevelSize;
+    const topCenterY = STICK_LEN - hw - bevelSize;
+
     const shape = new THREE.Shape();
-    const len = 0.78;
-    const headHW = 0.145;
-    const handleHW = 0.075;
+    shape.absarc(0, bottomCenterY, hw, Math.PI, Math.PI * 2, false);
+    shape.lineTo(hw, topCenterY);
+    shape.absarc(0, topCenterY, hw, 0, Math.PI, false);
+    shape.closePath();
 
-    shape.moveTo(0, -headHW + 0.03);
-    shape.quadraticCurveTo(0.025, 0, 0, headHW - 0.03);
-    shape.quadraticCurveTo(-0.01, headHW, -0.05, headHW);
-    shape.lineTo(-0.2, headHW - 0.015);
-    shape.quadraticCurveTo(-0.29, handleHW + 0.01, -0.36, handleHW);
-    shape.lineTo(-len + handleHW, handleHW);
-    shape.absarc(-len + handleHW, 0, handleHW, Math.PI * 0.5, Math.PI * 1.5, false);
-    shape.lineTo(-0.36, -handleHW);
-    shape.quadraticCurveTo(-0.29, -handleHW - 0.01, -0.2, -(headHW - 0.015));
-    shape.lineTo(-0.05, -headHW);
-    shape.quadraticCurveTo(-0.01, -headHW, 0, -headHW + 0.03);
-
-    const extrudeGeo = new THREE.ExtrudeGeometry(shape, {
-      depth: 0.034,
+    const coreDepth = Math.max(0.008, STICK_THICK - bevelThick * 2);
+    const stickGeo = new THREE.ExtrudeGeometry(shape, {
+      depth: coreDepth,
       bevelEnabled: true,
       bevelSegments: 2,
       steps: 1,
-      bevelSize: 0.008,
-      bevelThickness: 0.008
+      bevelSize,
+      bevelThickness: bevelThick,
+      curveSegments: 14
     });
-    // Acostar la paletita horizontalmente (plano XZ)
-    extrudeGeo.rotateX(Math.PI / 2);
+
+    // Centrar el grosor en Z y normalizar UVs (v = 0 en la punta inferior desgastada, v = 1 arriba)
+    stickGeo.translate(0, 0, -coreDepth * 0.5);
+    const posAttr = stickGeo.attributes.position;
+    const uvAttr = stickGeo.attributes.uv;
+    for (let i = 0; i < posAttr.count; i++) {
+      const vx = posAttr.getX(i);
+      const vy = posAttr.getY(i);
+      uvAttr.setXY(i, vx / STICK_WIDTH + 0.5, vy / STICK_LEN);
+    }
+    uvAttr.needsUpdate = true;
+
+    // Rotar 90° en Y para que la cara plana ancha mire hacia +X (dirección de empuje de la pelota)
+    stickGeo.rotateY(Math.PI / 2);
 
     this.paddleMat = new THREE.MeshStandardMaterial({
-      map: this.paddleWoodBundle.map,
-      bumpMap: this.paddleWoodBundle.bumpMap,
-      bumpScale: 0.012,
-      roughnessMap: this.paddleWoodBundle.roughnessMap,
-      roughness: 0.56,
-      metalness: 0.05,
-      envMapIntensity: 0.9,
+      map: this.birchStickBundle.map,
+      bumpMap: this.birchStickBundle.bumpMap,
+      bumpScale: 0.009,
+      roughness: 0.68,
+      metalness: 0.02,
+      envMapIntensity: 0.65,
       transparent: true,
       opacity: 1
     });
 
     this.paddleGroup = new THREE.Group();
-    this.paddleMesh = new THREE.Mesh(extrudeGeo, this.paddleMat);
+    // Pivote en la punta inferior del palito para inclinarlo limpiamente hacia atrás (~22°)
+    this.stickPivot = new THREE.Group();
+
+    this.paddleMesh = new THREE.Mesh(stickGeo, this.paddleMat);
     this.paddleMesh.castShadow = true;
     this.paddleMesh.receiveShadow = true;
-    this.paddleGroup.add(this.paddleMesh);
+    this.stickPivot.add(this.paddleMesh);
 
-    // Banda decorativa en el mango (Azul para jugador local, Rojo para rival/IA)
+    // Banda fina de color de equipo cerca del extremo superior del palito (Azul = propio, Rojo = rival/IA)
     this.paddleBandMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(0.055, 0.052, handleHW * 2 + 0.012),
-      this.matTeamBlue
+      new THREE.BoxGeometry(STICK_THICK + 0.004, 0.042, STICK_WIDTH + 0.004),
+      this.matStickBandBlue
     );
-    this.paddleBandMesh.position.set(-len + 0.17, -0.017, 0);
-    this.paddleGroup.add(this.paddleBandMesh);
+    this.paddleBandMesh.position.set(0, STICK_LEN - 0.14, 0);
+    this.stickPivot.add(this.paddleBandMesh);
 
+    this.paddleGroup.add(this.stickPivot);
     this.paddleGroup.visible = false;
     this.scene.add(this.paddleGroup);
   }
@@ -1958,10 +2448,11 @@ export class BoardRenderer {
     const by = snap ? snap.by : this.world.ball.y;
     const ballVis = physicsToVisual(bx, by, this.flipPerspective);
 
-    const style = state.marbleStyle || "ivory-white";
-    if (this.currentMarbleStyle !== style && this.marbleMaterials[style]) {
-      this.ballMesh.material = this.marbleMaterials[style];
-      this.currentMarbleStyle = style;
+    const style = state.marbleStyle || "classic-soccer";
+    const resolvedStyle = this.marbleMaterials[style] ? style : "classic-soccer";
+    if (this.currentMarbleStyle !== resolvedStyle) {
+      this.ballMesh.material = this.marbleMaterials[resolvedStyle];
+      this.currentMarbleStyle = resolvedStyle;
     }
 
     const dx = (ballVis.x - this.lastVisBallX) * S;
@@ -1999,12 +2490,12 @@ export class BoardRenderer {
 
     // 4. Actualizar estela de velocidad
     const trailColor =
-      style === "ivory-white"
-        ? 0xfff6e0
-        : style === "chrome-steel"
-          ? 0xe0e8f0
-          : style === "classic-marble"
-            ? 0xf2e2ba
+      resolvedStyle === "classic-soccer"
+        ? 0xf7f5ee
+        : resolvedStyle === "cat-eye" || resolvedStyle === "classic-marble"
+          ? 0xf8cf70
+          : resolvedStyle === "chrome-steel"
+            ? 0xe8f0f8
             : 0x7ec8ff;
     for (let i = 0; i < this.trailPool.length; i++) {
       const m = this.trailPool[i];
@@ -2111,15 +2602,26 @@ export class BoardRenderer {
     const visAngle = physicsAngleToVisual(angle, this.flipPerspective);
     const clampedP = Math.max(0, Math.min(1, power));
 
-    const pullback = (18 + Math.pow(clampedP, 0.92) * 78) * S;
+    const pullback = BALL_R + 0.045 + Math.pow(clampedP, 0.92) * 0.66;
+    // Inclinación natural hacia atrás (~20°..30° respecto a la vertical) que crece con la potencia
+    const aimTiltRad = THREE.MathUtils.degToRad(20 + clampedP * 10);
     let currentDist = pullback;
+    let tiltRad = aimTiltRad;
+    let finalAlpha = alpha;
+
     if (isStriking) {
-      const hitT = Math.min(1, strikeProgress / 0.55);
-      const eased = hitT * hitT;
-      currentDist = pullback * (1 - eased) + (BALL_R + 0.01) * eased;
-      if (strikeProgress > 0.55) {
-        const followT = (strikeProgress - 0.55) / 0.45;
-        currentDist = BALL_R + 0.01 - followT * 0.05;
+      if (strikeProgress <= 0.52) {
+        // Empuje rápido y seco hacia adelante contra la pelota
+        const hitT = strikeProgress / 0.52;
+        const eased = hitT * hitT;
+        currentDist = pullback * (1 - eased) + (BALL_R + 0.014) * eased;
+        tiltRad = THREE.MathUtils.lerp(aimTiltRad, THREE.MathUtils.degToRad(8), eased);
+      } else {
+        // Seguimiento breve y desvanecimiento suave tras el impacto
+        const followT = (strikeProgress - 0.52) / 0.48;
+        currentDist = BALL_R + 0.014 - followT * 0.055;
+        tiltRad = THREE.MathUtils.lerp(THREE.MathUtils.degToRad(8), THREE.MathUtils.degToRad(5), followT);
+        finalAlpha = alpha * Math.max(0, 1 - followT * 1.15);
       }
     }
 
@@ -2127,7 +2629,7 @@ export class BoardRenderer {
     let jitterPerp = 0;
     if (!isStriking && clampedP > 0.8) {
       const strain = (clampedP - 0.8) / 0.2;
-      const amp = strain * 0.024;
+      const amp = strain * 0.022;
       jitterAxial = Math.sin(timeSec * 68) * amp * 0.6;
       jitterPerp = Math.cos(timeSec * 82) * amp;
     }
@@ -2142,17 +2644,25 @@ export class BoardRenderer {
     const wx = bwx - dirX * (currentDist - jitterAxial) + perpX * jitterPerp;
     const wz = bwz - dirZ * (currentDist - jitterAxial) + perpZ * jitterPerp;
 
-    this.paddleGroup.visible = true;
-    this.paddleGroup.position.set(wx, PADDLE_Y, wz);
+    this.paddleGroup.visible = finalAlpha > 0.02;
+    this.paddleGroup.position.set(wx, STICK_BASE_Y, wz);
     // En XZ de Three.js, rotation.y = -visAngle alinea +X local con (cos(visAngle), 0, sin(visAngle))
     this.paddleGroup.rotation.y = -visAngle;
 
-    // Color del mango (Azul = propio, Rojo = rival/IA) y opacidad suave
+    // Inclinar el palito hacia atrás respecto a la vertical (+Z inclina +Y hacia -X)
+    if (this.stickPivot) {
+      this.stickPivot.rotation.z = tiltRad;
+    }
+
+    // Color de banda superior (Azul = propio, Rojo = rival/IA) y opacidad suave
+    const clampedAlpha = Math.max(0.02, Math.min(1, finalAlpha));
     if (this.paddleBandMesh) {
-      this.paddleBandMesh.material = isOpponent ? this.matTeamRed : this.matTeamBlue;
+      const bandMat = isOpponent ? this.matStickBandRed : this.matStickBandBlue;
+      bandMat.opacity = clampedAlpha;
+      this.paddleBandMesh.material = bandMat;
     }
     if (this.paddleMat) {
-      this.paddleMat.opacity = Math.max(0.05, Math.min(1, alpha));
+      this.paddleMat.opacity = clampedAlpha;
     }
 
     // Arco indicador de potencia detrás de la polca (solo para el jugador local, nunca para el rival)
