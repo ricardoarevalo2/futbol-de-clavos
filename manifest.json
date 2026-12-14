@@ -6,14 +6,14 @@
   "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#1a130e",
-  "theme_color": "#1a130e",
+  "background_color": "#211712",
+  "theme_color": "#211712",
   "lang": "es",
   "icons": [
     {
-      "src": "./icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "./img/icon.png",
+      "sizes": "2048x2048",
+      "type": "image/png",
       "purpose": "any maskable"
     }
   ]

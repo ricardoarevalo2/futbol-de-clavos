@@ -12,7 +12,7 @@ import {
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=16";
+} from "./renderer.js?v=18";
 import { SoundEngine } from "./audio.js?v=16";
 import { HumanAI } from "./ai.js?v=16";
 import { OnlineMultiplayer } from "./multiplayer.js?v=16";
@@ -22,7 +22,8 @@ const TIMED_MATCH_SECONDS = 180; // 3 minutos
 const RECONCILE_DURATION = 0.12; // 120 ms de interpolación suave de diferencias residuales
 
 const GOAL_CELEBRATION_SECONDS = 1.5;
-const GOAL_POST_RECORD_SECONDS = 0.55;
+const GOAL_CONFETTI_DELAY_MS = 380; // Retraso realista para ver entrar la pelota a la red antes del confeti
+const GOAL_POST_RECORD_SECONDS = 0.85;
 const REPLAY_TRANSITION_SECONDS = 0.3;
 const REPLAY_SECONDS = 2.5;
 const REPLAY_MAX_FRAMES = Math.round(REPLAY_SECONDS * 60) + 24;
@@ -269,6 +270,7 @@ class GameApp {
     this.goalCelebrationTimer = 0;
     this.goalPostRecordTimer = 0;
     this.replayTransitionTimer = 0;
+    this.confettiDelayTimer = null;
 
     // Sincronización Online
     this.onlineSeq = 0;
@@ -979,6 +981,7 @@ class GameApp {
       aiDifficulty: config.aiDifficulty || this.prefs.aiDifficulty
     };
 
+    this._cancelPendingConfettiTimer();
     this.ai.setDifficulty(this.matchConfig.aiDifficulty);
     this.audio.stopGoalCelebration(0.1);
     this.world.setFormation(this.matchConfig.formation);
@@ -1016,6 +1019,7 @@ class GameApp {
     this.goalCelebrationTimer = 0;
     this.goalPostRecordTimer = 0;
     this.replayTransitionTimer = 0;
+    this.confettiDelayTimer = null;
     this.pendingRemoteFinalState = null;
 
     // Transición limpia de menú a juego (quita desenfoque de la cancha)
@@ -1048,6 +1052,7 @@ class GameApp {
 
   returnToMenu() {
     this._cancelAim();
+    this._cancelPendingConfettiTimer();
     this.audio.stopGoalCelebration(0.15);
     this.renderer.clearEffects();
     if (this.mode === "online") {
@@ -1729,7 +1734,15 @@ class GameApp {
     }
   }
 
+  _cancelPendingConfettiTimer() {
+    if (this.confettiDelayTimer !== null) {
+      clearTimeout(this.confettiDelayTimer);
+      this.confettiDelayTimer = null;
+    }
+  }
+
   _onGoalScored(scoredBy, goalX = BOARD.CENTER_X, goalY = BOARD.CENTER_Y) {
+    this._cancelPendingConfettiTimer();
     this.pendingGoalBy = scoredBy;
     this.replayGoalMeta = {
       scoredBy,
@@ -1742,7 +1755,16 @@ class GameApp {
     this.goalPostRecordTimer = GOAL_POST_RECORD_SECONDS;
     this.phase = "goal_celebration";
     this.audio.playGoalSound();
-    this.renderer.triggerGoalCelebration(scoredBy, goalX, goalY);
+    // Micro-vibración inmediata del tablero; el confeti se dispara ~380 ms después al tocar la red
+    this.renderer.triggerGoalCelebration(scoredBy, goalX, goalY, { shake: true, confetti: false });
+    this.confettiDelayTimer = setTimeout(() => {
+      this.confettiDelayTimer = null;
+      if (this.phase !== "goal_celebration" || this.pendingGoalBy !== scoredBy) return;
+      this.renderer.triggerGoalCelebration(scoredBy, this.world.ball.x, this.world.ball.y, {
+        shake: false,
+        confetti: true
+      });
+    }, GOAL_CONFETTI_DELAY_MS);
 
     if (scoredBy === 1) {
       this.scores.p1 += 1;
@@ -1780,6 +1802,7 @@ class GameApp {
   }
 
   _beginReplayTransition() {
+    this._cancelPendingConfettiTimer();
     this.el.goalBanner.classList.add("hidden");
     this.phase = "replay_transition";
     this.replayTransitionTimer = REPLAY_TRANSITION_SECONDS;
@@ -1801,11 +1824,13 @@ class GameApp {
       return;
     }
 
-    // Limpiar el confeti de la celebración inicial para dispararlo exacto en cámara lenta al cruzar la línea
+    // Limpiar confeti previo y cancelar cualquier temporizador pendiente
+    this._cancelPendingConfettiTimer();
     this.renderer.clearConfetti();
     this.replayGoalMeta.triggered = false;
 
-    // Detectar el frame exacto en que la pelota cruza la línea de gol dentro del replay
+    // Detectar el frame en que la pelota cruza la línea de gol y aplicar el retraso realista
+    // escalado al replay (dispara cuando la pelota ya impacta el fondo de la malla)
     const scoredBy = this.replayGoalMeta.scoredBy || this.pendingGoalBy;
     let crossIdx = -1;
     for (let i = 0; i < this.replayFrames.length; i++) {
@@ -1814,15 +1839,22 @@ class GameApp {
       const crossedLeft = scoredBy === 2 && f.bx <= BOARD.FIELD_X - BOARD.BALL_RADIUS * 0.2;
       if (crossedRight || crossedLeft) {
         crossIdx = i;
-        this.replayGoalMeta.goalX = f.bx;
-        this.replayGoalMeta.goalY = f.by;
         break;
       }
     }
     if (crossIdx < 0) {
       crossIdx = Math.max(0, this.replayFrames.length - Math.round(GOAL_POST_RECORD_SECONDS * 60) - 2);
     }
-    this.replayGoalMeta.frameIdx = crossIdx;
+
+    const delayFrames = Math.round((GOAL_CONFETTI_DELAY_MS / 1000) * 60);
+    const maxSafeIdx = Math.max(crossIdx, this.replayFrames.length - 16);
+    const burstIdx = Math.min(maxSafeIdx, crossIdx + delayFrames);
+    const burstFrame = this.replayFrames[Math.min(burstIdx, this.replayFrames.length - 1)];
+    if (burstFrame) {
+      this.replayGoalMeta.goalX = burstFrame.bx;
+      this.replayGoalMeta.goalY = burstFrame.by;
+    }
+    this.replayGoalMeta.frameIdx = burstIdx;
 
     this.phase = "replay";
     this.audio.duckGoalCelebration();
@@ -1830,6 +1862,7 @@ class GameApp {
   }
 
   _finishReplay(silentSkip = false) {
+    this._cancelPendingConfettiTimer();
     this.el.replayHud.classList.add("hidden");
     this.el.replayFlash.classList.add("hidden");
     this.el.goalBanner.classList.add("hidden");

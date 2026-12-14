@@ -412,63 +412,29 @@ body {
   gap: 14px;
 }
 
-/* ==================== LOGOTIPO TIPOGRÁFICO DE MARCA ==================== */
+/* ==================== LOGOTIPO OFICIAL DEL MENÚ ==================== */
 .brand-lockup {
   display: flex;
   flex-direction: column;
   align-items: center;
+  justify-content: center;
   text-align: center;
-  gap: 6px;
-  margin-bottom: 2px;
+  margin-bottom: 0;
 }
 
-.brand-title {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: clamp(2.25rem, 8.8vw, 3.1rem);
-  font-weight: 900;
-  line-height: 0.94;
-  letter-spacing: 0.03em;
-  color: var(--cream);
-  text-shadow:
-    0 2px 0 #533824,
-    0 4px 0 #261910,
-    0 10px 22px rgba(8, 4, 2, 0.72);
-}
-
-.brand-plaque {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  padding: 4px 14px 5px;
-  border-radius: 7px;
-  background: linear-gradient(180deg, #432f22 0%, #271b13 100%);
-  border: 1px solid rgba(214, 178, 126, 0.44);
-  border-bottom: 2.5px solid #140d08;
-  box-shadow:
-    inset 0 1px 0 rgba(245, 238, 219, 0.18),
-    0 6px 16px rgba(8, 4, 2, 0.52);
-}
-
-.brand-sub {
-  font-family: var(--font-sans);
-  font-size: 0.76rem;
-  font-weight: 800;
-  letter-spacing: 0.28em;
-  padding-left: 0.28em;
-  color: #ebd7b3;
-  line-height: 1;
-}
-
-.brand-rivet {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 30%, #fff6e0 0%, #c8a169 58%, #5e4120 100%);
-  box-shadow:
-    0 1px 1px rgba(0, 0, 0, 0.65),
-    0 0 0 1px rgba(20, 12, 6, 0.65);
-  flex-shrink: 0;
+.brand-logo {
+  display: block;
+  width: min(76vw, 290px);
+  max-height: 29dvh;
+  height: auto;
+  object-fit: contain;
+  margin: -14px auto -10px;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-drag: none;
+  filter:
+    drop-shadow(0 8px 18px rgba(8, 4, 2, 0.56))
+    drop-shadow(0 2px 4px rgba(8, 4, 2, 0.42));
 }
 
 /* ==================== TARJETA DE CONFIGURACIÓN (NOGAL TRANSLÚCIDO) ==================== */
@@ -1362,7 +1328,13 @@ body {
 @media (max-width: 720px) {
   .menu-center {
     max-width: 344px;
-    gap: 12px;
+    gap: 11px;
+  }
+
+  .brand-logo {
+    width: min(74vw, 255px);
+    max-height: 26dvh;
+    margin: -10px auto -8px;
   }
 
   .menu-card {
@@ -1485,12 +1457,10 @@ body {
     gap: 9px;
   }
 
-  .brand-title {
-    font-size: 2rem;
-  }
-
-  .brand-plaque {
-    padding: 3px 12px 4px;
+  .brand-logo {
+    width: min(64vw, 205px);
+    max-height: 22dvh;
+    margin: -8px auto -6px;
   }
 
   .wood-tile {

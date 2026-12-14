@@ -2377,12 +2377,13 @@ export class BoardRenderer {
   }
 
   triggerGoalCelebration(scoredBy, goalX, goalY, opts = {}) {
-    const { shake = true } = opts;
+    const { shake = true, confetti = true } = opts;
     if (shake) {
       this.shakeDuration = 0.38;
       this.shakeTime = this.shakeDuration;
       this.shakeAmp = 0.11;
     }
+    if (!confetti) return;
 
     const scoredIsBlue = this.flipPerspective ? scoredBy === 2 : scoredBy === 1;
     const palette = scoredIsBlue
