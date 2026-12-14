@@ -37,15 +37,15 @@ export const BOARD = {
   RESTITUTION_POST: 0.70,
   RESTITUTION_NET: 0.28,
 
-  WOOD_DRAG: 0.50,
-  ROLLING_DECEL: 94,
-  LOW_SPEED_THRESHOLD: 225,
-  LOW_SPEED_EXTRA_DECEL: 112,
-  MICRO_SLOPE_SPEED_MAX: 190,
-  MICRO_SLOPE_ACCEL: 36,
-  ULTRA_SLOW_SPEED: 22,
-  MAX_ULTRA_SLOW_TIME: 0.42, // Seguro anti-bloqueo: garantiza detención limpia
-  STOP_SPEED: 2.4
+  WOOD_DRAG: 0.62,
+  ROLLING_DECEL: 38,
+  CREEP_SPEED: 50,
+  CREEP_DECEL: 24,
+  MICRO_SLOPE_SPEED_MAX: 195,
+  MICRO_SLOPE_ACCEL: 26,
+  ULTRA_SLOW_SPEED: 16,
+  MAX_ULTRA_SLOW_TIME: 1.4, // Red de seguridad gradual (1.2–1.5 s) sin cortes bruscos
+  STOP_SPEED: 1.1
 };
 
 /**
@@ -455,26 +455,27 @@ export class PhysicsWorld {
         break;
       }
 
-      // Fricción orgánica sobre tablero artesanal (100% determinista con boardSeed):
-      // deslizamiento fluido + frenado progresivo suave + "acomodo" final en micro-pendientes
+      // Fricción orgánica de madera dura con cola de inercia larga y suave (100% determinista):
+      // sin muro de frenado brusco; la pelota se desliza muy despacio en los últimos centímetros
+      // mientras el mapa de micro-pendientes (boardSeed) la acomoda suavemente antes de asentarse
       if (curSpeed > 0.001) {
         const expFactor = Math.exp(-BOARD.WOOD_DRAG * subDt);
-        const afterDrag = curSpeed * expFactor;
+        let afterDrag = curSpeed * expFactor;
 
+        // Desaceleración lineal suave y baja (se relaja aún más bajo 50 px/s para cola de inercia real)
         let decel = BOARD.ROLLING_DECEL;
-        if (curSpeed < BOARD.LOW_SPEED_THRESHOLD) {
-          const lowFrac = 1 - curSpeed / BOARD.LOW_SPEED_THRESHOLD;
-          // En el último tramo ultra-lento (< 26 px/s) relajar ligeramente el frenado seco
-          // para dejar que la pelota ruede los últimos centímetros y se asiente suavemente
-          const creepRelief = curSpeed < 28 ? 0.52 + 0.48 * (curSpeed / 28) : 1;
-          decel = (BOARD.ROLLING_DECEL + BOARD.LOW_SPEED_EXTRA_DECEL * Math.pow(lowFrac, 1.5)) * creepRelief;
+        if (curSpeed < BOARD.CREEP_SPEED) {
+          const creepFrac = curSpeed / BOARD.CREEP_SPEED;
+          decel = BOARD.CREEP_DECEL + (BOARD.ROLLING_DECEL - BOARD.CREEP_DECEL) * creepFrac;
         }
 
-        // Control de fase ultra-lenta y fricción estática para evitar bloqueos de turno
+        // Fase ultra-lenta (< 16 px/s): amortiguamiento exponencial muy gradual como red de seguridad
+        // (1.4 s máx) para que nunca quede oscilando indefinidamente ni se corte de golpe
         if (this.goalScoredBy === 0 && curSpeed < BOARD.ULTRA_SLOW_SPEED) {
           this.ultraSlowTime += subDt;
-          const staticRamp = clamp(this.ultraSlowTime / BOARD.MAX_ULTRA_SLOW_TIME, 0, 1);
-          decel += 95 * staticRamp * staticRamp;
+          const safetyFrac = clamp(this.ultraSlowTime / BOARD.MAX_ULTRA_SLOW_TIME, 0, 1);
+          afterDrag *= Math.exp(-3.6 * safetyFrac * safetyFrac * subDt);
+          decel += 22 * safetyFrac * safetyFrac;
         } else {
           this.ultraSlowTime = 0;
         }
@@ -484,27 +485,30 @@ export class PhysicsWorld {
         this.ball.vx *= ratio;
         this.ball.vy *= ratio;
 
-        // Micro-pendientes deterministas de la madera (imperceptibles a velocidad media/alta;
-        // visibles al asentarse, y vencidas por la fricción estática cerca del reposo)
+        // Micro-pendientes deterministas de la tabla (boardSeed):
+        // imperceptibles a velocidad media/alta; dan un suave serpenteo/acomodo en el tramo final
         if (
           this.goalScoredBy === 0 &&
-          afterRoll > 5.0 &&
+          afterRoll > 2.2 &&
           afterRoll < BOARD.MICRO_SLOPE_SPEED_MAX &&
-          this.ultraSlowTime < BOARD.MAX_ULTRA_SLOW_TIME * 0.72
+          this.ultraSlowTime < BOARD.MAX_ULTRA_SLOW_TIME * 0.82
         ) {
           const slowFrac = 1 - afterRoll / BOARD.MICRO_SLOPE_SPEED_MAX;
-          // Fricción estática vence a la micro-pendiente cuando la velocidad cae cerca del reposo
-          const staticFade = clamp((afterRoll - 5.0) / (BOARD.ULTRA_SLOW_SPEED - 5.0), 0, 1);
-          const timeFade = 1 - clamp(this.ultraSlowTime / (BOARD.MAX_ULTRA_SLOW_TIME * 0.72), 0, 1);
-          const slopeWeight = Math.pow(slowFrac, 1.35) * staticFade * timeFade;
+          // La fricción estática vence gradualmente a la pendiente cuando casi se detiene
+          const staticFade = clamp((afterRoll - 2.2) / 11.0, 0, 1);
+          const timeFade =
+            this.ultraSlowTime <= 0.45
+              ? 1
+              : 1 - clamp((this.ultraSlowTime - 0.45) / (BOARD.MAX_ULTRA_SLOW_TIME * 0.82 - 0.45), 0, 1);
+          const slopeWeight = Math.pow(slowFrac, 1.25) * staticFade * timeFade;
           const { gx, gy } = getBoardSlope(this.ball.x, this.ball.y, this.boardSeed);
           const mag = BOARD.MICRO_SLOPE_ACCEL * slopeWeight * subDt;
           this.ball.vx += gx * mag;
           this.ball.vy += gy * mag;
         }
 
-        // Seguro anti-bloqueo: detener limpiamente si excede el tiempo máximo en fase ultra-lenta
-        if (this.goalScoredBy === 0 && this.ultraSlowTime >= BOARD.MAX_ULTRA_SLOW_TIME) {
+        // Red de seguridad final: solo si agotó el tiempo máximo en fase ultra-lenta
+        if (this.goalScoredBy === 0 && this.ultraSlowTime >= BOARD.MAX_ULTRA_SLOW_TIME && Math.hypot(this.ball.vx, this.ball.vy) < 4.5) {
           this.ball.vx = 0;
           this.ball.vy = 0;
           break;

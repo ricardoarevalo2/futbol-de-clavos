@@ -798,55 +798,48 @@ export class SoundEngine {
     src.buffer = this.rollingNoiseBuffer;
     src.loop = true;
 
-    // 1. Limpiar graves (< 280 Hz) para eliminar por completo el retumbo tipo "viento"
+    // 1. Pasa-altos en 220 Hz para limpiar retumbo grave sin dejar agudos sibilantes
     const highpass = this.ctx.createBiquadFilter();
     highpass.type = "highpass";
-    highpass.frequency.value = 280;
-    highpass.Q.value = 0.85;
+    highpass.frequency.value = 220;
+    highpass.Q.value = 0.8;
 
-    // 2. Resonancia principal en medios de madera dura (550 Hz – 1400 Hz, Q 2.0–3.2)
+    // 2. Filtro pasa-banda cálido y seco en resonancia de madera (350–900 Hz según velocidad)
     const woodBand = this.ctx.createBiquadFilter();
     woodBand.type = "bandpass";
-    woodBand.frequency.value = 720;
-    woodBand.Q.value = 2.5;
+    woodBand.frequency.value = 480;
+    woodBand.Q.value = 2.3;
 
-    const woodGain = this.ctx.createGain();
-    woodGain.gain.value = 1.0;
+    // 3. Techo pasa-bajas cálido para eliminar cualquier sibilancia de aire/viento
+    const lowpass = this.ctx.createBiquadFilter();
+    lowpass.type = "lowpass";
+    lowpass.frequency.value = 1250;
+    lowpass.Q.value = 0.7;
 
-    // 3. Capa sutil de textura de contacto en medios-altos (1.8 kHz – 2.5 kHz)
-    const contactBand = this.ctx.createBiquadFilter();
-    contactBand.type = "bandpass";
-    contactBand.frequency.value = 2050;
-    contactBand.Q.value = 1.9;
+    // 4. Ganancia modulada por la veta de madera (el pulso desacelera con la pelota)
+    const modGain = this.ctx.createGain();
+    modGain.gain.value = 0.74;
 
-    const contactGain = this.ctx.createGain();
-    contactGain.gain.value = 0.28;
-
-    // Micro-modulación suave imitando el paso sobre la veta de la madera
     const grainLfo = this.ctx.createOscillator();
-    const grainDepth = this.ctx.createGain();
-    const contactLfoDepth = this.ctx.createGain();
+    const grainAmpDepth = this.ctx.createGain();
+    const grainFreqDepth = this.ctx.createGain();
     grainLfo.type = "sine";
-    grainLfo.frequency.value = 8.0;
-    grainDepth.gain.value = 48;
-    contactLfoDepth.gain.value = 110;
-    grainLfo.connect(grainDepth);
-    grainDepth.connect(woodBand.frequency);
-    grainLfo.connect(contactLfoDepth);
-    contactLfoDepth.connect(contactBand.frequency);
+    grainLfo.frequency.value = 6.0;
+    grainAmpDepth.gain.value = 0.24;
+    grainFreqDepth.gain.value = 42;
+    grainLfo.connect(grainAmpDepth);
+    grainAmpDepth.connect(modGain.gain);
+    grainLfo.connect(grainFreqDepth);
+    grainFreqDepth.connect(woodBand.frequency);
 
     const gain = this.ctx.createGain();
     gain.gain.value = 0;
 
     src.connect(highpass);
     highpass.connect(woodBand);
-    woodBand.connect(woodGain);
-    woodGain.connect(gain);
-
-    highpass.connect(contactBand);
-    contactBand.connect(contactGain);
-    contactGain.connect(gain);
-
+    woodBand.connect(lowpass);
+    lowpass.connect(modGain);
+    modGain.connect(gain);
     gain.connect(this.masterGain);
 
     const now = this.ctx.currentTime;
@@ -857,19 +850,19 @@ export class SoundEngine {
       src,
       highpass,
       woodBand,
-      woodGain,
-      contactBand,
-      contactGain,
+      lowpass,
+      modGain,
       grainLfo,
-      grainDepth,
-      contactLfoDepth,
+      grainAmpDepth,
+      grainFreqDepth,
       gain
     };
     return this.rollingNodes;
   }
 
   /**
-   * Actualiza en tiempo real el sonido nítido de rodadura sobre madera dura según velocidad y pelota.
+   * Actualiza en tiempo real el sonido sutil y orgánico de rodadura sobre madera:
+   * curva no lineal (speedNorm^1.85) acoplada a la física y LFO de veta proporcional a la velocidad.
    * @param {number} speed velocidad lógica actual (px/s)
    * @param {string} marbleStyle 'classic-soccer' | 'cat-eye' | 'chrome-steel' | 'glass-blue'
    */
@@ -879,11 +872,11 @@ export class SoundEngine {
       return;
     }
 
-    const minAudibleSpeed = 4.5;
+    const minAudibleSpeed = 5;
     if (!Number.isFinite(speed) || speed <= minAudibleSpeed) {
       if (this.rollingNodes && this.ctx) {
         const now = this.ctx.currentTime;
-        this.rollingNodes.gain.gain.setTargetAtTime(0, now, 0.038);
+        this.rollingNodes.gain.gain.setTargetAtTime(0, now, 0.045);
       }
       return;
     }
@@ -892,65 +885,33 @@ export class SoundEngine {
     if (!nodes || !this.ctx || this.ctx.state !== "running") return;
 
     const now = this.ctx.currentTime;
-    const s = Math.max(0, Math.min(1, (speed - minAudibleSpeed) / 1180));
+    const speedNorm = Math.max(0, Math.min(1, (speed - minAudibleSpeed) / 1280));
 
-    // Perfil tímbrico en medios de madera según el tipo de pelota
+    // Perfil cálido y seco (350–900 Hz, sin agudos sibilantes) con matiz sutil por pelota
     let profile;
     if (marbleStyle === "cat-eye" || marbleStyle === "glass-blue" || marbleStyle === "classic-marble") {
-      // Ojo de gato / vidrio: medios-altos más cristalinos y textura de contacto más viva
-      profile = {
-        hp: 295,
-        midBase: 660,
-        midSpan: 740,
-        q: 2.7,
-        contactBase: 1980,
-        contactSpan: 520,
-        contactMix: 0.36,
-        gainScale: 1.05
-      };
+      profile = { bpBase: 420, bpSpan: 480, lpBase: 1050, lpSpan: 420, q: 2.55, gainScale: 1.0 };
     } else if (marbleStyle === "chrome-steel") {
-      // Acero: resonancia de madera más densa y definida
-      profile = {
-        hp: 265,
-        midBase: 580,
-        midSpan: 700,
-        q: 3.1,
-        contactBase: 1850,
-        contactSpan: 480,
-        contactMix: 0.32,
-        gainScale: 1.16
-      };
+      profile = { bpBase: 365, bpSpan: 455, lpBase: 960, lpSpan: 380, q: 2.85, gainScale: 1.08 };
     } else {
-      // Pelota clásica: cuerpo de madera cálido y algo más sordo/mate
-      profile = {
-        hp: 275,
-        midBase: 550,
-        midSpan: 600,
-        q: 2.15,
-        contactBase: 1800,
-        contactSpan: 400,
-        contactMix: 0.22,
-        gainScale: 0.94
-      };
+      profile = { bpBase: 350, bpSpan: 410, lpBase: 880, lpSpan: 310, q: 2.05, gainScale: 0.88 };
     }
 
-    // Presencia clara sobre madera que cae suavemente a 0 en el último tramo
-    const tailGate = Math.min(1, (speed - minAudibleSpeed) / 34);
-    const targetGain = (0.025 + Math.pow(s, 0.68) * 0.215) * tailGate * profile.gainScale;
-    const targetMidFreq = profile.midBase + Math.pow(s, 0.82) * profile.midSpan;
-    const targetContactFreq = profile.contactBase + Math.pow(s, 0.85) * profile.contactSpan;
-    const targetContactGain = profile.contactMix * (0.35 + 0.65 * Math.pow(s, 0.7));
-    const targetLfoHz = 4.5 + s * 16.5;
+    // Volumen discreto (~32% del nivel anterior) con curva convexa speedNorm^1.85:
+    // presente en tiros medios/fuertes y se desvanece orgánicamente sin escalón de encendido/apagado
+    const targetGain = Math.pow(speedNorm, 1.85) * 0.068 * profile.gainScale;
+    const targetBp = profile.bpBase + Math.pow(speedNorm, 0.9) * profile.bpSpan;
+    const targetLp = profile.lpBase + speedNorm * profile.lpSpan;
+    // Frecuencia del LFO de veta acoplada directamente a la velocidad real de rodamiento
+    const targetLfoHz = 2.2 + speedNorm * 22.0;
 
-    nodes.highpass.frequency.setTargetAtTime(profile.hp, now, 0.06);
     nodes.woodBand.Q.setTargetAtTime(profile.q, now, 0.06);
-    nodes.woodBand.frequency.setTargetAtTime(targetMidFreq, now, 0.032);
-    nodes.contactBand.frequency.setTargetAtTime(targetContactFreq, now, 0.035);
-    nodes.contactGain.gain.setTargetAtTime(targetContactGain, now, 0.04);
-    nodes.grainLfo.frequency.setTargetAtTime(targetLfoHz, now, 0.045);
-    nodes.grainDepth.gain.setTargetAtTime(28 + s * 54, now, 0.05);
-    nodes.contactLfoDepth.gain.setTargetAtTime(55 + s * 120, now, 0.05);
-    nodes.gain.gain.setTargetAtTime(targetGain, now, 0.03);
+    nodes.woodBand.frequency.setTargetAtTime(targetBp, now, 0.035);
+    nodes.lowpass.frequency.setTargetAtTime(targetLp, now, 0.04);
+    nodes.grainLfo.frequency.setTargetAtTime(targetLfoHz, now, 0.04);
+    nodes.grainAmpDepth.gain.setTargetAtTime(0.16 + speedNorm * 0.14, now, 0.05);
+    nodes.grainFreqDepth.gain.setTargetAtTime(22 + speedNorm * 58, now, 0.05);
+    nodes.gain.gain.setTargetAtTime(targetGain, now, 0.035);
   }
 
   /**
