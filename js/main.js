@@ -6,16 +6,16 @@
  * IA humana y estadísticas finales.
  */
 
-import { BOARD, FIXED_DT, FORMATIONS, PhysicsWorld, speedToDisplayKmh } from "./physics.js?v=15";
+import { BOARD, FIXED_DT, FORMATIONS, PhysicsWorld, speedToDisplayKmh } from "./physics.js?v=16";
 import {
   BoardRenderer,
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=15";
-import { SoundEngine } from "./audio.js?v=15";
-import { HumanAI } from "./ai.js?v=15";
-import { OnlineMultiplayer } from "./multiplayer.js?v=15";
+} from "./renderer.js?v=16";
+import { SoundEngine } from "./audio.js?v=16";
+import { HumanAI } from "./ai.js?v=16";
+import { OnlineMultiplayer } from "./multiplayer.js?v=16";
 
 const PREFS_KEY = "futbol_clavos_prefs_v4";
 const TIMED_MATCH_SECONDS = 180; // 3 minutos
@@ -288,6 +288,8 @@ class GameApp {
     this._syncViewModeUI();
     this._resizeBoard();
     this._handleInitialUrlRoom();
+    // Intentar iniciar música suavemente desde la pantalla del menú (con fallback al primer toque)
+    this.audio.tryAutoplayMusicFromMenu();
 
     requestAnimationFrame((ts) => this._loop(ts));
   }
@@ -1831,7 +1833,7 @@ class GameApp {
     this.el.replayHud.classList.add("hidden");
     this.el.replayFlash.classList.add("hidden");
     this.el.goalBanner.classList.add("hidden");
-    this.audio.stopGoalCelebration(silentSkip ? 0.12 : 0.55);
+    this.audio.stopGoalCelebration(silentSkip ? 0.6 : 1.7);
     this.renderer.clearBallTrail();
     this.renderer.clearConfetti();
 

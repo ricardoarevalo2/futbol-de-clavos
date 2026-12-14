@@ -17,7 +17,9 @@ const MUTE_STORAGE_KEY = "futbol_clavos_muted";
 const MUSIC_MUTE_STORAGE_KEY = "futbol_clavos_music_muted";
 const MUSIC_SRC = "./audio/musica.mp3";
 const MUSIC_NORMAL_VOL = 0.22; // ~22%: cálido y presente sin tapar clavos ni silbato
-const MUSIC_DUCK_VOL = 0.08; // ~8%: atenuación suave durante celebración de gol
+const MUSIC_DUCK_VOL = 0.125; // ~12.5% (~mitad del volumen normal): acompaña el gol sin desaparecer
+const MUSIC_RECOVER_SEC = 1.5; // Recuperación gradual de la música tras el gol
+const GOAL_CROWD_FADE_SEC = 1.75; // Cola de fade-out progresivo del público (1.5–2 s)
 const MAX_GOAL_CELEBRATION_SEC = 5.0; // Tope absoluto en línea de tiempo de AudioContext
 
 /**
@@ -101,6 +103,7 @@ export class SoundEngine {
     this.musicDucked = false;
     this._musicVol = 0;
     this._musicFadeTimer = null;
+    this._autoplayFallbackBound = false;
 
     this.keepAliveAudio = null;
     this.keepAlivePlaying = false;
@@ -302,6 +305,74 @@ export class SoundEngine {
     return this.musicMuted;
   }
 
+  /**
+   * Intenta iniciar la música de fondo (con fade-in suave de ~1 s) apenas carga el menú principal.
+   * Si el navegador bloquea el autoplay inicial, instala listeners globales (pointerdown, touchstart,
+   * keydown con { once: true }) para arrancarla de inmediato con el primer toque en cualquier parte.
+   */
+  tryAutoplayMusicFromMenu() {
+    if (typeof window === "undefined" || this.musicMuted || this.musicStarted) return;
+    if (typeof document !== "undefined" && document.hidden) {
+      this._bindMenuFirstGestureFallback();
+      return;
+    }
+
+    const el = this._ensureMusicElement();
+    if (!el) return;
+
+    this.musicStarting = true;
+    this._setMusicLevelImmediate(0.001);
+
+    try {
+      const p = el.play();
+      const onStarted = () => {
+        this.musicStarting = false;
+        this.musicStarted = true;
+        if (this.musicMuted || (typeof document !== "undefined" && document.hidden)) {
+          try {
+            el.pause();
+          } catch {
+            // Ignorar
+          }
+          return;
+        }
+        this._rampMusicLevel(this.musicDucked ? MUSIC_DUCK_VOL : MUSIC_NORMAL_VOL, 1.0);
+      };
+      if (p && typeof p.then === "function") {
+        p.then(onStarted).catch(() => {
+          this.musicStarting = false;
+          this._bindMenuFirstGestureFallback();
+        });
+      } else {
+        onStarted();
+      }
+    } catch {
+      this.musicStarting = false;
+      this._bindMenuFirstGestureFallback();
+    }
+  }
+
+  _bindMenuFirstGestureFallback() {
+    if (typeof window === "undefined" || this._autoplayFallbackBound) return;
+    this._autoplayFallbackBound = true;
+
+    const triggerFromGesture = () => {
+      this._autoplayFallbackBound = false;
+      window.removeEventListener("pointerdown", triggerFromGesture, true);
+      window.removeEventListener("touchstart", triggerFromGesture, true);
+      window.removeEventListener("keydown", triggerFromGesture, true);
+      this.unlock();
+      if (!this.musicMuted && !this.musicStarted) {
+        this._ensureAndStartMusic(1.0);
+      }
+    };
+
+    const opts = { capture: true, passive: true, once: true };
+    window.addEventListener("pointerdown", triggerFromGesture, opts);
+    window.addEventListener("touchstart", triggerFromGesture, opts);
+    window.addEventListener("keydown", triggerFromGesture, { capture: true, once: true });
+  }
+
   _ensureMusicElement() {
     if (typeof document === "undefined") return null;
     if (!this.musicAudio) {
@@ -314,12 +385,13 @@ export class SoundEngine {
       el.volume = 0;
       this.musicAudio = el;
     }
-    // Conectar vía Web Audio GainNode independiente para controlar volumen y ducking incluso en iOS
-    if (this.ctx && !this.musicSourceNode) {
+    // Conectar vía Web Audio GainNode independiente solo cuando AudioContext está activo
+    // (evita silenciar el autoplay si el contexto aún estaba suspendido; permite fade/ducking en iOS)
+    if (this.ctx && this.ctx.state === "running" && !this.musicSourceNode) {
       try {
         this.musicSourceNode = this.ctx.createMediaElementSource(this.musicAudio);
         this.musicGain = this.ctx.createGain();
-        this.musicGain.gain.value = 0.0001;
+        this.musicGain.gain.value = Math.max(0.0001, this._musicVol || 0.0001);
         this.musicSourceNode.connect(this.musicGain);
         this.musicGain.connect(this.ctx.destination);
         this.musicAudio.volume = 1;
@@ -426,12 +498,16 @@ export class SoundEngine {
   }
 
   duckMusic(ducked) {
-    this.musicDucked = Boolean(ducked);
+    const next = Boolean(ducked);
+    if (this.musicDucked === next) return;
+    this.musicDucked = next;
     if (this.musicMuted || !this.musicStarted || !this.musicAudio || this.musicAudio.paused) return;
     if (this.musicDucked) {
-      this._rampMusicLevel(MUSIC_DUCK_VOL, 0.32);
+      // Bajada suave y moderada (~0.125), nunca se pausa la música
+      this._rampMusicLevel(MUSIC_DUCK_VOL, 0.45);
     } else {
-      this._rampMusicLevel(MUSIC_NORMAL_VOL, 0.8);
+      // Recuperación gradual de 1.5 s para evitar saltos bruscos de volumen
+      this._rampMusicLevel(MUSIC_NORMAL_VOL, MUSIC_RECOVER_SEC);
     }
   }
 
@@ -563,7 +639,14 @@ export class SoundEngine {
 
     // 4. Reanudar si estaba suspendido o interrumpido + pulso silencioso para despertar CoreAudio
     if (this.ctx.state !== "running") {
-      this.ctx.resume().catch(() => {});
+      this.ctx
+        .resume()
+        .then(() => {
+          if (!this.musicMuted && this.musicAudio && !this.musicSourceNode) {
+            this._ensureMusicElement();
+          }
+        })
+        .catch(() => {});
       try {
         const silentBuf = this.ctx.createBuffer(1, 1, this.ctx.sampleRate || 22050);
         const src = this.ctx.createBufferSource();
@@ -574,10 +657,10 @@ export class SoundEngine {
         // Ignorar
       }
     }
-    // 5. Iniciar música de fondo con fade-in suave en la primera interacción del usuario
+    // 5. Iniciar música de fondo con fade-in suave (~1 s) en la primera interacción del usuario
     if (!this.musicMuted && !this.musicStarted) {
-      this._ensureAndStartMusic(1.15);
-    } else if (!this.musicMuted && this.musicAudio && !this.musicSourceNode && this.ctx) {
+      this._ensureAndStartMusic(1.0);
+    } else if (!this.musicMuted && this.musicAudio && !this.musicSourceNode && this.ctx && this.ctx.state === "running") {
       this._ensureMusicElement();
     }
   }
@@ -991,13 +1074,13 @@ export class SoundEngine {
       if (!this.crowdNoiseBuffer || !this.applauseBuffer) return;
 
       const hardEnd = t + MAX_GOAL_CELEBRATION_SEC;
-      const autoFadeStart = hardEnd - 0.85;
+      const autoFadeStart = hardEnd - GOAL_CROWD_FADE_SEC;
 
       const bus = this.ctx.createGain();
       bus.gain.setValueAtTime(0.001, t + 0.08);
       bus.gain.linearRampToValueAtTime(0.68, t + 0.42);
       bus.gain.setValueAtTime(0.62, t + 1.15);
-      // Parada obligatoria en la línea de tiempo del AudioContext (nunca supera 5 s aunque rAF se pause)
+      // Cola de fade-out progresivo largo (1.75 s) y parada obligatoria en la línea de tiempo
       bus.gain.setValueAtTime(0.62, autoFadeStart);
       bus.gain.exponentialRampToValueAtTime(0.0005, hardEnd - 0.04);
       bus.gain.setValueAtTime(0, hardEnd);
@@ -1085,7 +1168,7 @@ export class SoundEngine {
 
   /**
    * Suaviza los aplausos y el rugido a un plano cálido de fondo durante la repetición en cámara lenta,
-   * preservando siempre el fade out y el hard stop obligatorio antes de los 5 s.
+   * con una cola de fade-out progresivo largo (~1.75 s) antes del hard stop obligatorio.
    */
   duckGoalCelebration() {
     if (!this.activeGoalNodes || !this.ctx) return;
@@ -1093,22 +1176,22 @@ export class SoundEngine {
     const { bus, hardEnd } = this.activeGoalNodes;
     if (t >= hardEnd - 0.1) return;
 
-    const duckTarget = 0.24;
-    const duckDoneAt = Math.min(t + 0.45, hardEnd - 0.15);
-    const fadeStart = Math.max(duckDoneAt, hardEnd - 0.65);
+    const duckTarget = 0.28;
+    const duckDoneAt = Math.min(t + 0.4, hardEnd - 0.2);
+    const fadeStart = Math.max(duckDoneAt, hardEnd - GOAL_CROWD_FADE_SEC);
 
     bus.gain.cancelScheduledValues(t);
     bus.gain.setValueAtTime(Math.max(0.001, bus.gain.value), t);
     bus.gain.linearRampToValueAtTime(duckTarget, duckDoneAt);
     bus.gain.setValueAtTime(duckTarget, fadeStart);
-    bus.gain.exponentialRampToValueAtTime(0.0005, Math.max(fadeStart + 0.04, hardEnd - 0.04));
+    bus.gain.exponentialRampToValueAtTime(0.0005, Math.max(fadeStart + 0.05, hardEnd - 0.04));
     bus.gain.setValueAtTime(0, hardEnd);
   }
 
   /**
-   * Fade out limpio de la celebración cuando la pelota vuelve al centro para el saque.
+   * Fade-out progresivo largo de la celebración (por defecto ~1.65 s) y recuperación suave de la música.
    */
-  stopGoalCelebration(fadeSec = 0.55) {
+  stopGoalCelebration(fadeSec = 1.65) {
     this.duckMusic(false);
     if (!this.activeGoalNodes || !this.ctx) {
       this.activeGoalNodes = null;
@@ -1122,13 +1205,13 @@ export class SoundEngine {
 
     try {
       const t = this.ctx.currentTime;
-      const safeFade = Math.max(0.04, fadeSec);
+      const safeFade = Math.max(0.06, fadeSec);
       const fadeEnd = Math.min(nodes.hardEnd || t + safeFade, t + safeFade);
-      const stopAt = Math.min(nodes.hardEnd || fadeEnd + 0.04, fadeEnd + 0.04);
+      const stopAt = Math.min(nodes.hardEnd || fadeEnd + 0.05, fadeEnd + 0.05);
 
       nodes.bus.gain.cancelScheduledValues(t);
       nodes.bus.gain.setValueAtTime(Math.max(0.001, nodes.bus.gain.value), t);
-      nodes.bus.gain.exponentialRampToValueAtTime(0.0005, Math.max(t + 0.03, fadeEnd));
+      nodes.bus.gain.exponentialRampToValueAtTime(0.0005, Math.max(t + 0.04, fadeEnd));
       nodes.bus.gain.setValueAtTime(0, stopAt);
 
       try {
@@ -1153,7 +1236,7 @@ export class SoundEngine {
         } catch {
           // Ignorar
         }
-      }, Math.ceil((Math.max(0.06, stopAt - t) + 0.1) * 1000));
+      }, Math.ceil((Math.max(0.08, stopAt - t) + 0.12) * 1000));
     } catch {
       // Ignorar si ya estaban detenidos
     }
