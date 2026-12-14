@@ -2394,37 +2394,54 @@ export class BoardRenderer {
     const ox = toWorldX(vp.x);
     const oz = toWorldZ(vp.y);
 
-    for (let i = 0; i < 72; i++) {
+    for (let i = 0; i < 76; i++) {
       const mat = new THREE.MeshStandardMaterial({
         color: palette[i % palette.length],
-        roughness: 0.45,
-        metalness: 0.1,
+        roughness: 0.48,
+        metalness: 0.08,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 1
+        opacity: 0
       });
       const mesh = new THREE.Mesh(this.geoConfetti, mat);
+      const baseScale = 0.8 + Math.random() * 0.45;
+      mesh.scale.setScalar(0.05);
+      mesh.visible = false;
       mesh.position.set(
-        ox + (Math.random() - 0.5) * 0.65,
-        0.25 + Math.random() * 0.35,
-        oz + (Math.random() - 0.5) * 1.15
+        ox + (Math.random() - 0.5) * 0.42,
+        0.18 + Math.random() * 0.24,
+        oz + (Math.random() - 0.5) * 0.72
       );
       mesh.rotation.set(Math.random() * 6, Math.random() * 6, Math.random() * 6);
       this.effectsGroup.add(mesh);
 
       const ang = Math.random() * Math.PI * 2;
-      const spd = 0.65 + Math.random() * 2.8;
+      const burstSpd = 1.6 + Math.random() * 3.1;
+      const totalLife = 1.85 + Math.random() * 0.95;
       this.confetti.push({
         mesh,
         mat,
-        vx: Math.cos(ang) * spd,
-        vy: 1.7 + Math.random() * 2.3,
-        vz: Math.sin(ang) * spd,
-        rx: (Math.random() - 0.5) * 11,
-        ry: (Math.random() - 0.5) * 11,
-        rz: (Math.random() - 0.5) * 11,
-        life: 1.8 + Math.random() * 0.9,
-        maxLife: 2.7
+        delay: Math.random() * 0.085,
+        age: 0,
+        spawnDur: 0.14 + Math.random() * 0.08,
+        fadeDur: 0.65 + Math.random() * 0.3,
+        baseScale,
+        // Impulso inicial de aceleración que desacelera suavemente por arrastre de aire
+        ax: Math.cos(ang) * burstSpd * 3.8,
+        ay: (2.6 + Math.random() * 2.5) * 3.4,
+        az: Math.sin(ang) * burstSpd * 3.8,
+        vx: Math.cos(ang) * burstSpd * 0.45,
+        vy: (1.2 + Math.random() * 1.4) * 0.45,
+        vz: Math.sin(ang) * burstSpd * 0.45,
+        rx: (Math.random() - 0.5) * 12,
+        ry: (Math.random() - 0.5) * 12,
+        rz: (Math.random() - 0.5) * 12,
+        flutterPhase: Math.random() * Math.PI * 2,
+        flutterFreq: 4.5 + Math.random() * 4.5,
+        flutterAmp: 0.28 + Math.random() * 0.38,
+        termVy: -(0.52 + Math.random() * 0.36),
+        life: totalLife,
+        maxLife: totalLife
       });
     }
   }
@@ -2501,30 +2518,91 @@ export class BoardRenderer {
       if (this.ballTrail[i].life <= 0) this.ballTrail.splice(i, 1);
     }
 
-    // Confeti 3D con gravedad y rotación (en cámara lenta durante el replay)
+    // Confeti 3D orgánico con aceleración al brotar, planeo aerodinámico y desaceleración suave al desaparecer
     for (let i = this.confetti.length - 1; i >= 0; i--) {
       const c = this.confetti[i];
-      c.mesh.position.x += c.vx * fxDt;
-      c.mesh.position.y += c.vy * fxDt;
-      c.mesh.position.z += c.vz * fxDt;
-      c.vy -= 3.6 * fxDt;
 
-      if (c.mesh.position.y < 0.015) {
+      if (c.delay > 0) {
+        c.delay -= fxDt;
+        if (c.delay > 0) continue;
+        c.mesh.visible = true;
+      }
+
+      c.age += fxDt;
+      c.life -= fxDt;
+
+      // 1. Fase de aparición: breve empuje acelerado que cede hacia el planeo aéreo
+      if (c.age < c.spawnDur) {
+        const u = Math.min(1, c.age / c.spawnDur);
+        const thrust = (1 - u) * (1 - u);
+        c.vx += c.ax * thrust * fxDt;
+        c.vy += c.ay * thrust * fxDt;
+        c.vz += c.az * thrust * fxDt;
+      }
+
+      // 2. Arrastre aerodinámico (desaceleración orgánica) + velocidad terminal de papel + vaivén suave
+      const grounded = c.mesh.position.y <= 0.016 && c.vy <= 0;
+      if (grounded) {
         c.mesh.position.y = 0.015;
         c.vy = 0;
-        c.vx *= Math.exp(-9 * fxDt);
-        c.vz *= Math.exp(-9 * fxDt);
-        c.mesh.rotation.x = Math.PI / 2;
+        const groundDrag = Math.exp(-10 * fxDt);
+        c.vx *= groundDrag;
+        c.vz *= groundDrag;
+        c.mesh.rotation.x = THREE.MathUtils.lerp(c.mesh.rotation.x, Math.PI / 2, 1 - Math.exp(-14 * fxDt));
       } else {
-        c.vx *= Math.exp(-1.5 * fxDt);
-        c.vz *= Math.exp(-1.5 * fxDt);
+        // Desaceleración horizontal rápida como papel real en el aire
+        const airDrag = Math.exp(-3.1 * fxDt);
+        c.vx *= airDrag;
+        c.vz *= airDrag;
+
+        // Gravedad moderada que converge suavemente hacia la velocidad terminal de caída
+        c.vy -= 3.2 * fxDt;
+        if (c.vy < c.termVy) {
+          c.vy = THREE.MathUtils.lerp(c.vy, c.termVy, 1 - Math.exp(-5.2 * fxDt));
+        }
+
+        // Oscilación lateral orgánica (planeo de papelitos)
+        c.flutterPhase += c.flutterFreq * fxDt;
+        const flutter = Math.sin(c.flutterPhase) * c.flutterAmp * Math.min(1, c.age * 2.5);
+        c.mesh.position.x += (c.vx + flutter * 0.65) * fxDt;
+        c.mesh.position.y += c.vy * fxDt;
+        c.mesh.position.z += (c.vz + Math.cos(c.flutterPhase * 0.8) * c.flutterAmp * 0.5) * fxDt;
+
+        // Desaceleración gradual del giro mientras cae
+        const spinDrag = Math.exp(-0.85 * fxDt);
+        c.rx *= spinDrag;
+        c.ry *= spinDrag;
+        c.rz *= spinDrag;
         c.mesh.rotation.x += c.rx * fxDt;
         c.mesh.rotation.y += c.ry * fxDt;
         c.mesh.rotation.z += c.rz * fxDt;
+
+        if (c.mesh.position.y < 0.015) {
+          c.mesh.position.y = 0.015;
+          c.vy = 0;
+        }
       }
 
-      c.life -= fxDt;
-      c.mat.opacity = Math.min(1, c.life / 0.55);
+      // 3. Curvas suaves (ease-out / ease-in-out) de escala y opacidad al aparecer y desaparecer
+      const inT = Math.min(1, c.age / c.spawnDur);
+      const easeInScale = 1 - Math.pow(1 - inT, 3); // Ease-out cúbico ágil al brotar
+      const easeInAlpha = inT * inT * (3 - 2 * inT); // Smoothstep al aparecer
+
+      let outScale = 1;
+      let outAlpha = 1;
+      if (c.life < c.fadeDur) {
+        const outT = Math.max(0, c.life / c.fadeDur);
+        // Smoothstep cúbico para desaparición orgánica con desaceleración final
+        outAlpha = outT * outT * (3 - 2 * outT);
+        outScale = 0.52 + 0.48 * outAlpha;
+        const settleDrag = Math.exp(-3.5 * fxDt);
+        c.vx *= settleDrag;
+        c.vz *= settleDrag;
+      }
+
+      c.mesh.scale.setScalar(c.baseScale * easeInScale * outScale);
+      c.mat.opacity = easeInAlpha * outAlpha;
+
       if (c.life <= 0) {
         this.effectsGroup.remove(c.mesh);
         c.mat.dispose();
