@@ -734,11 +734,11 @@ body {
   border: 1px solid var(--walnut-line-strong);
   border-radius: var(--radius-sm);
   padding: 8px 11px;
-  font-family: var(--font-sans);
-  font-size: 0.9rem;
-  font-weight: 700;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 1rem;
+  font-weight: 800;
+  letter-spacing: 0.18em;
+  text-align: center;
   background: rgba(22, 15, 11, 0.75);
   color: var(--cream);
 }
@@ -796,27 +796,18 @@ body {
 
 .room-code-value {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-  font-size: 1.32rem;
-  letter-spacing: 0.08em;
-  color: var(--cream);
+  font-size: 1.72rem;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  padding-left: 0.22em;
+  font-variant-numeric: tabular-nums;
+  color: var(--cream-bright);
 }
 
 .lobby-wait-msg {
   margin: 0;
   font-size: 0.82rem;
   color: var(--cream-muted);
-}
-
-.lobby-share-row {
-  display: grid;
-  grid-template-columns: 1fr 1.25fr;
-  gap: 8px;
-  width: 100%;
-}
-
-.lobby-share-row .wood-btn {
-  padding: 10px 10px;
-  font-size: 0.85rem;
 }
 
 .text-link-btn {
@@ -2188,16 +2179,16 @@ body {
   }
 
   .room-code-value {
-    font-size: 1.08rem;
+    font-size: 1.38rem;
   }
 
   .lobby-wait-msg {
     font-size: 0.74rem;
   }
 
-  .lobby-share-row .wood-btn {
-    padding: 7px 8px;
-    font-size: 0.76rem;
+  .online-lobby .wood-btn--primary {
+    padding: 8px 12px;
+    font-size: 0.88rem;
   }
 
   /* Barra superior en partida: 1 sola fila horizontal liviana dentro del safe-area sin recortes */

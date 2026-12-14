@@ -22,7 +22,7 @@ import {
 } from "./renderer.js?v=60";
 import { SoundEngine } from "./audio.js?v=26";
 import { HumanAI } from "./ai.js?v=16";
-import { OnlineMultiplayer } from "./multiplayer.js?v=62";
+import { OnlineMultiplayer } from "./multiplayer.js?v=63";
 
 const PREFS_KEY = "futbol_clavos_prefs_v4";
 const TIMED_MATCH_SECONDS = 180; // 3 minutos
@@ -123,8 +123,7 @@ class GameApp {
       inputRoomCode: document.getElementById("input-room-code"),
       btnCreateRoom: document.getElementById("btn-create-room"),
       btnJoinRoom: document.getElementById("btn-join-room"),
-      btnCopyLink: document.getElementById("btn-copy-link"),
-      btnWhatsappInvite: document.getElementById("btn-whatsapp-invite"),
+      btnInviteFriend: document.getElementById("btn-invite-friend"),
       btnCancelRoom: document.getElementById("btn-cancel-room"),
       btnStartMatch: document.getElementById("btn-start-match"),
 
@@ -462,6 +461,22 @@ class GameApp {
       this._joinOnlineRoom(this.el.inputRoomCode.value, false);
     });
 
+    this.el.inputRoomCode.addEventListener("input", () => {
+      const digits = this.el.inputRoomCode.value.replace(/\D/g, "").slice(0, 4);
+      if (this.el.inputRoomCode.value !== digits) {
+        this.el.inputRoomCode.value = digits;
+      }
+    });
+
+    this.el.inputRoomCode.addEventListener("paste", (e) => {
+      const text = (e.clipboardData || window.clipboardData)?.getData("text") || "";
+      const match = text.match(/(\d{4})/);
+      if (match) {
+        e.preventDefault();
+        this.el.inputRoomCode.value = match[1];
+      }
+    });
+
     this.el.inputRoomCode.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         this.audio.unlock();
@@ -469,17 +484,39 @@ class GameApp {
       }
     });
 
-    this.el.btnCopyLink.addEventListener("click", async () => {
-      const url = this.multiplayer.getShareUrl();
-      try {
-        await navigator.clipboard.writeText(url);
-        this.el.btnCopyLink.textContent = "¡Copiado!";
-        setTimeout(() => {
-          this.el.btnCopyLink.textContent = "Copiar enlace";
-        }, 2000);
-      } catch {
-        window.prompt("Copia este enlace de invitación:", url);
+    this.el.btnInviteFriend.addEventListener("click", async () => {
+      this.audio.unlock();
+      const shortCode = this.multiplayer.formatDisplayCode();
+      const inviteUrl = this.multiplayer.getShareUrl();
+      if (!inviteUrl) return;
+
+      const copyToClipboard = async () => {
+        try {
+          await navigator.clipboard.writeText(inviteUrl);
+          this.el.btnInviteFriend.textContent = "¡Enlace copiado!";
+          if (this._inviteBtnTimer) clearTimeout(this._inviteBtnTimer);
+          this._inviteBtnTimer = setTimeout(() => {
+            this.el.btnInviteFriend.textContent = "Invitar";
+          }, 2000);
+        } catch {
+          window.prompt("Copia este enlace de invitación:", inviteUrl);
+        }
+      };
+
+      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+        try {
+          await navigator.share({
+            title: "Futbolito de Clavos",
+            text: `Te reto a un partido de Futbolito de Clavos. Código: ${shortCode}`,
+            url: inviteUrl
+          });
+          return;
+        } catch (err) {
+          if (err && err.name === "AbortError") return;
+        }
       }
+
+      await copyToClipboard();
     });
 
     this.el.btnCancelRoom.addEventListener("click", () => {
@@ -859,11 +896,12 @@ class GameApp {
 
     const code = this.multiplayer.normalizeRoomCode(sala);
     if (!code) return;
+    const shortCode = this.multiplayer.formatDisplayCode(code);
 
     if (!this.multiplayer.isConfigured()) {
       this.prefs.mode = "online";
       this._syncMenuUIFromPrefs();
-      this.el.inputRoomCode.value = code;
+      this.el.inputRoomCode.value = shortCode;
       return;
     }
 
@@ -872,7 +910,7 @@ class GameApp {
     this.el.app.classList.remove("is-menu-open");
     this.el.menuScreen.classList.add("hidden");
     this.el.joiningOverlay.classList.remove("hidden");
-    this.el.joiningTitle.textContent = `Entrando a ${code}...`;
+    this.el.joiningTitle.textContent = `Entrando a sala ${shortCode}...`;
     this.el.joiningSub.textContent = "Aplicando las reglas del anfitrión";
     this.el.btnJoiningBack.classList.add("hidden");
 
@@ -905,12 +943,13 @@ class GameApp {
       };
 
       const code = await this.multiplayer.createRoom(cfg, this._buildOnlineCallbacks());
-      this.el.lobbyRoomCode.textContent = code;
-      this.el.lobbyWaitMsg.textContent = "Esperando a que tu rival abra el enlace...";
-      this.el.btnWhatsappInvite.href = this.multiplayer.getWhatsAppInviteUrl(code);
+      const shortCode = this.multiplayer.formatDisplayCode(code);
+      this.el.lobbyRoomCode.textContent = shortCode;
+      this.el.lobbyWaitMsg.textContent = "Esperando a tu rival...";
+      this.el.btnInviteFriend.textContent = "Invitar";
 
       const url = new URL(window.location.href);
-      url.searchParams.set("sala", code);
+      url.searchParams.set("sala", shortCode);
       window.history.replaceState({}, "", url.toString());
 
       this._updateOnlinePanel();
@@ -947,7 +986,8 @@ class GameApp {
         },
         roomData
       );
-      this.showToast(`Conectado a ${code}. ¡Buen partido!`, 2400);
+      const shortCode = this.multiplayer.formatDisplayCode(code);
+      this.showToast(`Conectado a sala ${shortCode}. ¡Buen partido!`, 2400);
     } catch (err) {
       const msg = err?.message || "No se pudo unir a la sala.";
       if (directFromUrl) {
@@ -1235,9 +1275,9 @@ class GameApp {
     this.el.labelBlue.textContent = "AZUL";
     this.el.labelRed.textContent = "ROJO";
 
-    // Insignia de código de sala
+    // Insignia compacta de código de sala (4 dígitos)
     if (this.mode === "online" && this.multiplayer.roomCode) {
-      this.el.hudRoomBadge.textContent = this.multiplayer.roomCode;
+      this.el.hudRoomBadge.textContent = `#${this.multiplayer.formatDisplayCode()}`;
       this.el.hudRoomBadge.classList.remove("hidden");
     } else {
       this.el.hudRoomBadge.classList.add("hidden");

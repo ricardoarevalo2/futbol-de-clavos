@@ -11,7 +11,7 @@
 import { firebaseConfig, isFirebaseConfigured } from "../firebase-config.js";
 
 const FIREBASE_VERSION = "10.12.5";
-export const APP_VERSION = "62";
+export const APP_VERSION = "63";
 
 export class OnlineMultiplayer {
   constructor() {
@@ -70,13 +70,21 @@ export class OnlineMultiplayer {
     return `CLAVO-${num}`;
   }
 
+  formatDisplayCode(code = this.roomCode) {
+    const raw = String(code || "").trim();
+    const m = raw.match(/(\d{4})/);
+    return m ? m[1] : raw.replace(/^CLAVO-/i, "");
+  }
+
   normalizeRoomCode(raw) {
     const clean = String(raw || "")
       .trim()
       .toUpperCase()
       .replace(/[^A-Z0-9-]/g, "");
     if (!clean) return "";
-    if (/^\d{4}$/.test(clean)) return `CLAVO-${clean}`;
+    // Extraer los 4 dígitos ya sea que ingresen "4829" o peguen "CLAVO-4829"
+    const fourDigits = clean.match(/(\d{4})/);
+    if (fourDigits) return `CLAVO-${fourDigits[1]}`;
     return clean;
   }
 
@@ -84,16 +92,17 @@ export class OnlineMultiplayer {
     const url = new URL(window.location.href);
     url.search = "";
     url.hash = "";
-    if (code) {
-      url.searchParams.set("sala", code);
+    const shortCode = this.formatDisplayCode(code);
+    if (shortCode) {
+      url.searchParams.set("sala", shortCode);
     }
-    url.searchParams.set("v", APP_VERSION);
     return url.toString();
   }
 
   getWhatsAppInviteUrl(code = this.roomCode) {
     const shareUrl = this.getShareUrl(code);
-    const text = `¡Te desafío a una partida de Futbolito de Clavos! Entrá directo a mi sala (${code}) acá: ${shareUrl}`;
+    const shortCode = this.formatDisplayCode(code);
+    const text = `Te reto a un partido de Futbolito de Clavos. Código: ${shortCode} ${shareUrl}`;
     return `https://wa.me/?text=${encodeURIComponent(text)}`;
   }
 
@@ -168,7 +177,7 @@ export class OnlineMultiplayer {
     await this._ensureFirebase();
     const code = this.normalizeRoomCode(rawCode);
     if (!code) {
-      throw new Error("Ingresa un código de sala válido (ej. CLAVO-4821).");
+      throw new Error("Ingresa un código de 4 dígitos (ej. 4829).");
     }
 
     this.leaveRoom();
@@ -178,13 +187,14 @@ export class OnlineMultiplayer {
     const roomRef = ref(this.db, `salas/${code}`);
     const snap = await get(roomRef);
 
+    const shortCode = this.formatDisplayCode(code);
     if (!snap.exists()) {
-      throw new Error(`No se encontró la sala "${code}". Verifica el código o crea una nueva.`);
+      throw new Error(`No se encontró la sala "${shortCode}". Verifica el código o crea una nueva.`);
     }
 
     const data = snap.val();
     if (data.players?.p2?.connected) {
-      throw new Error(`La sala "${code}" ya tiene 2 jugadores conectados.`);
+      throw new Error(`La sala "${shortCode}" ya tiene 2 jugadores conectados.`);
     }
 
     this.roomCode = code;
