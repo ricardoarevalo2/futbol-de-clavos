@@ -11,7 +11,7 @@
 import { firebaseConfig, isFirebaseConfigured } from "../firebase-config.js";
 
 const FIREBASE_VERSION = "10.12.5";
-export const APP_VERSION = "10";
+export const APP_VERSION = "11";
 
 export class OnlineMultiplayer {
   constructor() {
@@ -127,7 +127,8 @@ export class OnlineMultiplayer {
       config: {
         formation: matchConfig.formation || "classic",
         matchType: matchConfig.matchType || "goals",
-        goalLimit: Number(matchConfig.goalLimit || 5)
+        goalLimit: Number(matchConfig.goalLimit || 5),
+        aimGuide: matchConfig.aimGuide || "short"
       },
       players: {
         p1: { connected: true, joinedAt: Date.now() },

@@ -15,7 +15,7 @@
 
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { BOARD } from "./physics.js?v=10";
+import { BOARD } from "./physics.js?v=11";
 
 const S = 0.01; // Escala de mundo: 100 px lógicos = 1 unidad Three.js (tablero = 11.2 x 6.8)
 const BOARD_W_3D = BOARD.W * S;
@@ -1879,12 +1879,15 @@ export class BoardRenderer {
 
     if (aim && aim.active && aim.power >= 0.03 && mode !== "none") {
       const pred = this.world.predictAimPath(aim.angle, aim.power, mode);
+      const guideColor = aim.isOpponent ? 0xff6e62 : 0x6ec0ff;
+      const guideAlphaMult = aim.alpha !== undefined ? Math.max(0, Math.min(1, aim.alpha)) : 1;
+
       if (pred) {
         for (const seg of pred.segments) {
           const dist = Math.hypot(seg.x2 - seg.x1, seg.y2 - seg.y1);
           const spacing = seg.isBounce ? 14 : 13;
           const count = Math.max(2, Math.floor(dist / spacing));
-          const baseAlpha = seg.isBounce ? 0.58 : 0.9;
+          const baseAlpha = (seg.isBounce ? 0.6 : 0.92) * guideAlphaMult;
 
           for (let i = 1; i <= count && dotIdx < this.aimDotPool.length; i++) {
             const t = i / count;
@@ -1895,7 +1898,8 @@ export class BoardRenderer {
             m.visible = true;
             m.position.set(toWorldX(vp.x), 0.015, toWorldZ(vp.y));
             m.scale.setScalar(seg.isBounce ? 0.85 : 1.05 - t * 0.25);
-            m.material.opacity = baseAlpha * (1 - t * 0.6);
+            m.material.color.setHex(guideColor);
+            m.material.opacity = baseAlpha * (1 - t * 0.58);
           }
         }
 
@@ -1903,6 +1907,8 @@ export class BoardRenderer {
           const hvp = physicsToVisual(pred.hitPoint.x, pred.hitPoint.y, this.flipPerspective);
           this.aimHitRing.visible = true;
           this.aimHitRing.position.set(toWorldX(hvp.x), 0.016, toWorldZ(hvp.y));
+          this.aimHitRing.material.color.setHex(guideColor);
+          this.aimHitRing.material.opacity = 0.88 * guideAlphaMult;
         }
       }
     }

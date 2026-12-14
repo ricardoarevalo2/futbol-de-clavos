@@ -6,16 +6,16 @@
  * IA humana y estadísticas finales.
  */
 
-import { BOARD, FIXED_DT, FORMATIONS, PhysicsWorld, speedToDisplayKmh } from "./physics.js?v=10";
+import { BOARD, FIXED_DT, FORMATIONS, PhysicsWorld, speedToDisplayKmh } from "./physics.js?v=11";
 import {
   BoardRenderer,
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=10";
-import { SoundEngine } from "./audio.js?v=10";
-import { HumanAI } from "./ai.js?v=10";
-import { OnlineMultiplayer } from "./multiplayer.js?v=10";
+} from "./renderer.js?v=11";
+import { SoundEngine } from "./audio.js?v=11";
+import { HumanAI } from "./ai.js?v=11";
+import { OnlineMultiplayer } from "./multiplayer.js?v=11";
 
 const PREFS_KEY = "futbol_clavos_prefs_v2";
 const TIMED_MATCH_SECONDS = 180; // 3 minutos
@@ -164,6 +164,7 @@ class GameApp {
       formation: this.prefs.formation,
       matchType: this.prefs.matchType,
       goalLimit: Number(this.prefs.goalLimit),
+      aimGuide: this.prefs.aimGuide,
       aiDifficulty: this.prefs.aiDifficulty
     };
 
@@ -619,7 +620,8 @@ class GameApp {
       const cfg = {
         formation: this.prefs.formation,
         matchType: this.prefs.matchType,
-        goalLimit: Number(this.prefs.goalLimit)
+        goalLimit: Number(this.prefs.goalLimit),
+        aimGuide: this.prefs.aimGuide
       };
 
       const code = await this.multiplayer.createRoom(cfg, this._buildOnlineCallbacks());
@@ -658,7 +660,8 @@ class GameApp {
         {
           formation: config?.formation || "classic",
           matchType: config?.matchType || "goals",
-          goalLimit: Number(config?.goalLimit || 5)
+          goalLimit: Number(config?.goalLimit || 5),
+          aimGuide: config?.aimGuide || this.prefs.aimGuide
         },
         roomData
       );
@@ -685,7 +688,8 @@ class GameApp {
           this.startMatch("online", {
             formation: roomData.config?.formation || this.prefs.formation,
             matchType: roomData.config?.matchType || this.prefs.matchType,
-            goalLimit: Number(roomData.config?.goalLimit || this.prefs.goalLimit)
+            goalLimit: Number(roomData.config?.goalLimit || this.prefs.goalLimit),
+            aimGuide: roomData.config?.aimGuide || this.prefs.aimGuide
           });
           this.showToast("¡Rival conectado! Comienza el partido.", 2400);
         }
@@ -840,6 +844,7 @@ class GameApp {
       formation: FORMATIONS[config.formation] ? config.formation : "classic",
       matchType: config.matchType === "time" ? "time" : "goals",
       goalLimit: Number(config.goalLimit || 5),
+      aimGuide: ["full", "short", "none"].includes(config.aimGuide) ? config.aimGuide : this.prefs.aimGuide,
       aiDifficulty: config.aiDifficulty || this.prefs.aiDifficulty
     };
 
@@ -1809,6 +1814,7 @@ class GameApp {
   /* ==================== RENDERIZADO Y HUD ==================== */
   _getActivePaddleState() {
     if (this.aim.active && this.aim.power >= 0.01) {
+      const isLocalRed = this.mode === "local" && this.currentTurn === 2;
       return {
         visible: true,
         bx: this.world.ball.x,
@@ -1818,11 +1824,11 @@ class GameApp {
         isStriking: false,
         strikeProgress: 0,
         alpha: 1,
-        isOpponent: false
+        isOpponent: isLocalRed
       };
     }
 
-    // Paletita del rival apuntando en tiempo real (solo la paleta 3D, sin guía de puntería)
+    // Paletita del rival apuntando en tiempo real
     if (
       this.mode === "online" &&
       this.phase === "ready" &&
@@ -1918,13 +1924,50 @@ class GameApp {
     };
   }
 
+  _getActiveAimForRender() {
+    if (this.phase === "menu") return null;
+
+    if (this.aim.active && this.aim.power >= 0.03) {
+      const isLocalRed = this.mode === "local" && this.currentTurn === 2;
+      return {
+        active: true,
+        angle: this.aim.angle,
+        power: this.aim.power,
+        isOpponent: isLocalRed,
+        alpha: 1
+      };
+    }
+
+    // En modo online, mostrar también la línea guía punteada del rival en vivo (en color rojo)
+    if (
+      this.mode === "online" &&
+      this.phase === "ready" &&
+      !this._canLocalPlayerAct() &&
+      this.remoteAim.player !== this.multiplayer.playerNum &&
+      this.remoteAim.alpha > 0.02 &&
+      this.remoteAim.displayPower >= 0.03
+    ) {
+      return {
+        active: true,
+        angle: this.remoteAim.displayAngle,
+        power: this.remoteAim.displayPower,
+        isOpponent: true,
+        alpha: this.remoteAim.alpha
+      };
+    }
+
+    return null;
+  }
+
   _renderFrame() {
     const replaySnapshot = this.phase === "replay" ? this._getInterpolatedReplaySnapshot() : null;
+    const activeAimGuideMode =
+      this.mode === "online" ? this.matchConfig.aimGuide || this.prefs.aimGuide : this.prefs.aimGuide;
 
     this.renderer.render({
       marbleStyle: this.prefs.marbleStyle,
-      aimGuideMode: this.prefs.aimGuide,
-      aim: this.phase === "menu" ? null : this.aim,
+      aimGuideMode: activeAimGuideMode,
+      aim: this._getActiveAimForRender(),
       paddle: this.phase === "menu" ? null : this._getActivePaddleState(),
       currentTurn: this.currentTurn,
       showReadyRing: this.phase !== "menu" && this._canLocalPlayerAct(),
