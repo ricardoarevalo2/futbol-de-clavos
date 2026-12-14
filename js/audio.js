@@ -14,6 +14,10 @@
  */
 
 const MUTE_STORAGE_KEY = "futbol_clavos_muted";
+const MUSIC_MUTE_STORAGE_KEY = "futbol_clavos_music_muted";
+const MUSIC_SRC = "./audio/musica.mp3";
+const MUSIC_NORMAL_VOL = 0.22; // ~22%: cálido y presente sin tapar clavos ni silbato
+const MUSIC_DUCK_VOL = 0.08; // ~8%: atenuación suave durante celebración de gol
 const MAX_GOAL_CELEBRATION_SEC = 5.0; // Tope absoluto en línea de tiempo de AudioContext
 
 /**
@@ -86,6 +90,18 @@ export class SoundEngine {
     this.activeGoalNodes = null;
     this.muted = this._loadMutePref();
 
+    // Música de fondo independiente (audio/musica.mp3)
+    this.musicMuted = this._loadMusicMutePref();
+    this.musicAudio = null;
+    this.musicSourceNode = null;
+    this.musicGain = null;
+    this.musicViaWebAudio = false;
+    this.musicStarted = false;
+    this.musicStarting = false;
+    this.musicDucked = false;
+    this._musicVol = 0;
+    this._musicFadeTimer = null;
+
     this.keepAliveAudio = null;
     this.keepAlivePlaying = false;
     this.woodTapAudio = null;
@@ -119,10 +135,24 @@ export class SoundEngine {
 
   /**
    * Llamado al ocultar la pestaña, minimizar o bloquear el dispositivo:
-   * corta de inmediato cualquier sonido continuo/celebración y suspende el AudioContext.
+   * corta de inmediato cualquier sonido continuo/celebración, pausa la música y suspende el AudioContext.
    */
   handleAppHidden() {
     this.stopAllContinuousSoundsImmediate();
+    this.musicDucked = false;
+
+    if (this._musicFadeTimer) {
+      clearInterval(this._musicFadeTimer);
+      this._musicFadeTimer = null;
+    }
+
+    if (this.musicAudio && !this.musicAudio.paused) {
+      try {
+        this.musicAudio.pause();
+      } catch {
+        // Ignorar
+      }
+    }
 
     if (this.keepAliveAudio && !this.keepAliveAudio.paused) {
       try {
@@ -139,7 +169,8 @@ export class SoundEngine {
   }
 
   /**
-   * Llamado al volver a la pestaña: reanuda limpiamente el AudioContext sin retomar aplausos viejos.
+   * Llamado al volver a la pestaña: reanuda limpiamente el AudioContext y la música
+   * solo si el usuario no la tenía silenciada (sin retomar aplausos viejos).
    */
   handleAppVisible() {
     if (this.ctx && this.ctx.state === "suspended") {
@@ -147,6 +178,19 @@ export class SoundEngine {
     }
     if (!this.muted && this.keepAliveAudio && this.keepAliveAudio.paused) {
       this.keepAliveAudio.play().catch(() => {});
+    }
+    if (!this.musicMuted && this.musicStarted && this.musicAudio && this.musicAudio.paused) {
+      this._setMusicLevelImmediate(0.001);
+      const p = this.musicAudio.play();
+      if (p && typeof p.then === "function") {
+        p.then(() => {
+          if (!this.musicMuted && !(typeof document !== "undefined" && document.hidden)) {
+            this._rampMusicLevel(this.musicDucked ? MUSIC_DUCK_VOL : MUSIC_NORMAL_VOL, 0.45);
+          }
+        }).catch(() => {});
+      } else {
+        this._rampMusicLevel(this.musicDucked ? MUSIC_DUCK_VOL : MUSIC_NORMAL_VOL, 0.45);
+      }
     }
   }
 
@@ -202,6 +246,192 @@ export class SoundEngine {
       localStorage.setItem(MUTE_STORAGE_KEY, this.muted ? "1" : "0");
     } catch {
       // Ignorar si almacenamiento no está disponible
+    }
+  }
+
+  _loadMusicMutePref() {
+    try {
+      return localStorage.getItem(MUSIC_MUTE_STORAGE_KEY) === "1";
+    } catch {
+      return false;
+    }
+  }
+
+  _saveMusicMutePref() {
+    try {
+      localStorage.setItem(MUSIC_MUTE_STORAGE_KEY, this.musicMuted ? "1" : "0");
+    } catch {
+      // Ignorar
+    }
+  }
+
+  isMusicMuted() {
+    return this.musicMuted;
+  }
+
+  setMusicMuted(muted) {
+    this.musicMuted = Boolean(muted);
+    this._saveMusicMutePref();
+
+    if (this.musicMuted) {
+      if (this._musicFadeTimer) {
+        clearInterval(this._musicFadeTimer);
+        this._musicFadeTimer = null;
+      }
+      this._rampMusicLevel(0, 0.18);
+      if (this.musicAudio && !this.musicAudio.paused) {
+        setTimeout(() => {
+          if (this.musicMuted && this.musicAudio && !this.musicAudio.paused) {
+            try {
+              this.musicAudio.pause();
+            } catch {
+              // Ignorar
+            }
+          }
+        }, 200);
+      }
+    } else {
+      this.unlock();
+      this._ensureAndStartMusic(0.6);
+    }
+  }
+
+  toggleMusicMute() {
+    this.unlock();
+    this.setMusicMuted(!this.musicMuted);
+    return this.musicMuted;
+  }
+
+  _ensureMusicElement() {
+    if (typeof document === "undefined") return null;
+    if (!this.musicAudio) {
+      const el = document.createElement("audio");
+      el.src = MUSIC_SRC;
+      el.loop = true;
+      el.preload = "none";
+      el.setAttribute("playsinline", "");
+      el.setAttribute("webkit-playsinline", "");
+      el.volume = 0;
+      this.musicAudio = el;
+    }
+    // Conectar vía Web Audio GainNode independiente para controlar volumen y ducking incluso en iOS
+    if (this.ctx && !this.musicSourceNode) {
+      try {
+        this.musicSourceNode = this.ctx.createMediaElementSource(this.musicAudio);
+        this.musicGain = this.ctx.createGain();
+        this.musicGain.gain.value = 0.0001;
+        this.musicSourceNode.connect(this.musicGain);
+        this.musicGain.connect(this.ctx.destination);
+        this.musicAudio.volume = 1;
+        this.musicViaWebAudio = true;
+      } catch {
+        this.musicViaWebAudio = false;
+      }
+    }
+    return this.musicAudio;
+  }
+
+  _setMusicLevelImmediate(level) {
+    const v = Math.max(0, Math.min(1, level));
+    this._musicVol = v;
+    if (this.musicViaWebAudio && this.musicGain && this.ctx) {
+      const now = this.ctx.currentTime;
+      this.musicGain.gain.cancelScheduledValues(now);
+      this.musicGain.gain.setValueAtTime(v, now);
+    } else if (this.musicAudio) {
+      try {
+        this.musicAudio.volume = v;
+      } catch {
+        // Ignorar en navegadores donde volume es de solo lectura
+      }
+    }
+  }
+
+  _rampMusicLevel(target, durationSec = 0.5) {
+    const clamped = Math.max(0, Math.min(1, target));
+    if (this.musicViaWebAudio && this.musicGain && this.ctx) {
+      const now = this.ctx.currentTime;
+      const current = Number.isFinite(this.musicGain.gain.value) ? this.musicGain.gain.value : this._musicVol;
+      this.musicGain.gain.cancelScheduledValues(now);
+      this.musicGain.gain.setValueAtTime(Math.max(0, current), now);
+      this.musicGain.gain.linearRampToValueAtTime(clamped, now + Math.max(0.04, durationSec));
+      this._musicVol = clamped;
+      return;
+    }
+
+    if (!this.musicAudio) return;
+    if (this._musicFadeTimer) {
+      clearInterval(this._musicFadeTimer);
+      this._musicFadeTimer = null;
+    }
+    const startVol = this._musicVol;
+    const steps = Math.max(4, Math.round(durationSec * 30));
+    let step = 0;
+    this._musicFadeTimer = setInterval(() => {
+      step += 1;
+      const frac = Math.min(1, step / steps);
+      const nextVol = startVol + (clamped - startVol) * frac;
+      this._musicVol = nextVol;
+      try {
+        this.musicAudio.volume = Math.max(0, Math.min(1, nextVol));
+      } catch {
+        // Ignorar
+      }
+      if (frac >= 1) {
+        clearInterval(this._musicFadeTimer);
+        this._musicFadeTimer = null;
+      }
+    }, Math.max(16, Math.round((durationSec * 1000) / steps)));
+  }
+
+  _ensureAndStartMusic(fadeSec = 1.1) {
+    if (this.musicMuted || this.musicStarting) return;
+    if (typeof document !== "undefined" && document.hidden) return;
+
+    const el = this._ensureMusicElement();
+    if (!el) return;
+    if (!el.paused && this.musicStarted) {
+      this._rampMusicLevel(this.musicDucked ? MUSIC_DUCK_VOL : MUSIC_NORMAL_VOL, 0.35);
+      return;
+    }
+
+    this.musicStarting = true;
+    this._setMusicLevelImmediate(0.001);
+
+    try {
+      const p = el.play();
+      const onPlaying = () => {
+        this.musicStarting = false;
+        this.musicStarted = true;
+        if (this.musicMuted || (typeof document !== "undefined" && document.hidden)) {
+          try {
+            el.pause();
+          } catch {
+            // Ignorar
+          }
+          return;
+        }
+        this._rampMusicLevel(this.musicDucked ? MUSIC_DUCK_VOL : MUSIC_NORMAL_VOL, fadeSec);
+      };
+      if (p && typeof p.then === "function") {
+        p.then(onPlaying).catch(() => {
+          this.musicStarting = false;
+        });
+      } else {
+        onPlaying();
+      }
+    } catch {
+      this.musicStarting = false;
+    }
+  }
+
+  duckMusic(ducked) {
+    this.musicDucked = Boolean(ducked);
+    if (this.musicMuted || !this.musicStarted || !this.musicAudio || this.musicAudio.paused) return;
+    if (this.musicDucked) {
+      this._rampMusicLevel(MUSIC_DUCK_VOL, 0.32);
+    } else {
+      this._rampMusicLevel(MUSIC_NORMAL_VOL, 0.8);
     }
   }
 
@@ -343,6 +573,12 @@ export class SoundEngine {
       } catch {
         // Ignorar
       }
+    }
+    // 5. Iniciar música de fondo con fade-in suave en la primera interacción del usuario
+    if (!this.musicMuted && !this.musicStarted) {
+      this._ensureAndStartMusic(1.15);
+    } else if (!this.musicMuted && this.musicAudio && !this.musicSourceNode && this.ctx) {
+      this._ensureMusicElement();
     }
   }
 
@@ -683,6 +919,7 @@ export class SoundEngine {
   playGoalSound() {
     this.stopAllContinuousSoundsImmediate();
     if (typeof document !== "undefined" && document.hidden) return;
+    this.duckMusic(true);
     this.playNetHit(560);
 
     this._withRunningContext((t) => {
@@ -831,6 +1068,7 @@ export class SoundEngine {
       const release = () => {
         if (this.activeGoalNodes === goalNodes) {
           this.activeGoalNodes = null;
+          this.duckMusic(false);
         }
         try {
           bus.disconnect();
@@ -871,6 +1109,7 @@ export class SoundEngine {
    * Fade out limpio de la celebración cuando la pelota vuelve al centro para el saque.
    */
   stopGoalCelebration(fadeSec = 0.55) {
+    this.duckMusic(false);
     if (!this.activeGoalNodes || !this.ctx) {
       this.activeGoalNodes = null;
       return;

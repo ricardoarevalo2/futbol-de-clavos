@@ -19,7 +19,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Rubik:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=14" />
+  <link rel="stylesheet" href="./styles.css?v=15" />
   <script type="importmap">
     {
       "imports": {
@@ -80,7 +80,10 @@
           <button type="button" id="btn-settings-ingame" class="chip-btn chip-btn--icon" title="Ajustes" aria-label="Ajustes">
             <span aria-hidden="true">⚙</span>
           </button>
-          <button type="button" id="btn-game-mute" class="chip-btn chip-btn--icon" title="Silenciar sonido" aria-label="Silenciar sonido" aria-pressed="false">
+          <button type="button" id="btn-game-music" class="chip-btn chip-btn--icon chip-btn--music" title="Silenciar música" aria-label="Silenciar música" aria-pressed="false">
+            <span aria-hidden="true">♪</span>
+          </button>
+          <button type="button" id="btn-game-mute" class="chip-btn chip-btn--icon" title="Silenciar efectos de sonido" aria-label="Silenciar efectos de sonido" aria-pressed="false">
             <span id="mute-icon" aria-hidden="true">🔊</span>
           </button>
         </div>
@@ -114,10 +117,15 @@
     <section id="menu-screen" class="menu-overlay" aria-label="Menú principal">
       <div class="menu-topbar">
         <button type="button" id="btn-menu-howto" class="chip-btn chip-btn--menu" title="Cómo jugar" aria-label="Cómo jugar">?</button>
-        <button type="button" id="btn-menu-settings" class="chip-btn chip-btn--menu" title="Ajustes" aria-label="Ajustes">
-          <span aria-hidden="true">⚙</span>
-          <span>Ajustes</span>
-        </button>
+        <div class="menu-topbar__right">
+          <button type="button" id="btn-menu-music" class="chip-btn chip-btn--icon chip-btn--menu chip-btn--music" title="Silenciar música" aria-label="Silenciar música" aria-pressed="false">
+            <span aria-hidden="true">♪</span>
+          </button>
+          <button type="button" id="btn-menu-settings" class="chip-btn chip-btn--menu" title="Ajustes" aria-label="Ajustes">
+            <span aria-hidden="true">⚙</span>
+            <span>Ajustes</span>
+          </button>
+        </div>
       </div>
 
       <div class="menu-center">
@@ -141,8 +149,8 @@
             <span class="wood-tile__sub">Turnos en este dispositivo</span>
           </button>
           <button type="button" class="wood-tile" data-mode="online">
-            <span class="wood-tile__title">2 Jugadores en Línea</span>
-            <span class="wood-tile__sub">Sala privada + WhatsApp</span>
+            <span class="wood-tile__title">Jugar con un amigo</span>
+            <span class="wood-tile__sub">Invita por WhatsApp</span>
           </button>
         </div>
 
@@ -164,19 +172,19 @@
 
           <div id="online-ready" class="online-ready hidden">
             <button type="button" id="btn-create-room" class="wood-btn wood-btn--primary wood-btn--full">
-              Crear sala privada
+              Crear invitación
             </button>
             <div class="online-join-row">
-              <input id="input-room-code" type="text" maxlength="12" placeholder="Código (ej. CLAVO-4821)" autocomplete="off" spellcheck="false" aria-label="Código de sala" />
+              <input id="input-room-code" type="text" maxlength="12" placeholder="Código (ej. CLAVO-4821)" autocomplete="off" spellcheck="false" aria-label="Código de partida" />
               <button type="button" id="btn-join-room" class="wood-btn wood-btn--neutral">Unirse</button>
             </div>
             <p id="online-status-msg" class="online-status" aria-live="polite"></p>
           </div>
 
-          <!-- Sala creada / esperando rival -->
+          <!-- Partida creada / esperando rival -->
           <div id="online-lobby" class="online-lobby hidden">
             <div class="room-code-plaque">
-              <span class="room-code-label">Sala privada</span>
+              <span class="room-code-label">Código de partida</span>
               <strong id="lobby-room-code" class="room-code-value">CLAVO-0000</strong>
             </div>
             <p id="lobby-wait-msg" class="lobby-wait-msg">Esperando a que tu rival abra el enlace...</p>
@@ -193,7 +201,7 @@
           Jugar
         </button>
       </div>
-      <span class="version-tag" aria-label="Versión del juego">v14</span>
+      <span class="version-tag" aria-label="Versión del juego">v15</span>
     </section>
 
     <!-- ==================== OVERLAY DE CONEXIÓN DIRECTA (?sala=CODIGO) ==================== -->
@@ -261,9 +269,16 @@
           </div>
 
           <div class="setting-block setting-block--row">
-            <label class="setting-label">Sonido del tablero</label>
+            <label class="setting-label">Efectos de sonido</label>
             <button type="button" id="btn-settings-mute" class="wood-btn wood-btn--neutral wood-btn--sm" aria-pressed="false">
-              Activado 🔊
+              Activados 🔊
+            </button>
+          </div>
+
+          <div class="setting-block setting-block--row">
+            <label class="setting-label">Música de fondo</label>
+            <button type="button" id="btn-settings-music" class="wood-btn wood-btn--neutral wood-btn--sm" aria-pressed="false">
+              Activada ♪
             </button>
           </div>
 
@@ -315,6 +330,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=14"></script>
+  <script type="module" src="./js/main.js?v=15"></script>
 </body>
 </html>

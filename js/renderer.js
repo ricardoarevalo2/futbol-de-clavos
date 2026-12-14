@@ -15,7 +15,7 @@
 
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { BOARD } from "./physics.js?v=14";
+import { BOARD } from "./physics.js?v=15";
 
 const S = 0.01; // Escala de mundo: 100 px lógicos = 1 unidad Three.js (tablero = 11.2 x 6.8)
 const BOARD_W_3D = BOARD.W * S;
@@ -26,9 +26,9 @@ const NAIL_HEIGHT = 0.26;
 const POST_HEIGHT = 0.29;
 const NET_BACK_HEIGHT = 0.26;
 const STRING_Y = 0.135;
-const STICK_LEN = 0.78; // Proporción real ~5.57:1 (esbelto y estilizado en 3D)
-const STICK_WIDTH = 0.14;
-const STICK_THICK = 0.02;
+const STICK_LEN = 1.22; // ~56% más largo y esbelto (proporción real de palito de helado en perspectiva 3D)
+const STICK_WIDTH = 0.125;
+const STICK_THICK = 0.017;
 const STICK_BASE_Y = 0.024;
 const BALL_R = BOARD.BALL_RADIUS * S;
 
@@ -1984,10 +1984,10 @@ export class BoardRenderer {
 
     // Franja horizontal delgada de identificación de equipo cerca de la parte superior (Azul / Rojo)
     this.paddleBandMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(STICK_THICK + 0.005, 0.036, STICK_WIDTH + 0.005),
+      new THREE.BoxGeometry(STICK_THICK + 0.005, 0.044, STICK_WIDTH + 0.005),
       this.matStickBandBlue
     );
-    this.paddleBandMesh.position.set(0, STICK_LEN - 0.135, 0);
+    this.paddleBandMesh.position.set(0, STICK_LEN - 0.19, 0);
     this.stickPivot.add(this.paddleBandMesh);
 
     this.paddleGroup.add(this.stickPivot);

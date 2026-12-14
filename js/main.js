@@ -6,16 +6,16 @@
  * IA humana y estadísticas finales.
  */
 
-import { BOARD, FIXED_DT, FORMATIONS, PhysicsWorld, speedToDisplayKmh } from "./physics.js?v=14";
+import { BOARD, FIXED_DT, FORMATIONS, PhysicsWorld, speedToDisplayKmh } from "./physics.js?v=15";
 import {
   BoardRenderer,
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=14";
-import { SoundEngine } from "./audio.js?v=14";
-import { HumanAI } from "./ai.js?v=14";
-import { OnlineMultiplayer } from "./multiplayer.js?v=14";
+} from "./renderer.js?v=15";
+import { SoundEngine } from "./audio.js?v=15";
+import { HumanAI } from "./ai.js?v=15";
+import { OnlineMultiplayer } from "./multiplayer.js?v=15";
 
 const PREFS_KEY = "futbol_clavos_prefs_v4";
 const TIMED_MATCH_SECONDS = 180; // 3 minutos
@@ -95,6 +95,7 @@ class GameApp {
       canvas: document.getElementById("game-canvas"),
 
       btnMenuHowTo: document.getElementById("btn-menu-howto"),
+      btnMenuMusic: document.getElementById("btn-menu-music"),
       btnMenuSettings: document.getElementById("btn-menu-settings"),
       modeTiles: Array.from(document.querySelectorAll(".wood-tile[data-mode]")),
       aiOptions: document.getElementById("ai-options"),
@@ -135,6 +136,7 @@ class GameApp {
       btnFullscreen: document.getElementById("btn-fullscreen"),
       fullscreenIcon: document.getElementById("fullscreen-icon"),
       btnSettingsIngame: document.getElementById("btn-settings-ingame"),
+      btnGameMusic: document.getElementById("btn-game-music"),
       btnGameMute: document.getElementById("btn-game-mute"),
       muteIcon: document.getElementById("mute-icon"),
 
@@ -152,6 +154,7 @@ class GameApp {
       settingRulesBlock: document.getElementById("setting-rules-block"),
       settingFormationBlock: document.getElementById("setting-formation-block"),
       btnSettingsMute: document.getElementById("btn-settings-mute"),
+      btnSettingsMusic: document.getElementById("btn-settings-music"),
       btnRestartMatch: document.getElementById("btn-restart-match"),
 
       summaryKicker: document.getElementById("summary-kicker"),
@@ -281,6 +284,7 @@ class GameApp {
     this._bindCanvasInput();
     this._syncMenuUIFromPrefs();
     this._syncMuteUI();
+    this._syncMusicUI();
     this._syncViewModeUI();
     this._resizeBoard();
     this._handleInitialUrlRoom();
@@ -435,13 +439,22 @@ class GameApp {
     // Botón discreto de pantalla completa (solo en navegadores con soporte Fullscreen API)
     this._initFullscreenControl();
 
-    // Audio mute (en HUD y en modal Ajustes)
+    // Audio mute de efectos (en HUD y en modal Ajustes)
     const toggleMute = () => {
       this.audio.toggleMute();
       this._syncMuteUI();
     };
     this.el.btnGameMute.addEventListener("click", toggleMute);
     this.el.btnSettingsMute.addEventListener("click", toggleMute);
+
+    // Control independiente de música de fondo (en menú, HUD y modal Ajustes)
+    const toggleMusic = () => {
+      this.audio.toggleMusicMute();
+      this._syncMusicUI();
+    };
+    if (this.el.btnGameMusic) this.el.btnGameMusic.addEventListener("click", toggleMusic);
+    if (this.el.btnMenuMusic) this.el.btnMenuMusic.addEventListener("click", toggleMusic);
+    if (this.el.btnSettingsMusic) this.el.btnSettingsMusic.addEventListener("click", toggleMusic);
 
     // Cierre de modales
     document.querySelectorAll("[data-close-modal]").forEach((btn) => {
@@ -583,10 +596,26 @@ class GameApp {
 
   _syncMuteUI() {
     const muted = this.audio.isMuted();
-    this.el.btnSettingsMute.textContent = muted ? "Silenciado 🔇" : "Activado 🔊";
+    this.el.btnSettingsMute.textContent = muted ? "Silenciados 🔇" : "Activados 🔊";
     this.el.btnSettingsMute.setAttribute("aria-pressed", String(muted));
     this.el.btnGameMute.setAttribute("aria-pressed", String(muted));
     this.el.muteIcon.textContent = muted ? "🔇" : "🔊";
+  }
+
+  _syncMusicUI() {
+    const musicMuted = this.audio.isMusicMuted();
+    const label = musicMuted ? "Activar música" : "Silenciar música";
+    if (this.el.btnSettingsMusic) {
+      this.el.btnSettingsMusic.textContent = musicMuted ? "Silenciada ♪" : "Activada ♪";
+      this.el.btnSettingsMusic.setAttribute("aria-pressed", String(musicMuted));
+    }
+    for (const btn of [this.el.btnGameMusic, this.el.btnMenuMusic]) {
+      if (!btn) continue;
+      btn.classList.toggle("is-muted", musicMuted);
+      btn.setAttribute("aria-pressed", String(musicMuted));
+      btn.title = label;
+      btn.setAttribute("aria-label", label);
+    }
   }
 
   _syncViewModeUI() {
@@ -711,7 +740,7 @@ class GameApp {
 
   /* ==================== FLUJO MULTIJUGADOR ONLINE ==================== */
   async _createOnlineRoom() {
-    this.el.onlineStatusMsg.textContent = "Creando sala privada...";
+    this.el.onlineStatusMsg.textContent = "Creando invitación...";
     this.el.onlineStatusMsg.classList.remove("is-error");
     this.el.btnCreateRoom.disabled = true;
 

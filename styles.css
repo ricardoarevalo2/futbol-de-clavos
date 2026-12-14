@@ -271,6 +271,28 @@ body {
   background: linear-gradient(180deg, rgba(255, 252, 245, 0.96) 0%, rgba(241, 229, 208, 0.96) 100%);
 }
 
+.chip-btn--music {
+  position: relative;
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.chip-btn--music.is-muted {
+  color: var(--wood-muted);
+  opacity: 0.78;
+}
+
+.chip-btn--music.is-muted::after {
+  content: "";
+  position: absolute;
+  width: 62%;
+  height: 2px;
+  background: var(--team-red);
+  border-radius: 2px;
+  transform: rotate(-38deg);
+  pointer-events: none;
+}
+
 .chip-btn--view {
   font-family: var(--font-display);
   font-size: 0.84rem;
@@ -338,6 +360,12 @@ body {
 
 .menu-topbar > * {
   pointer-events: auto;
+}
+
+.menu-topbar__right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .version-tag {
