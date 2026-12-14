@@ -304,33 +304,36 @@ export class BoardRenderer {
     this.texNet.wrapS = THREE.RepeatWrapping;
     this.texNet.wrapT = THREE.RepeatWrapping;
 
-    // Materiales livianos de reflejo vertical corto y color real (solo visibles en la cancha Parquet)
+    // Materiales livianos de reflejo vertical en Parquet (colores reales atenuados al tono ámbar de la madera)
     this.matMirrorShaft = this._applyMirrorHeightFade(
       new THREE.MeshBasicMaterial({
-        color: 0xd0d6dc,
+        color: 0xdccdb8,
         transparent: true,
-        opacity: 0.17,
+        opacity: 0.16,
         depthWrite: false
       }),
-      0.17
+      -0.015,
+      -0.205
     );
     this.matMirrorBlue = this._applyMirrorHeightFade(
       new THREE.MeshBasicMaterial({
-        color: 0x2277d4,
+        color: 0x3a82c9,
         transparent: true,
-        opacity: 0.17,
+        opacity: 0.15,
         depthWrite: false
       }),
-      0.09
+      0.0,
+      -0.06
     );
     this.matMirrorRed = this._applyMirrorHeightFade(
       new THREE.MeshBasicMaterial({
-        color: 0xdc3b2c,
+        color: 0xd65544,
         transparent: true,
-        opacity: 0.17,
+        opacity: 0.15,
         depthWrite: false
       }),
-      0.09
+      0.0,
+      -0.06
     );
 
     // Textura de desgaste y sombreado sutil alrededor de la base de cada clavo
@@ -497,45 +500,50 @@ export class BoardRenderer {
       "ivory-white": matSoccer
     };
 
-    // Materiales de reflejo vertical corto con color real de cada pelota (solo Parquet, ~media pelota)
+    // Materiales de reflejo vertical de la pelota sobre Parquet:
+    // usa colores reales fundidos con un tinte ámbar suave y fade desde el borde inferior visible (-0.105 -> -0.255)
     const matMirrorSoccer = this._applyMirrorHeightFade(
       new THREE.MeshBasicMaterial({
         map: soccerBundle.map,
-        color: 0xffffff,
+        color: 0xf2dfc6,
         transparent: true,
-        opacity: 0.18,
+        opacity: 0.2,
         depthWrite: false
       }),
-      0.135
+      -0.105,
+      -0.255
     );
     const matMirrorCatEye = this._applyMirrorHeightFade(
       new THREE.MeshBasicMaterial({
-        color: 0xffe49e,
+        color: 0xf5d692,
         map: texCatEyeSwirl,
         transparent: true,
-        opacity: 0.17,
+        opacity: 0.19,
         depthWrite: false
       }),
-      0.135
+      -0.105,
+      -0.255
     );
     const matMirrorChrome = this._applyMirrorHeightFade(
       new THREE.MeshBasicMaterial({
-        color: 0xe6edf5,
+        color: 0xe6d9c8,
         transparent: true,
-        opacity: 0.18,
+        opacity: 0.2,
         depthWrite: false
       }),
-      0.135
+      -0.105,
+      -0.255
     );
     const matMirrorGlassBlue = this._applyMirrorHeightFade(
       new THREE.MeshBasicMaterial({
-        color: 0x2f8cf0,
+        color: 0x529be0,
         map: texBlueSwirl,
         transparent: true,
-        opacity: 0.17,
+        opacity: 0.19,
         depthWrite: false
       }),
-      0.135
+      -0.105,
+      -0.255
     );
     this.mirrorBallMaterials = {
       "classic-soccer": matMirrorSoccer,
@@ -873,11 +881,13 @@ export class BoardRenderer {
   }
 
   /**
-   * Desvanecimiento vertical limpio desde el punto de contacto (y = 0) hacia abajo,
-   * recortando el reflejo del Parquet en ~40–50% del clavo o media pelota sin halos ni bordes duros.
+   * Gradiente vertical limpio desde `fadeStartY` (opacidad máxima al asomar bajo la base)
+   * hasta `fadeEndY` (opacidad 0.0), fundiendo el reflejo orgánicamente en la madera encerada.
    */
-  _applyMirrorHeightFade(mat, fadeDepth = 0.16) {
-    const depthStr = Number(fadeDepth).toFixed(4);
+  _applyMirrorHeightFade(mat, fadeStartY = -0.02, fadeEndY = -0.2) {
+    const startStr = Number(fadeStartY).toFixed(4);
+    const endStr = Number(fadeEndY).toFixed(4);
+    const spanStr = Math.max(0.01, fadeStartY - fadeEndY).toFixed(4);
     mat.onBeforeCompile = (shader) => {
       shader.vertexShader = shader.vertexShader
         .replace("#include <common>", "#include <common>\nvarying float vMirrorWorldY;")
@@ -889,10 +899,10 @@ export class BoardRenderer {
         .replace("#include <common>", "#include <common>\nvarying float vMirrorWorldY;")
         .replace(
           "#include <dithering_fragment>",
-          `float _mFade = clamp(1.0 + vMirrorWorldY / ${depthStr}, 0.0, 1.0);\ngl_FragColor.a *= _mFade * _mFade;\n#include <dithering_fragment>`
+          `float _mFade = clamp((vMirrorWorldY - (${endStr})) / ${spanStr}, 0.0, 1.0);\ngl_FragColor.a *= _mFade * _mFade;\n#include <dithering_fragment>`
         );
     };
-    mat.customProgramCacheKey = () => `parquet-short-mirror-${depthStr}`;
+    mat.customProgramCacheKey = () => `parquet-mirror-${startStr}-${endStr}`;
     return mat;
   }
 
@@ -2525,12 +2535,15 @@ export class BoardRenderer {
     this.pitchMesh.renderOrder = -1;
     this.scene.add(this.pitchMesh);
 
-    // Grupo de reflejo vertical corto (scale(1, -0.55, 1)) visible solo en Parquet
+    // Grupo de reflejo vertical real (scale.y = -1 para la pelota y -0.82 para clavos;
+    // la perspectiva 3D a 57° aplica automáticamente el acortamiento ~0.55x en pantalla)
     this.parquetMirrorGroup = new THREE.Group();
-    this.parquetMirrorGroup.scale.set(1, -0.55, 1);
+    this.parquetMirrorGroup.scale.set(1, -1, 1);
     this.parquetMirrorGroup.visible = this.fieldType === "parquet";
     this.mirrorPostsGroup = new THREE.Group();
+    this.mirrorPostsGroup.scale.set(1, 0.78, 1);
     this.mirrorNailsGroup = new THREE.Group();
+    this.mirrorNailsGroup.scale.set(1, 0.78, 1);
     this.parquetMirrorGroup.add(this.mirrorPostsGroup);
     this.parquetMirrorGroup.add(this.mirrorNailsGroup);
     this.scene.add(this.parquetMirrorGroup);
@@ -2654,6 +2667,7 @@ export class BoardRenderer {
     const headGeo = new THREE.CylinderGeometry(0.071, 0.067, 0.017, 18);
     const wrapGeo = new THREE.TorusGeometry(0.042, 0.013, 8, 16);
     const ringGeo = new THREE.CylinderGeometry(0.088, 0.092, 0.014, 18);
+    const mirrorPostRingGeo = new THREE.CylinderGeometry(0.088, 0.092, 0.032, 18);
     const postWearGeo = new THREE.CircleGeometry(0.14, 16);
     postWearGeo.rotateX(-Math.PI / 2);
 
@@ -2709,8 +2723,8 @@ export class BoardRenderer {
       mGrp.position.set(wx, 0, wz);
 
       if (p.isGoalPost) {
-        const mRing = new THREE.Mesh(ringGeo, p.goalSide === 1 ? this.matMirrorBlue : this.matMirrorRed);
-        mRing.position.y = 0.007;
+        const mRing = new THREE.Mesh(mirrorPostRingGeo, p.goalSide === 1 ? this.matMirrorBlue : this.matMirrorRed);
+        mRing.position.y = 0.016;
         mRing.renderOrder = -1;
         mGrp.add(mRing);
       }
@@ -2909,6 +2923,7 @@ export class BoardRenderer {
     const headGeo = new THREE.CylinderGeometry(0.066, 0.063, 0.016, 18);
     const capGeo = new THREE.SphereGeometry(0.066, 16, 6, 0, Math.PI * 2, 0, Math.PI * 0.24);
     const ringGeo = new THREE.CylinderGeometry(0.084, 0.088, 0.014, 18);
+    const mirrorRingGeo = new THREE.CylinderGeometry(0.084, 0.088, 0.032, 18);
     const nailWearGeo = new THREE.CircleGeometry(0.135, 16);
     nailWearGeo.rotateX(-Math.PI / 2);
 
@@ -2978,8 +2993,8 @@ export class BoardRenderer {
       const mirrorGrp = new THREE.Group();
       mirrorGrp.position.set(wx, 0, wz);
 
-      const mirrorRing = new THREE.Mesh(ringGeo, this._teamMirrorMaterial(n.team));
-      mirrorRing.position.y = 0.007;
+      const mirrorRing = new THREE.Mesh(mirrorRingGeo, this._teamMirrorMaterial(n.team));
+      mirrorRing.position.y = 0.016;
       mirrorRing.renderOrder = -1;
       mirrorGrp.add(mirrorRing);
 
