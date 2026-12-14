@@ -1194,168 +1194,173 @@ body {
   pointer-events: none;
   z-index: 8;
   will-change: transform, opacity;
-  animation: goal-stamp 2.45s linear forwards;
+  animation: goal-stamp 2.85s linear forwards;
 }
 
 .goal-banner__kicker {
   display: block;
   font-family: var(--font-display);
-  font-size: clamp(3.6rem, 12vw, 7.2rem);
-  font-size: clamp(3rem, min(28cqmin, 16cqw), 8rem);
+  font-size: clamp(4.6rem, 15vw, 9.6rem);
+  font-size: clamp(3.8rem, min(37cqmin, 21cqw), 10.6rem);
   font-weight: 900;
   font-style: italic;
-  line-height: 0.92;
+  line-height: 0.9;
   letter-spacing: 0.03em;
   white-space: nowrap;
   color: var(--cream-bright);
   paint-order: stroke fill;
-  -webkit-text-stroke: 4px #140d09;
-  -webkit-text-stroke-width: clamp(2.8px, 0.72cqmin, 5.2px);
+  -webkit-text-stroke: 4.5px #140d09;
+  -webkit-text-stroke-width: clamp(3.2px, 0.88cqmin, 6.2px);
   text-shadow:
-    0 3px 0 #1e130c,
-    0 6px 0 #140c07,
-    0 9px 0 #0b0604,
-    0 15px 26px rgba(6, 3, 1, 0.58);
+    0 4px 0 #1e130c,
+    0 8px 0 #140c07,
+    0 12px 0 #0b0604,
+    0 18px 30px rgba(6, 3, 1, 0.6);
 }
 
 .goal-banner.is-blue .goal-banner__kicker {
   color: #54b8ff;
   -webkit-text-stroke-color: #0c2b52;
   text-shadow:
-    0 3px 0 #1a58a3,
-    0 6px 0 #113b70,
-    0 9px 0 #09203d,
-    0 15px 26px rgba(4, 14, 28, 0.6);
+    0 4px 0 #1a58a3,
+    0 8px 0 #113b70,
+    0 12px 0 #09203d,
+    0 18px 30px rgba(4, 14, 28, 0.62);
 }
 
 .goal-banner.is-red .goal-banner__kicker {
   color: #ff5b4d;
   -webkit-text-stroke-color: #5c120b;
   text-shadow:
-    0 3px 0 #b8281c,
-    0 6px 0 #7a1810,
-    0 9px 0 #470c07,
-    0 15px 26px rgba(28, 6, 4, 0.6);
+    0 4px 0 #b8281c,
+    0 8px 0 #7a1810,
+    0 12px 0 #470c07,
+    0 18px 30px rgba(28, 6, 4, 0.62);
 }
 
 .goal-banner__sub {
   display: block;
-  margin-top: 6px;
-  margin-top: clamp(4px, 1.6cqmin, 14px);
+  margin-top: 8px;
+  margin-top: clamp(5px, 1.8cqmin, 16px);
   font-family: var(--font-display);
-  font-size: clamp(1.55rem, 4.4vw, 2.9rem);
-  font-size: clamp(1.4rem, min(10.5cqmin, 6.4cqw), 3.1rem);
+  font-size: clamp(1.9rem, 5.2vw, 3.5rem);
+  font-size: clamp(1.7rem, min(13cqmin, 8cqw), 3.75rem);
   font-weight: 900;
   letter-spacing: 0.09em;
   font-variant-numeric: tabular-nums;
   color: var(--cream-bright);
   paint-order: stroke fill;
-  -webkit-text-stroke: 2.4px rgba(18, 11, 7, 0.94);
-  -webkit-text-stroke-width: clamp(1.6px, 0.42cqmin, 3.2px);
+  -webkit-text-stroke: 2.8px rgba(18, 11, 7, 0.94);
+  -webkit-text-stroke-width: clamp(1.8px, 0.48cqmin, 3.6px);
   text-shadow:
-    0 2px 0 rgba(16, 10, 6, 0.95),
-    0 5px 0 rgba(10, 6, 3, 0.72),
-    0 8px 14px rgba(6, 3, 1, 0.55);
+    0 2.5px 0 rgba(16, 10, 6, 0.95),
+    0 6px 0 rgba(10, 6, 3, 0.74),
+    0 10px 18px rgba(6, 3, 1, 0.56);
   will-change: transform, opacity;
-  animation: goal-score-pop 2.45s linear forwards;
+  animation: goal-score-pop 2.85s linear forwards;
 }
 
 @keyframes goal-stamp {
   0% {
     opacity: 0;
-    transform: translate(-50%, -32%) scale(0.24, 0.2) rotate(-11deg);
-    animation-timing-function: cubic-bezier(0.14, 1, 0.28, 1);
+    transform: translate(-50%, -30%) scale(0.2, 0.16) rotate(-13deg);
+    animation-timing-function: cubic-bezier(0.12, 1, 0.24, 1);
   }
-  13% {
+  11% {
     opacity: 1;
-    transform: translate(-50%, -54%) scale(1.26, 1.18) rotate(-1deg);
-    animation-timing-function: cubic-bezier(0.32, 1.15, 0.62, 1);
+    transform: translate(-50%, -55%) scale(1.32, 1.24) rotate(-0.5deg);
+    animation-timing-function: cubic-bezier(0.32, 1.18, 0.6, 1);
   }
-  22% {
+  19% {
     opacity: 1;
-    transform: translate(-50%, -49%) scale(0.96, 1.02) rotate(-4.2deg);
+    transform: translate(-50%, -48.5%) scale(0.94, 1.03) rotate(-4.8deg);
     animation-timing-function: ease-out;
   }
-  30% {
+  26% {
     opacity: 1;
-    transform: translate(-50%, -50%) scale(1.03, 0.99) rotate(-2.8deg);
+    transform: translate(-50%, -50.5%) scale(1.05, 0.99) rotate(-2.5deg);
     animation-timing-function: ease-out;
   }
-  38% {
+  33% {
     opacity: 1;
     transform: translate(-50%, -50%) scale(1, 1) rotate(-3deg);
     animation-timing-function: ease-in-out;
   }
-  50% {
+  44% {
     opacity: 1;
-    transform: translate(-50%, -51.5%) scale(1.07, 1.05) rotate(-1.8deg);
+    transform: translate(-50%, -52%) scale(1.1, 1.08) rotate(-1.4deg);
     animation-timing-function: ease-in-out;
   }
-  64% {
+  56% {
     opacity: 1;
-    transform: translate(-50%, -49.5%) scale(0.99, 1.01) rotate(-3.6deg);
+    transform: translate(-50%, -49.5%) scale(0.98, 1.01) rotate(-4deg);
     animation-timing-function: ease-in-out;
   }
-  76% {
+  68% {
     opacity: 1;
-    transform: translate(-50%, -51%) scale(1.05, 1.04) rotate(-2.2deg);
+    transform: translate(-50%, -51.8%) scale(1.09, 1.07) rotate(-1.7deg);
     animation-timing-function: ease-in-out;
   }
-  84% {
+  80% {
     opacity: 1;
     transform: translate(-50%, -50%) scale(1, 1) rotate(-3deg);
-    animation-timing-function: cubic-bezier(0.4, 0, 0.85, 0.35);
+    animation-timing-function: ease-in-out;
+  }
+  86% {
+    opacity: 1;
+    transform: translate(-50%, -51%) scale(1.04, 1.02) rotate(-2.4deg);
+    animation-timing-function: cubic-bezier(0.45, 0, 0.85, 0.35);
   }
   100% {
     opacity: 0;
-    transform: translate(-50%, -58%) scale(0.84, 0.88) rotate(-1.5deg);
+    transform: translate(-50%, -60%) scale(0.8, 0.86) rotate(-1deg);
   }
 }
 
 @keyframes goal-score-pop {
-  0%, 9% {
+  0%, 8% {
     opacity: 0;
-    transform: translateY(12px) scale(0.54);
-    animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+    transform: translateY(14px) scale(0.48);
+    animation-timing-function: cubic-bezier(0.14, 1, 0.28, 1);
   }
-  20% {
+  18% {
     opacity: 1;
-    transform: translateY(-2px) scale(1.14);
+    transform: translateY(-3px) scale(1.18);
     animation-timing-function: ease-out;
   }
-  30% {
+  26% {
     opacity: 1;
-    transform: translateY(0) scale(0.98);
+    transform: translateY(0) scale(0.96);
     animation-timing-function: ease-out;
   }
-  38% {
+  33% {
     opacity: 1;
     transform: translateY(0) scale(1);
     animation-timing-function: ease-in-out;
   }
-  52% {
+  45% {
     opacity: 1;
-    transform: translateY(-1px) scale(1.05);
+    transform: translateY(-2px) scale(1.07);
     animation-timing-function: ease-in-out;
   }
-  66% {
+  57% {
     opacity: 1;
     transform: translateY(0) scale(0.99);
     animation-timing-function: ease-in-out;
   }
-  78% {
+  69% {
     opacity: 1;
-    transform: translateY(-1px) scale(1.04);
+    transform: translateY(-2px) scale(1.06);
     animation-timing-function: ease-in-out;
   }
-  86% {
+  82% {
     opacity: 1;
     transform: translateY(0) scale(1);
     animation-timing-function: ease-in;
   }
   100% {
     opacity: 0;
-    transform: translateY(-5px) scale(0.86);
+    transform: translateY(-6px) scale(0.84);
   }
 }
 
@@ -2347,34 +2352,34 @@ body {
   }
 
   .goal-banner__kicker {
-    font-size: clamp(2.9rem, 9.5vw, 4.8rem);
-    font-size: clamp(2.9rem, min(28cqmin, 16cqw), 5.6rem);
-    -webkit-text-stroke-width: clamp(2.4px, 0.7cqmin, 4px);
+    font-size: clamp(3.8rem, 12.5vw, 6.8rem);
+    font-size: clamp(3.6rem, min(38cqmin, 21cqw), 7.2rem);
+    -webkit-text-stroke-width: clamp(2.8px, 0.85cqmin, 4.8px);
   }
 
   .goal-banner.is-blue .goal-banner__kicker {
     text-shadow:
-      0 2.5px 0 #1a58a3,
-      0 5px 0 #0c294f,
-      0 10px 18px rgba(4, 14, 28, 0.58);
+      0 3px 0 #1a58a3,
+      0 6px 0 #0c294f,
+      0 12px 22px rgba(4, 14, 28, 0.6);
   }
 
   .goal-banner.is-red .goal-banner__kicker {
     text-shadow:
-      0 2.5px 0 #b8281c,
-      0 5px 0 #59110a,
-      0 10px 18px rgba(28, 6, 4, 0.58);
+      0 3px 0 #b8281c,
+      0 6px 0 #59110a,
+      0 12px 22px rgba(28, 6, 4, 0.6);
   }
 
   .goal-banner__sub {
-    margin-top: clamp(3px, 1.3cqmin, 8px);
-    font-size: clamp(1.35rem, 3.9vw, 2.05rem);
-    font-size: clamp(1.35rem, min(10.5cqmin, 6.4cqw), 2.25rem);
-    -webkit-text-stroke-width: clamp(1.5px, 0.42cqmin, 2.4px);
+    margin-top: clamp(4px, 1.5cqmin, 10px);
+    font-size: clamp(1.65rem, 4.8vw, 2.6rem);
+    font-size: clamp(1.6rem, min(13.5cqmin, 8cqw), 2.75rem);
+    -webkit-text-stroke-width: clamp(1.7px, 0.48cqmin, 2.8px);
     text-shadow:
       0 2px 0 rgba(16, 10, 6, 0.94),
-      0 4px 0 rgba(10, 6, 3, 0.7),
-      0 7px 12px rgba(6, 3, 1, 0.52);
+      0 4.5px 0 rgba(10, 6, 3, 0.72),
+      0 8px 14px rgba(6, 3, 1, 0.54);
   }
 
   .replay-hud {
