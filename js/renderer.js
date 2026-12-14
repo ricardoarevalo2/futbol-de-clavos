@@ -521,49 +521,55 @@ export class BoardRenderer {
       "ivory-white": matSoccer
     };
 
-    // Materiales de reflejo corto tipo medialuna pegada a la base de la pelota (alpha 0.18 -> 0.0 en ~0.45 r)
+    // Materiales luminosos (AdditiveBlending) para el reflejo de la pelota sobre el barniz del Parquet:
+    // realza los gajos blancos/claros como destello sobre cera y evita que los pentágonos negros oscurezcan la madera
+    const texSoccerRefl = this._createLuminousBallReflTexture(soccerBundle.map);
     const matMirrorSoccer = this._applyMirrorHeightFade(
       new THREE.MeshBasicMaterial({
-        map: soccerBundle.map,
-        color: 0xf2dec2,
+        map: texSoccerRefl,
+        color: 0xfff0d8,
         transparent: true,
-        opacity: 0.18,
+        opacity: 0.22,
+        blending: THREE.AdditiveBlending,
         depthWrite: false
       }),
-      -0.105,
-      -0.185
+      -0.1,
+      -0.215
     );
     const matMirrorCatEye = this._applyMirrorHeightFade(
       new THREE.MeshBasicMaterial({
-        color: 0xf5d692,
+        color: 0xffd98a,
         map: texCatEyeSwirl,
         transparent: true,
-        opacity: 0.17,
+        opacity: 0.2,
+        blending: THREE.AdditiveBlending,
         depthWrite: false
       }),
-      -0.105,
-      -0.185
+      -0.1,
+      -0.215
     );
     const matMirrorChrome = this._applyMirrorHeightFade(
       new THREE.MeshBasicMaterial({
-        color: 0xe6d9c8,
+        color: 0xeef3f8,
         transparent: true,
-        opacity: 0.18,
+        opacity: 0.22,
+        blending: THREE.AdditiveBlending,
         depthWrite: false
       }),
-      -0.105,
-      -0.185
+      -0.1,
+      -0.215
     );
     const matMirrorGlassBlue = this._applyMirrorHeightFade(
       new THREE.MeshBasicMaterial({
-        color: 0x529be0,
+        color: 0x6cb8ff,
         map: texBlueSwirl,
         transparent: true,
-        opacity: 0.17,
+        opacity: 0.2,
+        blending: THREE.AdditiveBlending,
         depthWrite: false
       }),
-      -0.105,
-      -0.185
+      -0.1,
+      -0.215
     );
     this.mirrorBallMaterials = {
       "classic-soccer": matMirrorSoccer,
@@ -573,6 +579,15 @@ export class BoardRenderer {
       "classic-marble": matMirrorCatEye,
       "ivory-white": matMirrorSoccer
     };
+
+    // Textura suave para la sombra suavizada (~28% más ligera) de la pelota solo en Parquet
+    this.texSoftBallShadow = this._createSoftBallShadowTexture();
+    this.matParquetBallShadow = new THREE.MeshBasicMaterial({
+      map: this.texSoftBallShadow,
+      transparent: true,
+      opacity: 0.27,
+      depthWrite: false
+    });
 
     // Colores base limpios para restaurar al limpiar el polvo de la cancha de tierra
     this.marbleBaseColors = new Map();
@@ -898,6 +913,59 @@ export class BoardRenderer {
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
+  }
+
+  /**
+   * Genera una vez al iniciar una textura de reflejo luminoso para la pelota clásica sobre Parquet:
+   * realza los gajos blancos y atenúa los pentágonos negros para que no se sumen a la sombra oscura.
+   */
+  _createLuminousBallReflTexture(sourceTex) {
+    const w = 128;
+    const h = 64;
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    const ctx = c.getContext("2d");
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    if (sourceTex && sourceTex.image) {
+      ctx.drawImage(sourceTex.image, 0, 0, w, h);
+    }
+    const img = ctx.getImageData(0, 0, w, h);
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      const lum = (d[i] * 0.299 + d[i + 1] * 0.587 + d[i + 2] * 0.114) / 255;
+      // Pentágonos oscuros quedan muy tenues (~0.18) y gajos blancos destacan limpios (~1.0)
+      const lifted = lum < 0.35 ? 0.18 + lum * 0.45 : Math.min(1, 0.32 + lum * 0.72);
+      d[i] = Math.round(lifted * 255);
+      d[i + 1] = Math.round(lifted * 246);
+      d[i + 2] = Math.round(lifted * 230);
+    }
+    ctx.putImageData(img, 0, 0);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  /**
+   * Textura de sombra suave proyectada de la pelota usada únicamente en la cancha Parquet (~28% más ligera).
+   */
+  _createSoftBallShadowTexture() {
+    const s = 64;
+    const c = document.createElement("canvas");
+    c.width = s;
+    c.height = s;
+    const ctx = c.getContext("2d");
+    const cx = s * 0.5;
+    const cy = s * 0.5;
+    const g = ctx.createRadialGradient(cx, cy, s * 0.08, cx, cy, s * 0.48);
+    g.addColorStop(0, "rgba(24, 12, 4, 0.95)");
+    g.addColorStop(0.5, "rgba(24, 12, 4, 0.52)");
+    g.addColorStop(0.82, "rgba(24, 12, 4, 0.14)");
+    g.addColorStop(1, "rgba(24, 12, 4, 0)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, s, s);
+    return new THREE.CanvasTexture(c);
   }
 
   /**
@@ -3128,6 +3196,13 @@ export class BoardRenderer {
     if (this.parquetMirrorGroup) {
       this.parquetMirrorGroup.visible = isParquet;
     }
+    // En Parquet, suavizar ~28% la sombra proyectada de la pelota usando el plano suave dedicado
+    if (this.ballMesh) {
+      this.ballMesh.castShadow = !isParquet;
+    }
+    if (this.parquetBallShadowMesh) {
+      this.parquetBallShadowMesh.visible = isParquet;
+    }
   }
 
   _resolvePitchVisuals(fieldType) {
@@ -3183,16 +3258,25 @@ export class BoardRenderer {
     const geo = new THREE.SphereGeometry(BALL_R, 36, 26);
     this.ballMesh = new THREE.Mesh(geo, this.marbleMaterials["classic-soccer"]);
     this.ballMesh.position.set(0, BALL_R, 0);
-    this.ballMesh.castShadow = true;
+    this.ballMesh.castShadow = this.fieldType !== "parquet";
     this.ballMesh.receiveShadow = true;
     this.scene.add(this.ballMesh);
     this.currentMarbleStyle = "classic-soccer";
 
-    // Reflejo corto y estrecho tipo medialuna pegada a la base de la pelota (solo Parquet)
+    // Sombra suave (~28% más ligera) de la pelota exclusiva para Parquet, dejando aire limpio al reflejo
+    const softShadowGeo = new THREE.PlaneGeometry(BALL_R * 2.18, BALL_R * 2.48);
+    softShadowGeo.rotateX(-Math.PI / 2);
+    this.parquetBallShadowMesh = new THREE.Mesh(softShadowGeo, this.matParquetBallShadow);
+    this.parquetBallShadowMesh.position.set(0, 0.0038, 0);
+    this.parquetBallShadowMesh.visible = this.fieldType === "parquet";
+    this.parquetBallShadowMesh.renderOrder = -2;
+    this.scene.add(this.parquetBallShadowMesh);
+
+    // Reflejo luminoso ligeramente más largo (~0.6 r visible) que asoma limpio bajo la sombra de contacto
     const mirrorGeo = new THREE.SphereGeometry(BALL_R, 24, 16);
     this.ballMirrorMesh = new THREE.Mesh(mirrorGeo, this.mirrorBallMaterials["classic-soccer"]);
-    this.ballMirrorMesh.scale.set(0.92, 0.85, 0.92);
-    this.ballMirrorMesh.position.set(0, BALL_R * 0.85, 0);
+    this.ballMirrorMesh.scale.set(0.95, 0.94, 0.95);
+    this.ballMirrorMesh.position.set(0, BALL_R * 0.94, 0);
     this.ballMirrorMesh.renderOrder = -1;
     this.parquetMirrorGroup.add(this.ballMirrorMesh);
   }
@@ -4127,10 +4211,19 @@ export class BoardRenderer {
     const ballWorldZ = toWorldZ(ballVis.y);
     this.ballMesh.position.set(ballWorldX, BALL_R, ballWorldZ);
 
-    // Reflejo corto tipo medialuna pegada a la base de la pelota sobre Parquet
-    if (this.ballMirrorMesh && this.fieldType === "parquet") {
-      this.ballMirrorMesh.position.set(ballWorldX, BALL_R * 0.85, ballWorldZ);
-      this.ballMirrorMesh.quaternion.copy(this.ballMesh.quaternion);
+    // Reflejo luminoso + sombra suavizada (~28% más ligera) de la pelota sobre Parquet
+    if (this.fieldType === "parquet") {
+      if (this.ballMirrorMesh) {
+        this.ballMirrorMesh.position.set(ballWorldX, BALL_R * 0.94, ballWorldZ);
+        this.ballMirrorMesh.quaternion.copy(this.ballMesh.quaternion);
+      }
+      if (this.parquetBallShadowMesh && this.mainLight) {
+        const lp = this.mainLight.position;
+        const offX = -BALL_R * (lp.x / (lp.y || 9.2));
+        const offZ = -BALL_R * (lp.z / (lp.y || 9.2));
+        this.parquetBallShadowMesh.position.set(ballWorldX + offX, 0.0038, ballWorldZ + offZ);
+        this.parquetBallShadowMesh.rotation.y = Math.atan2(offX, offZ);
+      }
     }
 
     // 3. Actualizar hilos elásticos 3D y mallas de los arcos
