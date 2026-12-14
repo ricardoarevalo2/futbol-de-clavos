@@ -309,31 +309,62 @@ export class BoardRenderer {
       new THREE.MeshBasicMaterial({
         color: 0xdccdb8,
         transparent: true,
-        opacity: 0.16,
+        opacity: 0.17,
         depthWrite: false
       }),
       -0.015,
-      -0.205
+      -0.2
     );
     this.matMirrorBlue = this._applyMirrorHeightFade(
       new THREE.MeshBasicMaterial({
         color: 0x3a82c9,
         transparent: true,
-        opacity: 0.15,
+        opacity: 0.17,
         depthWrite: false
       }),
       0.0,
-      -0.06
+      -0.065
     );
     this.matMirrorRed = this._applyMirrorHeightFade(
       new THREE.MeshBasicMaterial({
         color: 0xd65544,
+        transparent: true,
+        opacity: 0.17,
+        depthWrite: false
+      }),
+      0.0,
+      -0.065
+    );
+    this.matMirrorWhite = this._applyMirrorHeightFade(
+      new THREE.MeshBasicMaterial({
+        color: 0xefe6d6,
         transparent: true,
         opacity: 0.15,
         depthWrite: false
       }),
       0.0,
       -0.06
+    );
+    this.matMirrorGoalBar = this._applyMirrorHeightFade(
+      new THREE.MeshBasicMaterial({
+        color: 0xdacbb8,
+        transparent: true,
+        opacity: 0.13,
+        depthWrite: false
+      }),
+      -0.04,
+      -0.27
+    );
+    this.matMirrorFrameWood = this._applyMirrorHeightFade(
+      new THREE.MeshBasicMaterial({
+        map: this.frameWoodBundle.map,
+        color: 0xd9b58c,
+        transparent: true,
+        opacity: 0.14,
+        depthWrite: false
+      }),
+      0.0,
+      -0.13
     );
 
     // Textura de desgaste y sombreado sutil alrededor de la base de cada clavo
@@ -501,17 +532,17 @@ export class BoardRenderer {
     };
 
     // Materiales de reflejo vertical de la pelota sobre Parquet:
-    // usa colores reales fundidos con un tinte ámbar suave y fade desde el borde inferior visible (-0.105 -> -0.255)
+    // transición suavizada sobre las líneas pintadas (fade gradual desde -0.095 hasta -0.265)
     const matMirrorSoccer = this._applyMirrorHeightFade(
       new THREE.MeshBasicMaterial({
         map: soccerBundle.map,
-        color: 0xf2dfc6,
+        color: 0xf2dec2,
         transparent: true,
         opacity: 0.2,
         depthWrite: false
       }),
-      -0.105,
-      -0.255
+      -0.095,
+      -0.265
     );
     const matMirrorCatEye = this._applyMirrorHeightFade(
       new THREE.MeshBasicMaterial({
@@ -521,8 +552,8 @@ export class BoardRenderer {
         opacity: 0.19,
         depthWrite: false
       }),
-      -0.105,
-      -0.255
+      -0.095,
+      -0.265
     );
     const matMirrorChrome = this._applyMirrorHeightFade(
       new THREE.MeshBasicMaterial({
@@ -531,8 +562,8 @@ export class BoardRenderer {
         opacity: 0.2,
         depthWrite: false
       }),
-      -0.105,
-      -0.255
+      -0.095,
+      -0.265
     );
     const matMirrorGlassBlue = this._applyMirrorHeightFade(
       new THREE.MeshBasicMaterial({
@@ -542,8 +573,8 @@ export class BoardRenderer {
         opacity: 0.19,
         depthWrite: false
       }),
-      -0.105,
-      -0.255
+      -0.095,
+      -0.265
     );
     this.mirrorBallMaterials = {
       "classic-soccer": matMirrorSoccer,
@@ -899,7 +930,7 @@ export class BoardRenderer {
         .replace("#include <common>", "#include <common>\nvarying float vMirrorWorldY;")
         .replace(
           "#include <dithering_fragment>",
-          `float _mFade = clamp((vMirrorWorldY - (${endStr})) / ${spanStr}, 0.0, 1.0);\ngl_FragColor.a *= _mFade * _mFade;\n#include <dithering_fragment>`
+          `float _mFade = clamp((vMirrorWorldY - (${endStr})) / ${spanStr}, 0.0, 1.0);\nfloat _mSmooth = _mFade * _mFade * (3.0 - 2.0 * _mFade);\ngl_FragColor.a *= _mSmooth * _mFade;\n#include <dithering_fragment>`
         );
     };
     mat.customProgramCacheKey = () => `parquet-mirror-${startStr}-${endStr}`;
@@ -2576,6 +2607,36 @@ export class BoardRenderer {
     addBeveledRail(innerH + 0.03, railThickX, -(BOARD_W_3D - railThickX) * 0.5, 0, Math.PI / 2);
     addBeveledRail(innerH + 0.03, railThickX, (BOARD_W_3D - railThickX) * 0.5, 0, Math.PI / 2);
 
+    // Reflejo vertical sutil de la base interior del marco de madera superior y laterales sobre el Parquet
+    const mFrameH = 0.13;
+    const innerEdgeWRefl = BOARD_W_3D - railThickX * 2;
+    const innerEdgeHRefl = BOARD_H_3D - railThickZ * 2;
+    const topFrameRefl = new THREE.Mesh(
+      new THREE.PlaneGeometry(innerEdgeWRefl, mFrameH),
+      this.matMirrorFrameWood
+    );
+    topFrameRefl.position.set(0, mFrameH * 0.5, -innerEdgeHRefl * 0.5);
+    topFrameRefl.renderOrder = -1;
+    this.parquetMirrorGroup.add(topFrameRefl);
+
+    const leftFrameRefl = new THREE.Mesh(
+      new THREE.PlaneGeometry(innerEdgeHRefl, mFrameH),
+      this.matMirrorFrameWood
+    );
+    leftFrameRefl.rotation.y = Math.PI / 2;
+    leftFrameRefl.position.set(-innerEdgeWRefl * 0.5, mFrameH * 0.5, 0);
+    leftFrameRefl.renderOrder = -1;
+    this.parquetMirrorGroup.add(leftFrameRefl);
+
+    const rightFrameRefl = new THREE.Mesh(
+      new THREE.PlaneGeometry(innerEdgeHRefl, mFrameH),
+      this.matMirrorFrameWood
+    );
+    rightFrameRefl.rotation.y = -Math.PI / 2;
+    rightFrameRefl.position.set(innerEdgeWRefl * 0.5, mFrameH * 0.5, 0);
+    rightFrameRefl.renderOrder = -1;
+    this.parquetMirrorGroup.add(rightFrameRefl);
+
     // 5. Pátina más oscura en las esquinas, bordes interiores y zonas de apoyo de manos del marco
     const cornerWearMat = new THREE.MeshBasicMaterial({
       color: 0x201004,
@@ -2718,16 +2779,19 @@ export class BoardRenderer {
 
       this.scene.add(grp);
 
-      // Reflejo vertical corto (misma X, hacia abajo) de cada poste del borde en Parquet
+      // Reflejo vertical corto (misma X, hacia abajo) de cada poste del borde/arco en Parquet
       const mGrp = new THREE.Group();
       mGrp.position.set(wx, 0, wz);
 
-      if (p.isGoalPost) {
-        const mRing = new THREE.Mesh(mirrorPostRingGeo, p.goalSide === 1 ? this.matMirrorBlue : this.matMirrorRed);
-        mRing.position.y = 0.016;
-        mRing.renderOrder = -1;
-        mGrp.add(mRing);
-      }
+      const postRingMat = p.isGoalPost
+        ? p.goalSide === 1
+          ? this.matMirrorBlue
+          : this.matMirrorRed
+        : this.matMirrorWhite;
+      const mRing = new THREE.Mesh(mirrorPostRingGeo, postRingMat);
+      mRing.position.y = 0.016;
+      mRing.renderOrder = -1;
+      mGrp.add(mRing);
 
       const mShaft = new THREE.Mesh(shaftGeo, this.matMirrorShaft);
       mShaft.position.y = POST_HEIGHT * 0.5;
@@ -2740,9 +2804,12 @@ export class BoardRenderer {
     // 2. Clavos traseros de los arcos + travesaños superiores proporcionados
     const backShaftGeo = new THREE.CylinderGeometry(0.024, 0.027, NET_BACK_HEIGHT, 10);
     const backHeadGeo = new THREE.CylinderGeometry(0.052, 0.049, 0.014, 14);
+    const backRingGeo = new THREE.CylinderGeometry(0.062, 0.066, 0.026, 14);
     for (const np of this.world.netPosts) {
+      const nwx = toWorldX(np.x);
+      const nwz = toWorldZ(np.y);
       const grp = new THREE.Group();
-      grp.position.set(toWorldX(np.x), 0, toWorldZ(np.y));
+      grp.position.set(nwx, 0, nwz);
 
       const shaft = new THREE.Mesh(backShaftGeo, this.matMetalShaft);
       shaft.position.y = NET_BACK_HEIGHT * 0.5;
@@ -2755,10 +2822,26 @@ export class BoardRenderer {
       grp.add(head);
 
       this.scene.add(grp);
+
+      // Reflejo vertical sutil de los postes traseros de ambos arcos sobre el Parquet
+      const mbGrp = new THREE.Group();
+      mbGrp.position.set(nwx, 0, nwz);
+
+      const mbRing = new THREE.Mesh(backRingGeo, this.matMirrorWhite);
+      mbRing.position.y = 0.013;
+      mbRing.renderOrder = -1;
+      mbGrp.add(mbRing);
+
+      const mbShaft = new THREE.Mesh(backShaftGeo, this.matMirrorShaft);
+      mbShaft.position.y = NET_BACK_HEIGHT * 0.5;
+      mbShaft.renderOrder = -1;
+      mbGrp.add(mbShaft);
+
+      this.mirrorPostsGroup.add(mbGrp);
     }
 
     // Travesaños frontales de ambos arcos (conectan los 2 palos de cada arco arriba)
-    const addBar = (x1, y1, z1, x2, y2, z2, r = 0.018, mat = this.matMetalNail) => {
+    const addBar = (x1, y1, z1, x2, y2, z2, r = 0.018, mat = this.matMetalNail, parent = this.scene, cast = true) => {
       const v1 = new THREE.Vector3(x1, y1, z1);
       const v2 = new THREE.Vector3(x2, y2, z2);
       const len = v1.distanceTo(v2);
@@ -2768,8 +2851,9 @@ export class BoardRenderer {
         new THREE.Vector3(0, 1, 0),
         v2.clone().sub(v1).normalize()
       );
-      bar.castShadow = true;
-      this.scene.add(bar);
+      bar.castShadow = cast;
+      if (!cast) bar.renderOrder = -1;
+      parent.add(bar);
     };
 
     const lx = toWorldX(BOARD.FIELD_X);
@@ -2778,6 +2862,11 @@ export class BoardRenderer {
     const gb = toWorldZ(BOARD.GOAL_BOTTOM);
     addBar(lx, POST_HEIGHT - 0.02, gt, lx, POST_HEIGHT - 0.02, gb, 0.018, this.matMetalNail);
     addBar(rx, POST_HEIGHT - 0.02, gt, rx, POST_HEIGHT - 0.02, gb, 0.018, this.matMetalNail);
+
+    // Reflejo muy sutil de ambos travesaños sobre el Parquet
+    const mirrorBarY = (POST_HEIGHT - 0.02) * 0.45;
+    addBar(lx, mirrorBarY, gt, lx, mirrorBarY, gb, 0.016, this.matMirrorGoalBar, this.parquetMirrorGroup, false);
+    addBar(rx, mirrorBarY, gt, rx, mirrorBarY, gb, 0.016, this.matMirrorGoalBar, this.parquetMirrorGroup, false);
 
     // 3. Hilos/ligas elásticas perimetrales 3D abrazando la altura media del vástago
     this.stringMeshes = [];
