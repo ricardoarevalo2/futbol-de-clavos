@@ -3628,9 +3628,9 @@ export class BoardRenderer {
     this.scene.add(this.readyRing);
 
     // Doble chevrón estilo tiza (») de dirección de ataque antes del primer tiro (creado 1 sola vez)
-    const chH = 0.115;
-    const chW = 0.088;
-    const chT = 0.026;
+    const chH = 0.215;
+    const chW = 0.165;
+    const chT = 0.05;
     const shiftX = (chT * Math.hypot(chW, chH)) / chH;
     const chevShape = new THREE.Shape();
     chevShape.moveTo(-chW, chH);
@@ -3655,7 +3655,7 @@ export class BoardRenderer {
         depthWrite: false
       });
       const m = new THREE.Mesh(chevGeo, mat);
-      m.position.set(BALL_R + 0.2 + i * 0.125, 0, 0);
+      m.position.set(BALL_R + 0.37 + i * 0.21, 0, 0);
       this.kickoffCueGroup.add(m);
       this.kickoffChevrons.push(m);
     }
@@ -4619,12 +4619,12 @@ export class BoardRenderer {
         this.kickoffCueGroup.position.set(toWorldX(ballVis.x), 0.015, toWorldZ(ballVis.y));
         for (let i = 0; i < this.kickoffChevrons.length; i++) {
           const m = this.kickoffChevrons[i];
-          const baseX = BALL_R + 0.2 + i * 0.125;
-          const phase = (((t * 0.68 - i * 0.22) % 1) + 1) % 1;
+          const baseX = BALL_R + 0.37 + i * 0.21;
+          const phase = (((t * 0.72 - i * 0.24) % 1) + 1) % 1;
           const easeMove = 1 - Math.pow(1 - phase, 2.2);
           const waveAlpha = Math.sin(phase * Math.PI);
-          m.position.x = baseX + easeMove * 0.11;
-          m.material.opacity = 0.1 + Math.pow(waveAlpha, 1.35) * 0.52;
+          m.position.x = baseX + easeMove * 0.26;
+          m.material.opacity = 0.12 + Math.pow(waveAlpha, 1.2) * 0.76;
         }
       } else {
         this.kickoffCueGroup.visible = false;
