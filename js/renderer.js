@@ -3582,17 +3582,75 @@ export class BoardRenderer {
   }
 
   _createAimShaftTexture() {
+    // Textura procedural con pulsos/chevrones luminosos suaves que avanzan por offset.x
+    const c = document.createElement("canvas");
+    c.width = 128;
+    c.height = 32;
+    const ctx = c.getContext("2d");
+
+    // 1. Base continua suave con bordes difuminados verticalmente (anti-aliasing natural)
+    const vGrad = ctx.createLinearGradient(0, 0, 0, 32);
+    vGrad.addColorStop(0.0, "rgba(255,255,255,0.0)");
+    vGrad.addColorStop(0.18, "rgba(255,255,255,0.52)");
+    vGrad.addColorStop(0.5, "rgba(255,255,255,0.68)");
+    vGrad.addColorStop(0.82, "rgba(255,255,255,0.52)");
+    vGrad.addColorStop(1.0, "rgba(255,255,255,0.0)");
+    ctx.fillStyle = vGrad;
+    ctx.fillRect(0, 0, 128, 32);
+
+    // 2. Pulso luminoso repetible en forma de chevrón estilizado que fluye hacia +X
+    const pulseGrad = ctx.createLinearGradient(14, 0, 114, 0);
+    pulseGrad.addColorStop(0.0, "rgba(255,255,255,0.0)");
+    pulseGrad.addColorStop(0.45, "rgba(255,255,255,0.42)");
+    pulseGrad.addColorStop(0.76, "rgba(255,255,255,0.92)");
+    pulseGrad.addColorStop(0.92, "rgba(255,255,255,0.22)");
+    pulseGrad.addColorStop(1.0, "rgba(255,255,255,0.0)");
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(20, 5);
+    ctx.lineTo(82, 5);
+    ctx.lineTo(114, 16);
+    ctx.lineTo(82, 27);
+    ctx.lineTo(20, 27);
+    ctx.lineTo(52, 16);
+    ctx.closePath();
+    ctx.fillStyle = pulseGrad;
+    ctx.fill();
+    ctx.restore();
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    return tex;
+  }
+
+  _createAimShadowTexture() {
+    // Halo de sombra suave debajo de la flecha (sin bordes duros ni cortes)
     const c = document.createElement("canvas");
     c.width = 64;
-    c.height = 16;
+    c.height = 32;
     const ctx = c.getContext("2d");
-    const g = ctx.createLinearGradient(0, 0, 64, 0);
-    g.addColorStop(0.0, "rgba(255,255,255,0.62)");
-    g.addColorStop(0.18, "rgba(255,255,255,0.96)");
-    g.addColorStop(0.84, "rgba(255,255,255,1.0)");
-    g.addColorStop(1.0, "rgba(255,255,255,0.96)");
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, 64, 16);
+
+    const vGrad = ctx.createLinearGradient(0, 0, 0, 32);
+    vGrad.addColorStop(0.0, "rgba(255,255,255,0.0)");
+    vGrad.addColorStop(0.28, "rgba(255,255,255,0.72)");
+    vGrad.addColorStop(0.5, "rgba(255,255,255,1.0)");
+    vGrad.addColorStop(0.72, "rgba(255,255,255,0.72)");
+    vGrad.addColorStop(1.0, "rgba(255,255,255,0.0)");
+    ctx.fillStyle = vGrad;
+    ctx.fillRect(0, 0, 64, 32);
+
+    // Desvanecimiento sutil justo al salir de la pelota
+    ctx.globalCompositeOperation = "destination-in";
+    const hGrad = ctx.createLinearGradient(0, 0, 64, 0);
+    hGrad.addColorStop(0.0, "rgba(255,255,255,0.18)");
+    hGrad.addColorStop(0.16, "rgba(255,255,255,1.0)");
+    hGrad.addColorStop(1.0, "rgba(255,255,255,1.0)");
+    ctx.fillStyle = hGrad;
+    ctx.fillRect(0, 0, 64, 32);
+
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.wrapS = THREE.ClampToEdgeWrapping;
@@ -3600,33 +3658,33 @@ export class BoardRenderer {
     return tex;
   }
 
-  _createAimArrowRig(shaftGeo, headGeo, shaftTex) {
+  _createAimArrowRig(shaftGeo, headGeo, shaftTex, shadowTex) {
     const group = new THREE.Group();
 
     const shadowShaftMat = new THREE.MeshBasicMaterial({
-      color: 0x1a120b,
-      map: shaftTex,
+      color: 0x0d1b26,
+      map: shadowTex,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.26,
       depthWrite: false
     });
     const shadowHeadMat = new THREE.MeshBasicMaterial({
-      color: 0x1a120b,
+      color: 0x0d1b26,
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.24,
       depthWrite: false
     });
     const coreShaftMat = new THREE.MeshBasicMaterial({
-      color: 0xfffdf7,
+      color: 0x67d5fa,
       map: shaftTex,
       transparent: true,
-      opacity: 0.82,
+      opacity: 0.72,
       depthWrite: false
     });
     const coreHeadMat = new THREE.MeshBasicMaterial({
-      color: 0xfffdf7,
+      color: 0x67d5fa,
       transparent: true,
-      opacity: 0.86,
+      opacity: 0.78,
       depthWrite: false
     });
 
@@ -3652,6 +3710,7 @@ export class BoardRenderer {
 
     return {
       group,
+      shaftTex,
       shadowShaft,
       shadowHead,
       coreShaft,
@@ -3664,33 +3723,38 @@ export class BoardRenderer {
   }
 
   _buildAimVisuals() {
-    // Flecha continua de alto contraste (creada UNA sola vez; cero allocaciones por frame)
+    // Flecha celeste estilizada con pulso animado (creada UNA sola vez; cero allocaciones por frame)
     const shaftGeo = new THREE.PlaneGeometry(1, 1);
     shaftGeo.rotateX(-Math.PI / 2);
     shaftGeo.translate(0.5, 0, 0);
 
-    // Punta triangular limpia apuntando a +X (base en x = 0, vértice en x = 1)
+    // Punta estilizada tipo dardo/chevrón limpio apuntando a +X
     const headShape = new THREE.Shape();
     headShape.moveTo(0, -0.5);
     headShape.lineTo(1, 0);
     headShape.lineTo(0, 0.5);
+    headShape.lineTo(0.2, 0);
     headShape.closePath();
     const headGeo = new THREE.ShapeGeometry(headShape);
     headGeo.rotateX(-Math.PI / 2);
 
-    this.aimShaftTex = this._createAimShaftTexture();
-    this.aimArrowPrimary = this._createAimArrowRig(shaftGeo, headGeo, this.aimShaftTex);
-    this.aimArrowBounce = this._createAimArrowRig(shaftGeo, headGeo, this.aimShaftTex);
+    const primaryShaftTex = this._createAimShaftTexture();
+    const bounceShaftTex = primaryShaftTex.clone();
+    bounceShaftTex.needsUpdate = true;
+    const shadowTex = this._createAimShadowTexture();
+
+    this.aimArrowPrimary = this._createAimArrowRig(shaftGeo, headGeo, primaryShaftTex, shadowTex);
+    this.aimArrowBounce = this._createAimArrowRig(shaftGeo, headGeo, bounceShaftTex, shadowTex);
 
     // Aro de punto de impacto previsto (Guía completa)
-    const hitGeo = new THREE.RingGeometry(0.052, 0.082, 24);
+    const hitGeo = new THREE.RingGeometry(0.044, 0.068, 24);
     hitGeo.rotateX(-Math.PI / 2);
     this.aimHitRing = new THREE.Mesh(
       hitGeo,
       new THREE.MeshBasicMaterial({
-        color: 0xfffdf7,
+        color: 0x67d5fa,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.74,
         side: THREE.DoubleSide,
         depthWrite: false
       })
@@ -4268,10 +4332,11 @@ export class BoardRenderer {
       const desiredPanX = THREE.MathUtils.clamp(ballWX + aimDirX * lookAheadDist, -maxPanX, maxPanX);
       const desiredPanZ = THREE.MathUtils.clamp(ballWZ + aimDirZ * lookAheadDist, -maxPanZ, maxPanZ);
 
-      const zoomInLerp = 1 - Math.exp(-7.5 * dt);
-      const panLerp = 1 - Math.exp(-7.0 * dt);
+      // Velocidades contenidas y serenas: entrada progresiva (3.6) y seguimiento suave del giro (4.0)
+      const zoomInLerp = 1 - Math.exp(-3.6 * dt);
+      const panLerp = 1 - Math.exp(-4.0 * dt);
       if (this.aimZoomProgress < 0.01) {
-        // Al iniciar desde vista completa, orientar inmediatamente hacia la pelota/objetivo
+        // Al iniciar desde vista completa, orientar suavemente hacia el objetivo inicial
         this.aimPanX = desiredPanX;
         this.aimPanZ = desiredPanZ;
       } else {
@@ -4281,8 +4346,8 @@ export class BoardRenderer {
       this.aimZoomProgress = THREE.MathUtils.lerp(this.aimZoomProgress, 1, zoomInLerp);
       if (this.aimZoomProgress > 0.9995) this.aimZoomProgress = 1;
     } else if (this.aimZoomProgress > 0) {
-      // Recuperación ágil (~speed 11) al soltar el tiro para recuperar cancha completa sin perder rebotes
-      const zoomOutLerp = 1 - Math.exp(-11 * dt);
+      // Regreso suave y ágil (7.5) al soltar el tiro para recuperar cancha completa sin tirón brusco
+      const zoomOutLerp = 1 - Math.exp(-7.5 * dt);
       this.aimZoomProgress = THREE.MathUtils.lerp(this.aimZoomProgress, 0, zoomOutLerp);
       if (this.aimZoomProgress < 0.001) {
         this.aimZoomProgress = 0;
@@ -4309,8 +4374,9 @@ export class BoardRenderer {
     this.baseCamera.lookAt(baseTx, 0, baseTz);
     this.baseCamera.updateMatrixWorld();
 
-    // 2. Aplicar zoom dinámico suave (1.0x -> 1.4x) y desplazamiento proporcional en 3D y 2D
-    const zp = this.aimZoomProgress > 0.001 ? this.aimZoomProgress : 0;
+    // 2. Curva smoothstep sobre el progreso para un arranque progresivo sin golpe (1.0x -> 1.4x)
+    const rawP = this.aimZoomProgress > 0.001 ? Math.min(1, this.aimZoomProgress) : 0;
+    const zp = rawP * rawP * (3 - 2 * rawP);
     const targetZoom = zp > 0 ? 1 + 0.4 * zp : 1;
     if (Math.abs(targetZoom - this._lastAppliedZoom) > 1e-5) {
       this.camera.zoom = targetZoom;
@@ -4877,7 +4943,7 @@ export class BoardRenderer {
     }
 
     // 6. Guía de puntería sobre el plano de la cancha (transformada con physicsToVisual)
-    this._updateAimGuide(snap ? null : state.aim, state.aimGuideMode || "short");
+    this._updateAimGuide(snap ? null : state.aim, state.aimGuideMode || "short", state.timeSec || 0);
 
     // 7. Paletita de madera 3D (transformada con physicsToVisual y physicsAngleToVisual)
     const paddle = snap ? snap.paddle : state.paddle;
@@ -4887,57 +4953,72 @@ export class BoardRenderer {
     this.renderer.render(this.scene, this.camera);
   }
 
-  _placeAimArrow(rig, startWX, startWZ, angleRad, totalLen, coreColorHex, alphaMult, isBounce = false) {
+  _placeAimArrow(rig, startWX, startWZ, angleRad, totalLen, coreColorHex, alphaMult, timeSec = 0, isBounce = false) {
     if (!rig || totalLen < 0.08) {
       if (rig) rig.group.visible = false;
       return;
     }
 
-    const coreWidth = isBounce ? 0.056 : 0.072;
-    const borderPad = isBounce ? 0.02 : 0.024;
-    const shadowWidth = coreWidth + borderPad * 2;
+    // Proporción fina y estilizada (~38% más delgada que la versión previa, conservando el largo total)
+    const coreWidth = isBounce ? 0.036 : 0.044;
+    const borderPad = isBounce ? 0.01 : 0.013;
+    const shadowWidth = coreWidth + borderPad * 2.2;
 
-    const baseHeadLen = isBounce ? 0.2 : 0.26;
-    const baseHeadWidth = isBounce ? 0.17 : 0.22;
-    const headLen = Math.min(baseHeadLen, totalLen * 0.48);
+    const baseHeadLen = isBounce ? 0.145 : 0.18;
+    const baseHeadWidth = isBounce ? 0.11 : 0.135;
+    const headLen = Math.min(baseHeadLen, totalLen * 0.46);
     const headScale = headLen / baseHeadLen;
     const headWidth = baseHeadWidth * headScale;
-    const shaftLen = Math.max(0.01, totalLen - headLen);
+    const shaftLen = Math.max(0.01, totalLen - headLen * 0.84);
 
-    const shadowHeadLen = headLen + borderPad * 1.9;
-    const shadowHeadWidth = headWidth + borderPad * 2.5;
-    const shadowHeadStart = Math.max(0, shaftLen - borderPad * 0.55);
-    const shadowShaftLen = Math.max(0.01, shadowHeadStart);
+    const shadowHeadLen = headLen + borderPad * 1.4;
+    const shadowHeadWidth = headWidth + borderPad * 2.0;
+    const shadowHeadStart = Math.max(0, shaftLen - borderPad * 0.35);
+    const shadowShaftLen = Math.max(0.01, shadowHeadStart + headLen * 0.16);
+
+    // Flotación vertical sutil únicamente en vista 3D; completamente plana a ras de cancha en vista 2D
+    const blend3D =
+      this.viewMode === "3d"
+        ? THREE.MathUtils.clamp((Math.PI * 0.5 - this.camElevation) / 0.35, 0, 1)
+        : 0;
+    const floatOffsetY = blend3D > 0.001 ? blend3D * (0.056 + Math.sin(timeSec * 3.2) * 0.025) : 0;
+    const coreY = 0.016 + floatOffsetY;
+
+    // Animación continua de pulso de avance hacia la punta (sin crear objetos nuevos)
+    if (rig.shaftTex) {
+      rig.shaftTex.repeat.set(Math.max(1.15, shaftLen * 1.45), 1);
+      rig.shaftTex.offset.x = -((timeSec * 1.55) % 1);
+    }
 
     rig.group.visible = true;
     rig.group.position.set(startWX, 0, startWZ);
     rig.group.rotation.y = -angleRad;
 
-    rig.shadowShaft.position.x = 0;
+    rig.shadowShaft.position.set(0, 0.013, 0);
     rig.shadowShaft.scale.set(shadowShaftLen, 1, shadowWidth);
 
-    rig.shadowHead.position.x = shadowHeadStart;
+    rig.shadowHead.position.set(shadowHeadStart, 0.0135, 0);
     rig.shadowHead.scale.set(shadowHeadLen, 1, shadowHeadWidth);
 
-    rig.coreShaft.position.x = 0;
+    rig.coreShaft.position.set(0, coreY, 0);
     rig.coreShaft.scale.set(shaftLen, 1, coreWidth);
 
-    rig.coreHead.position.x = shaftLen;
+    rig.coreHead.position.set(shaftLen - headLen * 0.16, coreY + 0.0005, 0);
     rig.coreHead.scale.set(headLen, 1, headWidth);
 
-    const coreBaseAlpha = isBounce ? 0.56 : 0.82;
-    const headBaseAlpha = isBounce ? 0.62 : 0.88;
-    const shadowBaseAlpha = isBounce ? 0.26 : 0.42;
+    const coreBaseAlpha = isBounce ? 0.48 : 0.72;
+    const headBaseAlpha = isBounce ? 0.54 : 0.78;
+    const shadowBaseAlpha = isBounce ? 0.18 : 0.26;
 
     rig.coreShaftMat.color.setHex(coreColorHex);
     rig.coreHeadMat.color.setHex(coreColorHex);
     rig.coreShaftMat.opacity = coreBaseAlpha * alphaMult;
     rig.coreHeadMat.opacity = headBaseAlpha * alphaMult;
     rig.shadowShaftMat.opacity = shadowBaseAlpha * alphaMult;
-    rig.shadowHeadMat.opacity = shadowBaseAlpha * alphaMult;
+    rig.shadowHeadMat.opacity = (shadowBaseAlpha * 0.92) * alphaMult;
   }
 
-  _updateAimGuide(aim, mode) {
+  _updateAimGuide(aim, mode, timeSec = 0) {
     if (this.aimArrowPrimary) this.aimArrowPrimary.group.visible = false;
     if (this.aimArrowBounce) this.aimArrowBounce.group.visible = false;
     this.aimHitRing.visible = false;
@@ -4945,12 +5026,13 @@ export class BoardRenderer {
     if (!aim || !aim.active || aim.power < 0.03 || mode === "none") return;
 
     // Usamos el raycast físico exacto en modo "full" para respetar choques con clavos e hilos
-    // sin modificar physics.js, extendiendo el alcance visible de la flecha a más del doble.
+    // sin modificar physics.js, manteniendo el largo de proyección actual.
     const rayPower = Math.max(0.6, aim.power);
     const pred = this.world.predictAimPath(aim.angle, rayPower, "full");
     if (!pred || !pred.segments || pred.segments.length === 0) return;
 
-    const coreColor = aim.isOpponent ? 0xff9a8e : 0xfffdf7;
+    // Celeste luminoso limpio (#67D5FA) para el jugador local; coral suave para rival online
+    const coreColor = aim.isOpponent ? 0xff8478 : 0x67d5fa;
     const guideAlphaMult = aim.alpha !== undefined ? Math.max(0, Math.min(1, aim.alpha)) : 1;
 
     const first = pred.segments[0];
@@ -4964,8 +5046,7 @@ export class BoardRenderer {
     const segDist = Math.hypot(wx2 - wx1, wz2 - wz1);
     const visAngle = Math.atan2(wz2 - wz1, wx2 - wx1);
 
-    // En modo "short" (defecto): longitud continua larga (1.75 -> 3.90 u, >2.3x que los puntitos previos)
-    // recortada limpiamente si impacta antes con un clavo o hilo; en "full": hasta el impacto completo.
+    // Mismo largo de proyección actual: 1.75 -> 3.90 u en modo Corta; completo en modo Completa
     const maxLenShort = 1.75 + aim.power * 2.15;
     const desiredTotalDist = mode === "full" ? segDist : Math.min(segDist, maxLenShort);
     const startOffset = BALL_R + 0.04;
@@ -4974,7 +5055,7 @@ export class BoardRenderer {
     if (visibleLen > 0.08) {
       const sx = wx1 + Math.cos(visAngle) * startOffset;
       const sz = wz1 + Math.sin(visAngle) * startOffset;
-      this._placeAimArrow(this.aimArrowPrimary, sx, sz, visAngle, visibleLen, coreColor, guideAlphaMult, false);
+      this._placeAimArrow(this.aimArrowPrimary, sx, sz, visAngle, visibleLen, coreColor, guideAlphaMult, timeSec, false);
     }
 
     if (mode === "full") {
@@ -4988,7 +5069,7 @@ export class BoardRenderer {
         const bwz2 = toWorldZ(bp2.y);
         const bDist = Math.hypot(bwx2 - bwx1, bwz2 - bwz1);
         const bAngle = Math.atan2(bwz2 - bwz1, bwx2 - bwx1);
-        this._placeAimArrow(this.aimArrowBounce, bwx1, bwz1, bAngle, bDist, coreColor, guideAlphaMult, true);
+        this._placeAimArrow(this.aimArrowBounce, bwx1, bwz1, bAngle, bDist, coreColor, guideAlphaMult, timeSec, true);
       }
 
       if (pred.hitPoint) {
@@ -4996,7 +5077,7 @@ export class BoardRenderer {
         this.aimHitRing.visible = true;
         this.aimHitRing.position.set(toWorldX(hvp.x), 0.017, toWorldZ(hvp.y));
         this.aimHitRing.material.color.setHex(coreColor);
-        this.aimHitRing.material.opacity = 0.85 * guideAlphaMult;
+        this.aimHitRing.material.opacity = 0.74 * guideAlphaMult;
       }
     }
   }
