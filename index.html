@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,800;9..144,900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=66" />
+  <link rel="stylesheet" href="./styles.css?v=67" />
   <script type="importmap">
     {
       "imports": {
@@ -101,9 +101,12 @@
       <main id="canvas-stage" class="canvas-stage">
         <canvas id="game-canvas"></canvas>
 
-        <!-- Marco decorativo artesanal de la lupa flotante al apuntar (100% GPU + overlay liviano) -->
+        <!-- Marco decorativo artesanal de la lupa flotante 2.5x real sobre el tablero -->
         <div id="aim-loupe-frame" class="aim-loupe-frame hidden" aria-hidden="true">
-          <span class="aim-loupe-frame__glint"></span>
+          <div class="aim-loupe-frame__lens">
+            <canvas id="aim-loupe-canvas" class="aim-loupe-canvas"></canvas>
+            <span class="aim-loupe-frame__glint"></span>
+          </div>
           <span class="aim-loupe-frame__badge">2.5x</span>
         </div>
 
@@ -247,7 +250,7 @@
           ⚽ ¡Jugar Contra la Máquina!
         </button>
       </div>
-      <span class="version-tag" aria-label="Versión del juego">v66</span>
+      <span class="version-tag" aria-label="Versión del juego">v67</span>
     </section>
 
     <!-- ==================== OVERLAY DE CONEXIÓN DIRECTA (?sala=CODIGO) ==================== -->
@@ -455,6 +458,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=66"></script>
+  <script type="module" src="./js/main.js?v=67"></script>
 </body>
 </html>

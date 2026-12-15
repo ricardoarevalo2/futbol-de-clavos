@@ -3666,35 +3666,14 @@ export class BoardRenderer {
   }
 
   _buildLoupeResources() {
-    // Render target pequeño 100% en GPU creado UNA sola vez (cero readPixels / cero allocaciones por frame)
-    this.loupeRenderTarget = new THREE.WebGLRenderTarget(320, 320, {
-      minFilter: THREE.LinearFilter,
-      magFilter: THREE.LinearFilter,
-      depthBuffer: true,
-      stencilBuffer: false
-    });
-
-    // Cámara ortográfica estrictamente cenital (~2.5x de acercamiento limpio alrededor de la pelota)
-    const halfSize = 0.96;
-    this.loupeCamera = new THREE.OrthographicCamera(-halfSize, halfSize, halfSize, -halfSize, 0.1, 30);
-
-    // Mini escena HUD ortográfica para recortar la lupa en círculo perfecto directamente en GPU
-    this.loupeHudScene = new THREE.Scene();
-    this.loupeHudCamera = new THREE.OrthographicCamera(0, 1, 1, 0, -10, 10);
-
-    const loupeCircleGeo = new THREE.CircleGeometry(1, 48);
-    const loupeCircleMat = new THREE.MeshBasicMaterial({
-      map: this.loupeRenderTarget.texture,
-      depthTest: false,
-      depthWrite: false
-    });
-    this.loupeHudMesh = new THREE.Mesh(loupeCircleGeo, loupeCircleMat);
-    this.loupeHudScene.add(this.loupeHudMesh);
-
-    // Referencia al marco HTML decorativo (sincronizado al píxel CSS)
+    // Lupa real 2.5x sobre el canvas principal ya renderizado (copia directa GPU vía drawImage, cero readPixels)
     this.loupeFrameEl = typeof document !== "undefined" ? document.getElementById("aim-loupe-frame") : null;
+    this.loupeCanvasEl = typeof document !== "undefined" ? document.getElementById("aim-loupe-canvas") : null;
+    this.loupeCtx = this.loupeCanvasEl ? this.loupeCanvasEl.getContext("2d", { alpha: false }) : null;
     this._loupeVisible = false;
     this._loupeLastDiameter = 0;
+    this._loupeLastPixelSize = 0;
+    this._loupeZoom = 2.5;
   }
 
   _updateLoupeFrame(visible, lx = 0, ly = 0, diameter = 0) {
@@ -3733,64 +3712,119 @@ export class BoardRenderer {
     const cssW = rect.width || this.canvas.clientWidth || this.stageW;
     const cssH = rect.height || this.canvas.clientHeight || this.stageH;
     const vh = (typeof window !== "undefined" && window.innerHeight) || cssH;
-    const diameter = Math.round(Math.max(112, Math.min(156, vh * 0.28)));
+
+    // ~35% más grande en escritorio (~212px) y dimensionada en móvil para caber limpia encima de la pelota (~130px–152px)
+    const isCompact = cssH < 440;
+    const maxAboveCenter = Math.max(124, Math.floor(cssH * 0.375));
+    const diameter = Math.round(Math.max(128, Math.min(212, Math.min(vh * 0.38, maxAboveCenter))));
     const radius = diameter * 0.5;
 
-    // Proyectar centro de la pelota a píxeles CSS relativos al canvas (#canvas-stage)
+    // Proyectar centro exacto de la pelota con la cámara principal recién renderizada
     this._projVec.set(ballWorldX, BALL_R, ballWorldZ).project(this.camera);
-    const bx = (this._projVec.x * 0.5 + 0.5) * cssW;
-    const by = (-this._projVec.y * 0.5 + 0.5) * cssH;
+    const u = this._projVec.x * 0.5 + 0.5;
+    const v = -this._projVec.y * 0.5 + 0.5;
+    const bx = u * cssW;
+    const by = v * cssH;
 
-    // Márgenes seguros dentro del canvas (la barra HUD ya ocupa rect.top sobre #canvas-stage;
-    // en pantallas compactas de móvil dejamos 8 px limpios bajo el HUD para mantenerla arriba de la pelota)
-    const topHudGap = rect.top >= 40 ? 8 : Math.max(12, 72 - rect.top);
-    const edgeMargin = 12;
+    // Márgenes seguros dentro de #canvas-stage (el HUD ya ocupa rect.top por encima del canvas)
+    const topHudGap = rect.top >= 40 ? (isCompact ? 2 : 8) : Math.max(12, 72 - rect.top);
+    const edgeMargin = 10;
     const minX = radius + edgeMargin;
     const maxX = Math.max(minX, cssW - radius - edgeMargin);
     const minY = radius + topHudGap;
-    const maxY = Math.max(minY, cssH - radius - 18);
+    const maxY = Math.max(minY, cssH - radius - 12);
 
-    const isCompact = cssH < 440;
-    const offsetDist = radius + (isCompact ? 26 : 38);
+    // Posición preferida: justo encima de la pelota sin taparla
+    const verticalGap = isCompact ? 12 : 30;
+    const offsetDist = radius + verticalGap;
     let lx = bx;
     let ly = by - offsetDist;
 
-    // Si la pelota está muy cerca del borde superior y la lupa chocaría con el HUD superior:
+    // Si arriba toca el tope pero aún queda libre sobre la pelota (sin tapar su radio visual), fijar en minY;
+    // solo pasar debajo cuando la pelota esté realmente en la zona superior.
     if (ly < minY) {
-      const hasPtr = aim && Number.isFinite(aim.pointerClientX) && Number.isFinite(aim.pointerClientY);
-      const px = hasPtr ? aim.pointerClientX - rect.left : bx;
-      const py = hasPtr ? aim.pointerClientY - rect.top : by + 40;
-
-      const belowY = by + offsetDist;
-      const fingerBlocksBelow = hasPtr && py > by + 12 && Math.abs(px - bx) < radius + 34;
-
-      if (fingerBlocksBelow || belowY > maxY) {
-        // Desplazar al costado opuesto a la dirección del dedo
-        const sideSign = px >= bx ? -1 : 1;
-        const sideX = bx + sideSign * (radius + 44);
-        if (sideX >= minX && sideX <= maxX) {
-          lx = sideX;
-          ly = Math.max(minY, Math.min(maxY, by));
+      const minClearAboveBall = minY + radius + (isCompact ? 8 : 14);
+      if (by >= minClearAboveBall) {
+        ly = minY;
+      } else {
+        const belowY = by + offsetDist;
+        if (belowY <= maxY) {
+          lx = bx;
+          ly = belowY;
         } else {
-          const altX = bx - sideSign * (radius + 44);
-          if (altX >= minX && altX <= maxX) {
-            lx = altX;
+          const hasPtr = aim && Number.isFinite(aim.pointerClientX) && Number.isFinite(aim.pointerClientY);
+          const px = hasPtr ? aim.pointerClientX - rect.left : bx;
+          const sideSign = px >= bx ? -1 : 1;
+          const sideX = bx + sideSign * (radius + 36);
+          if (sideX >= minX && sideX <= maxX) {
+            lx = sideX;
             ly = Math.max(minY, Math.min(maxY, by));
           } else {
             lx = bx;
-            ly = belowY;
+            ly = Math.max(minY, Math.min(maxY, belowY));
           }
         }
-      } else {
-        lx = bx;
-        ly = belowY;
       }
     }
 
     lx = Math.max(minX, Math.min(maxX, lx));
     ly = Math.max(minY, Math.min(maxY, ly));
 
-    return { cssW, cssH, lx, ly, diameter, radius };
+    return { cssW, cssH, u, v, bx, by, lx, ly, diameter, radius };
+  }
+
+  _drawLoupeFromMainCanvas(layout) {
+    const loupeCanvas = this.loupeCanvasEl;
+    const ctx = this.loupeCtx;
+    if (!loupeCanvas || !ctx) return;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    // El área visible interior del marco resta el borde doble (3px oscuro + 3px crema = 6px por lado)
+    const innerCssDiameter = Math.max(40, layout.diameter - 12);
+    const destSize = Math.max(64, Math.round(innerCssDiameter * dpr));
+
+    if (this._loupeLastPixelSize !== destSize) {
+      this._loupeLastPixelSize = destSize;
+      loupeCanvas.width = destSize;
+      loupeCanvas.height = destSize;
+    }
+
+    const bufW = this.canvas.width;
+    const bufH = this.canvas.height;
+    if (!bufW || !bufH) return;
+
+    // Centro exacto de la pelota en píxeles reales del buffer del canvas principal
+    const ballBufX = layout.u * bufW;
+    const ballBufY = layout.v * bufH;
+
+    // Escala real de ampliación 2.5x: para un diámetro interior D en CSS, capturamos D / 2.5 centrado en la pelota
+    const scaleX = bufW / layout.cssW;
+    const scaleY = bufH / layout.cssH;
+    const sWidth = (innerCssDiameter / this._loupeZoom) * scaleX;
+    const sHeight = (innerCssDiameter / this._loupeZoom) * scaleY;
+    const sx = ballBufX - sWidth * 0.5;
+    const sy = ballBufY - sHeight * 0.5;
+
+    ctx.fillStyle = "#1c140e";
+    ctx.fillRect(0, 0, destSize, destSize);
+
+    // Recorte seguro dentro de [0, bufW] x [0, bufH] (evita bugs de Safari/iOS con coordenadas negativas)
+    const srcLeft = Math.max(0, sx);
+    const srcTop = Math.max(0, sy);
+    const srcRight = Math.min(bufW, sx + sWidth);
+    const srcBottom = Math.min(bufH, sy + sHeight);
+    const clampedW = srcRight - srcLeft;
+    const clampedH = srcBottom - srcTop;
+    if (clampedW <= 0 || clampedH <= 0) return;
+
+    const dx = ((srcLeft - sx) / sWidth) * destSize;
+    const dy = ((srcTop - sy) / sHeight) * destSize;
+    const dw = (clampedW / sWidth) * destSize;
+    const dh = (clampedH / sHeight) * destSize;
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(this.canvas, srcLeft, srcTop, clampedW, clampedH, dx, dy, dw, dh);
   }
 
   _buildEffectPools() {
@@ -4768,57 +4802,25 @@ export class BoardRenderer {
     const paddle = snap ? snap.paddle : state.paddle;
     this._updatePaddle3D(paddle, state.timeSec || 0);
 
-    // 8. Renderizar escena WebGL (+ lupa circular flotante 100% GPU solo al apuntar localmente)
+    // 8. Renderizar escena WebGL principal
+    this.renderer.render(this.scene, this.camera);
+
+    // 9. Lupa circular real 2.5x copiando directamente los píxeles 3D recién renderizados del canvas principal
     const showLoupe = Boolean(
       !snap &&
         state.showAimLoupe &&
         state.aim &&
         state.aim.active &&
         state.aim.isLocal !== false &&
-        this.loupeRenderTarget
+        this.loupeCtx
     );
 
     if (showLoupe) {
       const layout = this._computeLoupeLayout(ballWorldX, ballWorldZ, state.aim);
-      const { upX, upZ } = this._cameraBasisForOrientation();
-      this.loupeCamera.up.set(upX, 0, upZ);
-      this.loupeCamera.position.set(ballWorldX, 12, ballWorldZ);
-      this.loupeCamera.lookAt(ballWorldX, 0, ballWorldZ);
-      this.loupeCamera.updateMatrixWorld();
-
-      // Pasada 1: renderizar vista cenital ampliada en RenderTarget (actualiza shadowMap una sola vez)
-      this.renderer.setRenderTarget(this.loupeRenderTarget);
-      this.renderer.clear();
-      this.renderer.render(this.scene, this.loupeCamera);
-      this.renderer.setRenderTarget(null);
-
-      // Pasada 2: renderizar escena principal en pantalla reutilizando el shadowMap del frame
-      const prevShadowAuto = this.renderer.shadowMap.autoUpdate;
-      this.renderer.shadowMap.autoUpdate = false;
-      this.renderer.render(this.scene, this.camera);
-      this.renderer.shadowMap.autoUpdate = prevShadowAuto;
-
-      // Pasada 3: componer el círculo perfecto en coordenadas CSS exactas sobre la escena principal
-      this.loupeHudCamera.left = 0;
-      this.loupeHudCamera.right = layout.cssW;
-      this.loupeHudCamera.top = layout.cssH;
-      this.loupeHudCamera.bottom = 0;
-      this.loupeHudCamera.updateProjectionMatrix();
-
-      const circleRadius = Math.max(10, layout.radius - 1.5);
-      this.loupeHudMesh.position.set(layout.lx, layout.cssH - layout.ly, 0);
-      this.loupeHudMesh.scale.set(circleRadius, circleRadius, 1);
-
-      const prevAutoClear = this.renderer.autoClear;
-      this.renderer.autoClear = false;
-      this.renderer.clearDepth();
-      this.renderer.render(this.loupeHudScene, this.loupeHudCamera);
-      this.renderer.autoClear = prevAutoClear;
-
+      this._drawLoupeFromMainCanvas(layout);
       this._updateLoupeFrame(true, layout.lx, layout.ly, layout.diameter);
     } else {
       this._updateLoupeFrame(false);
-      this.renderer.render(this.scene, this.camera);
     }
   }
 
