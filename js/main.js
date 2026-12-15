@@ -19,7 +19,7 @@ import {
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=60";
+} from "./renderer.js?v=66";
 import { SoundEngine } from "./audio.js?v=26";
 import { HumanAI } from "./ai.js?v=16";
 import { OnlineMultiplayer } from "./multiplayer.js?v=64";
@@ -46,6 +46,7 @@ const DEFAULT_PREFS = {
   fieldType: "classic", // 'classic' | 'dirt' | 'concrete' | 'parquet' | 'turf'
   marbleStyle: "classic-soccer", // 'classic-soccer' | 'cat-eye' | 'chrome-steel' | 'glass-blue'
   aimGuide: "short", // 'full' | 'short' | 'none'
+  aimLoupe: true, // Lupa circular flotante al apuntar
   viewMode: "3d" // '3d' | '2d'
 };
 
@@ -168,6 +169,7 @@ class GameApp {
       settingRulesBlock: document.getElementById("setting-rules-block"),
       settingFormationBlock: document.getElementById("setting-formation-block"),
       settingFieldBlock: document.getElementById("setting-field-block"),
+      btnSettingsLoupe: document.getElementById("btn-settings-loupe"),
       btnSettingsMute: document.getElementById("btn-settings-mute"),
       btnSettingsMusic: document.getElementById("btn-settings-music"),
       btnRestartMatch: document.getElementById("btn-restart-match"),
@@ -218,6 +220,8 @@ class GameApp {
       pointerId: null,
       anchorVisX: BOARD.CENTER_X,
       anchorVisY: BOARD.CENTER_Y,
+      pointerClientX: null,
+      pointerClientY: null,
       angle: 0,
       power: 0
     };
@@ -310,6 +314,7 @@ class GameApp {
     this._bindUI();
     this._bindCanvasInput();
     this._syncMenuUIFromPrefs();
+    this._syncLoupeUI();
     this._syncMuteUI();
     this._syncMusicUI();
     this._syncViewModeUI();
@@ -530,6 +535,15 @@ class GameApp {
     // Botón discreto de pantalla completa (solo en navegadores con soporte Fullscreen API)
     this._initFullscreenControl();
 
+    // Interruptor de Lupa al apuntar (guardado en localStorage)
+    if (this.el.btnSettingsLoupe) {
+      this.el.btnSettingsLoupe.addEventListener("click", () => {
+        this.prefs.aimLoupe = !this.prefs.aimLoupe;
+        savePrefs(this.prefs);
+        this._syncLoupeUI();
+      });
+    }
+
     // Audio mute de efectos (en HUD y en modal Ajustes)
     const toggleMute = () => {
       this.audio.toggleMute();
@@ -745,6 +759,15 @@ class GameApp {
       }
     } else if (setting === "marbleStyle" && this.phase === "menu") {
       this._requestMenuRender();
+    }
+  }
+
+  _syncLoupeUI() {
+    const enabled = this.prefs.aimLoupe !== false;
+    if (this.el.btnSettingsLoupe) {
+      this.el.btnSettingsLoupe.textContent = enabled ? "Activada 🔍" : "Desactivada";
+      this.el.btnSettingsLoupe.setAttribute("aria-pressed", String(enabled));
+      this.el.btnSettingsLoupe.classList.toggle("is-active-toggle", enabled);
     }
   }
 
@@ -1452,6 +1475,8 @@ class GameApp {
   }
 
   _updateAimFromPointer(clientX, clientY) {
+    this.aim.pointerClientX = clientX;
+    this.aim.pointerClientY = clientY;
     const isPlayer2 = this._isFlipped();
     // Calcular el arrastre en espacio visual respecto al ancla (polca o toque inicial en resortera global)
     const visPtr = this.renderer.clientToVisual(clientX, clientY);
@@ -1498,6 +1523,8 @@ class GameApp {
     }
     this.aim.active = false;
     this.aim.pointerId = null;
+    this.aim.pointerClientX = null;
+    this.aim.pointerClientY = null;
     this.aim.power = 0;
     this._sentActiveAim = false;
     this.el.canvas.classList.remove("is-aiming");
@@ -2462,14 +2489,17 @@ class GameApp {
   _getActiveAimForRender() {
     if (this.phase === "menu") return null;
 
-    if (this.aim.active && this.aim.power >= 0.03) {
+    if (this.aim.active) {
       const isLocalRed = this.mode === "local" && this.currentTurn === 2;
       return {
         active: true,
+        isLocal: true,
         angle: this.aim.angle,
         power: this.aim.power,
         isOpponent: isLocalRed,
-        alpha: 1
+        alpha: 1,
+        pointerClientX: this.aim.pointerClientX,
+        pointerClientY: this.aim.pointerClientY
       };
     }
 
@@ -2484,6 +2514,7 @@ class GameApp {
     ) {
       return {
         active: true,
+        isLocal: false,
         angle: this.remoteAim.displayAngle,
         power: this.remoteAim.displayPower,
         isOpponent: true,
@@ -2503,6 +2534,7 @@ class GameApp {
       marbleStyle: this.prefs.marbleStyle,
       aimGuideMode: activeAimGuideMode,
       aim: this._getActiveAimForRender(),
+      showAimLoupe: this.prefs.aimLoupe !== false && this.phase === "ready" && this.aim.active,
       paddle: this.phase === "menu" ? null : this._getActivePaddleState(),
       currentTurn: this.currentTurn,
       showReadyRing: this.phase !== "menu" && this._canLocalPlayerAct(),

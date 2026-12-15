@@ -1463,6 +1463,65 @@ body {
   text-align: center;
 }
 
+/* ==================== LUPA CIRCULAR FLOTANTE AL APUNTAR (MARCO ARTESANAL) ==================== */
+.aim-loupe-frame {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 50%;
+  border: 3px solid var(--color-border-dark);
+  box-shadow:
+    inset 0 0 0 3px var(--color-cream),
+    inset 0 0 0 4.5px rgba(74, 46, 26, 0.48),
+    0 4px 0 var(--color-border-dark),
+    0 10px 22px rgba(18, 10, 4, 0.48);
+  pointer-events: none;
+  z-index: 7;
+  opacity: 0;
+  will-change: transform, opacity;
+  transition: opacity 0.1s ease-out;
+}
+
+.aim-loupe-frame.is-visible {
+  opacity: 1;
+}
+
+.aim-loupe-frame__glint {
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: linear-gradient(
+    172deg,
+    rgba(255, 253, 245, 0.32) 0%,
+    rgba(255, 253, 245, 0.1) 28%,
+    rgba(255, 253, 245, 0) 48%
+  );
+  pointer-events: none;
+}
+
+.aim-loupe-frame__badge {
+  position: absolute;
+  left: 50%;
+  bottom: -9px;
+  transform: translateX(-50%);
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--color-amber-top) 0%, var(--color-amber) 100%);
+  border: 2px solid var(--color-border-dark);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    0 2px 0 var(--color-border-dark);
+  color: #ffffff;
+  font-family: var(--font-sans);
+  font-size: 0.6rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  line-height: 1.25;
+  text-shadow: 0 1px 0 var(--color-amber-base);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 /* ==================== MODALES ARTESANALES (CREMA + CINTA FLOTANTE ÁMBAR) ==================== */
 .modal {
   position: fixed;
