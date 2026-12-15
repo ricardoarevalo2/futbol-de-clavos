@@ -4111,7 +4111,9 @@ export class BoardRenderer {
     this.flipPerspective = Boolean(flipPerspective);
     this._refreshTeamColors();
 
-    const rect = container.getBoundingClientRect();
+    const canvasRect = this.canvas.getBoundingClientRect();
+    const rect =
+      canvasRect.width > 0 && canvasRect.height > 0 ? canvasRect : container.getBoundingClientRect();
     const rawW = rect.width || container.clientWidth || window.innerWidth;
     const rawH = rect.height || container.clientHeight || window.innerHeight;
     this.stageW = Math.max(260, Math.round(rawW));
@@ -4155,7 +4157,7 @@ export class BoardRenderer {
   _computeTargetCamera(snapImmediate = false) {
     const is3D = this.viewMode === "3d";
     const isVert = this.orientation === "portrait";
-    const elev = is3D ? THREE.MathUtils.degToRad(isVert ? 54 : 57) : Math.PI * 0.5;
+    const elev = is3D ? THREE.MathUtils.degToRad(isVert ? 62 : 57) : Math.PI * 0.5;
     this.targetElevation = elev;
 
     const { backX, backZ, upX, upZ } = this._cameraBasisForOrientation();

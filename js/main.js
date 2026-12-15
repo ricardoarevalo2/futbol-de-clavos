@@ -21,7 +21,7 @@ import {
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=74";
+} from "./renderer.js?v=75";
 import { SoundEngine } from "./audio.js?v=73";
 import { HumanAI } from "./ai.js?v=73";
 import { OnlineMultiplayer } from "./multiplayer.js?v=73";
@@ -338,8 +338,8 @@ class GameApp {
   }
 
   _isPortraitBlocked() {
-    if (typeof window === "undefined" || !window.matchMedia) return false;
-    return window.matchMedia("(max-width: 900px) and (orientation: portrait)").matches;
+    // Prueba jugable en vertical (portrait) habilitada en móviles
+    return false;
   }
 
   _syncOrientationGate(initial = false) {
