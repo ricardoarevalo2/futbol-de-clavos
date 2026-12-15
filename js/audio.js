@@ -13,7 +13,7 @@
  * - Incluye un toque de madera PCM generado en memoria vía <audio> al activar el sonido.
  */
 
-import { FIELD_CONFIGS } from "./physics.js?v=26";
+import { FIELD_CONFIGS } from "./physics.js?v=73";
 
 const MUTE_STORAGE_KEY = "futbol_clavos_muted";
 const MUSIC_MUTE_STORAGE_KEY = "futbol_clavos_music_muted";

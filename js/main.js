@@ -15,16 +15,16 @@ import {
   SKILL_TUNING,
   applyRedZoneJitter,
   generateBoardSeed
-} from "./physics.js?v=72";
+} from "./physics.js?v=73";
 import {
   BoardRenderer,
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=72";
-import { SoundEngine } from "./audio.js?v=26";
-import { HumanAI } from "./ai.js?v=72";
-import { OnlineMultiplayer } from "./multiplayer.js?v=64";
+} from "./renderer.js?v=73";
+import { SoundEngine } from "./audio.js?v=73";
+import { HumanAI } from "./ai.js?v=73";
+import { OnlineMultiplayer } from "./multiplayer.js?v=73";
 
 const PREFS_KEY = "futbol_clavos_prefs_v4";
 const TIMED_MATCH_SECONDS = 180; // 3 minutos
@@ -1238,7 +1238,6 @@ class GameApp {
     this.stats = createEmptyStats();
     this.nudgeUsedThisTurn = false;
     this.hasFirstShotOccurred = false;
-    this.kickoffCount = 0;
 
     this.aim.active = false;
     this.aim.pointerId = null;

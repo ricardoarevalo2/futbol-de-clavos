@@ -8,7 +8,7 @@
  * - Animación de pensamiento: la paletita se acomoda, duda/corrige ángulo ~1s y se tensa antes de golpear
  */
 
-import { BOARD } from "./physics.js?v=72";
+import { BOARD } from "./physics.js?v=73";
 
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
@@ -155,8 +155,8 @@ export class HumanAI {
     const goalTargetX = BOARD.FIELD_X - 18;
     const goalYs =
       this.difficulty === "hard"
-        ? [BOARD.GOAL_TOP + 22, BOARD.GOAL_TOP + 48, BOARD.CENTER_Y, BOARD.GOAL_BOTTOM - 48, BOARD.GOAL_BOTTOM - 22]
-        : [BOARD.GOAL_TOP + 28, BOARD.CENTER_Y, BOARD.GOAL_BOTTOM - 28];
+        ? [BOARD.GOAL_TOP + 28, BOARD.GOAL_TOP + 48, BOARD.CENTER_Y, BOARD.GOAL_BOTTOM - 48, BOARD.GOAL_BOTTOM - 28]
+        : [BOARD.GOAL_TOP + 32, BOARD.CENTER_Y, BOARD.GOAL_BOTTOM - 32];
 
     const directPowers =
       this.difficulty === "easy" ? [0.62, 0.86] : this.difficulty === "hard" ? [0.58, 0.8, 0.98] : [0.62, 0.88];

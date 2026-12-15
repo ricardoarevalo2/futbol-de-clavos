@@ -15,7 +15,7 @@
 
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { BOARD, FIELD_CONFIGS, SKILL_TUNING } from "./physics.js?v=72";
+import { BOARD, FIELD_CONFIGS, SKILL_TUNING } from "./physics.js?v=73";
 
 const S = 0.01; // Escala de mundo: 100 px lógicos = 1 unidad Three.js (tablero = 11.2 x 6.8)
 const BOARD_W_3D = BOARD.W * S;
@@ -3771,23 +3771,6 @@ export class BoardRenderer {
     this.aimHitRing.visible = false;
     this.scene.add(this.aimHitRing);
 
-    // Arco indicador discreto de potencia detrás de la polca
-    this.powerArcGroup = new THREE.Group();
-    this.powerArcDots = [];
-    const pDotGeo = new THREE.CircleGeometry(0.022, 10);
-    pDotGeo.rotateX(-Math.PI / 2);
-    for (let i = 0; i < 15; i++) {
-      const m = new THREE.Mesh(
-        pDotGeo,
-        new THREE.MeshBasicMaterial({ color: 0xf4ead4, transparent: true, opacity: 0.85 })
-      );
-      m.position.y = 0.015;
-      this.powerArcGroup.add(m);
-      this.powerArcDots.push(m);
-    }
-    this.powerArcGroup.visible = false;
-    this.scene.add(this.powerArcGroup);
-
     // Anillo pulsante de turno listo alrededor de la polca
     const readyGeo = new THREE.RingGeometry(BALL_R + 0.065, BALL_R + 0.095, 32);
     readyGeo.rotateX(-Math.PI / 2);
@@ -5032,32 +5015,40 @@ export class BoardRenderer {
 
     if (!aim || !aim.active || aim.power < 0.03 || mode === "none") return;
 
-    // Proyección libre sin detección ni recorte por colisiones: pasa visualmente por encima de los clavos
-    // a su longitud completa según la fuerza actual del disparo.
+    // Proyección unificada de dirección y potencia (sin recorte por colisiones; pasa libre sobre los clavos)
     const guideAlphaMult = aim.alpha !== undefined ? Math.max(0, Math.min(1, aim.alpha)) : 1;
+    const clampedP = Math.max(0, Math.min(1, aim.power));
 
     const ballVis = physicsToVisual(this.world.ball.x, this.world.ball.y, this.flipPerspective);
     const wx1 = toWorldX(ballVis.x);
     const wz1 = toWorldZ(ballVis.y);
     let visAngle = physicsAngleToVisual(aim.angle, this.flipPerspective);
 
+    // Longitud realmente proporcional a la fuerza: corta en toques suaves y progresiva hasta el máximo
+    const pCurve = Math.pow(clampedP, 1.15);
     let desiredTotalDist =
-      mode === "full" ? 2.45 + aim.power * 3.15 : 1.75 + aim.power * 2.15;
+      mode === "full" ? 0.78 + pCurve * 4.47 : 0.62 + pCurve * 3.23;
 
-    // [SKILL-TUNING] Feedback visual sutil de zona roja (> 0.82): tiñe la flecha celeste -> ámbar -> rojo
-    // con ligera contracción de alcance y micro-vibración visual (antes: siempre celeste 0x67d5fa y sin vibración)
-    let coreColor = aim.isOpponent ? 0xff8478 : 0x67d5fa;
-    if (SKILL_TUNING.enabled && aim.power > SKILL_TUNING.redZoneStart) {
-      const span = Math.max(0.001, 1 - SKILL_TUNING.redZoneStart);
-      const redT = Math.max(0, Math.min(1, (aim.power - SKILL_TUNING.redZoneStart) / span));
-      if (aim.isOpponent) {
-        this._aimColorOut.setHex(0xff8478).lerp(this._aimColorRed, redT);
-      } else if (redT < 0.35) {
-        this._aimColorOut.copy(this._aimColorSky).lerp(this._aimColorAmber, redT / 0.35);
+    // Escala progresiva de color según potencia (celeste -> ámbar -> rojo intenso) sin allocaciones
+    const redStart = SKILL_TUNING.redZoneStart;
+    let coreColor = 0xff8478;
+    if (!aim.isOpponent) {
+      if (clampedP <= 0.5) {
+        coreColor = 0x67d5fa;
+      } else if (clampedP <= redStart) {
+        const midT = (clampedP - 0.5) / Math.max(0.001, redStart - 0.5);
+        this._aimColorOut.copy(this._aimColorSky).lerp(this._aimColorAmber, midT);
+        coreColor = this._aimColorOut.getHex();
       } else {
-        this._aimColorOut.copy(this._aimColorAmber).lerp(this._aimColorRed, (redT - 0.35) / 0.65);
+        const redT = Math.max(0, Math.min(1, (clampedP - redStart) / Math.max(0.001, 1 - redStart)));
+        this._aimColorOut.copy(this._aimColorAmber).lerp(this._aimColorRed, redT);
+        coreColor = this._aimColorOut.getHex();
       }
-      coreColor = this._aimColorOut.getHex();
+    }
+
+    // [SKILL-TUNING] Contracción leve y micro-vibración visual únicamente en zona roja (> 0.82)
+    if (SKILL_TUNING.enabled && clampedP > redStart) {
+      const redT = Math.max(0, Math.min(1, (clampedP - redStart) / Math.max(0.001, 1 - redStart)));
       desiredTotalDist *= 1 - 0.14 * redT;
       visAngle += Math.sin(timeSec * 44) * 0.015 * redT;
     }
@@ -5075,7 +5066,6 @@ export class BoardRenderer {
   _updatePaddle3D(paddle, timeSec) {
     if (!paddle || !paddle.visible) {
       this.paddleGroup.visible = false;
-      this.powerArcGroup.visible = false;
       return;
     }
 
@@ -5087,8 +5077,7 @@ export class BoardRenderer {
       strikeProgress = 0,
       isStriking = false,
       alpha = 1,
-      isOpponent = false,
-      isIdleCue = false
+      isOpponent = false
     } = paddle;
     const visBall = physicsToVisual(bx, by, this.flipPerspective);
     const visAngle = physicsAngleToVisual(angle, this.flipPerspective);
@@ -5155,29 +5144,6 @@ export class BoardRenderer {
     }
     if (this.paddleMat) {
       this.paddleMat.opacity = clampedAlpha;
-    }
-
-    // Arco indicador de potencia detrás de la polca (solo al apuntar el jugador local, nunca en reposo ni rival)
-    if (!isStriking && !isOpponent && !isIdleCue && clampedP > 0.04) {
-      this.powerArcGroup.visible = true;
-      const arcR = BALL_R + 0.12;
-      const halfSweep = 0.68;
-      const activeCount = Math.max(1, Math.round(clampedP * this.powerArcDots.length));
-      const fillHex = clampedP > 0.84 ? 0xe35a3e : clampedP > 0.5 ? 0xe6ad44 : 0xf6ebd4;
-
-      for (let i = 0; i < this.powerArcDots.length; i++) {
-        const dot = this.powerArcDots[i];
-        const frac = i / (this.powerArcDots.length - 1) - 0.5;
-        const a = visAngle + Math.PI + frac * 2 * halfSweep;
-        dot.position.set(bwx + Math.cos(a) * arcR, 0.016, bwz + Math.sin(a) * arcR);
-        const distFromMid = Math.abs(i - (this.powerArcDots.length - 1) * 0.5);
-        const threshold = (activeCount - 1) * 0.5;
-        const isLit = distFromMid <= threshold + 0.15;
-        dot.material.color.setHex(isLit ? fillHex : 0xffffff);
-        dot.material.opacity = isLit ? 0.92 : 0.22;
-      }
-    } else {
-      this.powerArcGroup.visible = false;
     }
   }
 }
