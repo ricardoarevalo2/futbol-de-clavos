@@ -4949,13 +4949,13 @@ export class BoardRenderer {
       return;
     }
 
-    // Proporción fina y estilizada (~38% más delgada que la versión previa, conservando el largo total)
-    const coreWidth = isBounce ? 0.036 : 0.044;
-    const borderPad = isBounce ? 0.01 : 0.013;
+    // Flecha ancha (~3x) de alta legibilidad en móvil con punta proporcionada y halo sutil
+    const coreWidth = isBounce ? 0.105 : 0.132;
+    const borderPad = isBounce ? 0.018 : 0.022;
     const shadowWidth = coreWidth + borderPad * 2.2;
 
-    const baseHeadLen = isBounce ? 0.145 : 0.18;
-    const baseHeadWidth = isBounce ? 0.11 : 0.135;
+    const baseHeadLen = isBounce ? 0.23 : 0.28;
+    const baseHeadWidth = isBounce ? 0.26 : 0.32;
     const headLen = Math.min(baseHeadLen, totalLen * 0.46);
     const headScale = headLen / baseHeadLen;
     const headWidth = baseHeadWidth * headScale;
@@ -4976,7 +4976,7 @@ export class BoardRenderer {
 
     // Animación continua de pulso de avance hacia la punta (sin crear objetos nuevos)
     if (rig.shaftTex) {
-      rig.shaftTex.repeat.set(Math.max(1.15, shaftLen * 1.45), 1);
+      rig.shaftTex.repeat.set(Math.max(1.0, shaftLen * 1.15), 1);
       rig.shaftTex.offset.x = -((timeSec * 1.55) % 1);
     }
 
