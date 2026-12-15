@@ -3581,30 +3581,122 @@ export class BoardRenderer {
     this.scene.add(this.paddleGroup);
   }
 
+  _createAimShaftTexture() {
+    const c = document.createElement("canvas");
+    c.width = 64;
+    c.height = 16;
+    const ctx = c.getContext("2d");
+    const g = ctx.createLinearGradient(0, 0, 64, 0);
+    g.addColorStop(0.0, "rgba(255,255,255,0.62)");
+    g.addColorStop(0.18, "rgba(255,255,255,0.96)");
+    g.addColorStop(0.84, "rgba(255,255,255,1.0)");
+    g.addColorStop(1.0, "rgba(255,255,255,0.96)");
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 16);
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    return tex;
+  }
+
+  _createAimArrowRig(shaftGeo, headGeo, shaftTex) {
+    const group = new THREE.Group();
+
+    const shadowShaftMat = new THREE.MeshBasicMaterial({
+      color: 0x1a120b,
+      map: shaftTex,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false
+    });
+    const shadowHeadMat = new THREE.MeshBasicMaterial({
+      color: 0x1a120b,
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false
+    });
+    const coreShaftMat = new THREE.MeshBasicMaterial({
+      color: 0xfffdf7,
+      map: shaftTex,
+      transparent: true,
+      opacity: 0.82,
+      depthWrite: false
+    });
+    const coreHeadMat = new THREE.MeshBasicMaterial({
+      color: 0xfffdf7,
+      transparent: true,
+      opacity: 0.86,
+      depthWrite: false
+    });
+
+    const shadowShaft = new THREE.Mesh(shaftGeo, shadowShaftMat);
+    shadowShaft.position.y = 0.013;
+    shadowShaft.renderOrder = 2;
+
+    const shadowHead = new THREE.Mesh(headGeo, shadowHeadMat);
+    shadowHead.position.y = 0.0135;
+    shadowHead.renderOrder = 2;
+
+    const coreShaft = new THREE.Mesh(shaftGeo, coreShaftMat);
+    coreShaft.position.y = 0.016;
+    coreShaft.renderOrder = 3;
+
+    const coreHead = new THREE.Mesh(headGeo, coreHeadMat);
+    coreHead.position.y = 0.0165;
+    coreHead.renderOrder = 3;
+
+    group.add(shadowShaft, shadowHead, coreShaft, coreHead);
+    group.visible = false;
+    this.scene.add(group);
+
+    return {
+      group,
+      shadowShaft,
+      shadowHead,
+      coreShaft,
+      coreHead,
+      shadowShaftMat,
+      shadowHeadMat,
+      coreShaftMat,
+      coreHeadMat
+    };
+  }
+
   _buildAimVisuals() {
-    // Pool de puntos de tiza sobre el plano de la cancha (y = 0.012)
-    this.aimDotPool = [];
-    const dotGeo = new THREE.CircleGeometry(0.028, 12);
-    dotGeo.rotateX(-Math.PI / 2);
-    for (let i = 0; i < 65; i++) {
-      const m = new THREE.Mesh(
-        dotGeo,
-        new THREE.MeshBasicMaterial({ color: 0xfffaf0, transparent: true, opacity: 0.85 })
-      );
-      m.visible = false;
-      m.position.y = 0.014;
-      this.scene.add(m);
-      this.aimDotPool.push(m);
-    }
+    // Flecha continua de alto contraste (creada UNA sola vez; cero allocaciones por frame)
+    const shaftGeo = new THREE.PlaneGeometry(1, 1);
+    shaftGeo.rotateX(-Math.PI / 2);
+    shaftGeo.translate(0.5, 0, 0);
+
+    // Punta triangular limpia apuntando a +X (base en x = 0, vértice en x = 1)
+    const headShape = new THREE.Shape();
+    headShape.moveTo(0, -0.5);
+    headShape.lineTo(1, 0);
+    headShape.lineTo(0, 0.5);
+    headShape.closePath();
+    const headGeo = new THREE.ShapeGeometry(headShape);
+    headGeo.rotateX(-Math.PI / 2);
+
+    this.aimShaftTex = this._createAimShaftTexture();
+    this.aimArrowPrimary = this._createAimArrowRig(shaftGeo, headGeo, this.aimShaftTex);
+    this.aimArrowBounce = this._createAimArrowRig(shaftGeo, headGeo, this.aimShaftTex);
 
     // Aro de punto de impacto previsto (Guía completa)
-    const hitGeo = new THREE.RingGeometry(0.045, 0.068, 22);
+    const hitGeo = new THREE.RingGeometry(0.052, 0.082, 24);
     hitGeo.rotateX(-Math.PI / 2);
     this.aimHitRing = new THREE.Mesh(
       hitGeo,
-      new THREE.MeshBasicMaterial({ color: 0xfffaf0, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
+      new THREE.MeshBasicMaterial({
+        color: 0xfffdf7,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      })
     );
-    this.aimHitRing.position.y = 0.015;
+    this.aimHitRing.position.y = 0.017;
+    this.aimHitRing.renderOrder = 3;
     this.aimHitRing.visible = false;
     this.scene.add(this.aimHitRing);
 
@@ -4117,35 +4209,79 @@ export class BoardRenderer {
   }
 
   /**
+   * Calcula límites de pan seguros para zoom 1.4x según el aspecto y elevación actuales
+   * para alcanzar completamente los bordes y esquinas del tablero sin mostrar vacío fuera de la mesa.
+   */
+  _computeAimPanLimits() {
+    const zoomMax = 1.4;
+    const frameHalfX = BOARD_W_3D * 0.5 + 0.44;
+    const frameHalfZ = BOARD_H_3D * 0.5 + 0.44;
+
+    const halfFovRad = THREE.MathUtils.degToRad((this.baseCamera.fov || 35) * 0.5);
+    const aspect = this.baseCamera.aspect || 1.5;
+    const sinElev = Math.max(0.55, Math.sin(this.camElevation || Math.PI * 0.32));
+    const visHalfScreenY = (this.camDist * Math.tan(halfFovRad)) / zoomMax;
+    const visHalfScreenX = visHalfScreenY * aspect;
+
+    if (this.orientation === "portrait") {
+      const visHalfWorldX = visHalfScreenY / sinElev;
+      const visHalfWorldZ = visHalfScreenX;
+      return {
+        maxPanX: THREE.MathUtils.clamp(frameHalfX - visHalfWorldX + 0.14, 0.9, 2.2),
+        maxPanZ: THREE.MathUtils.clamp(frameHalfZ - visHalfWorldZ + 0.12, 0.65, 1.5)
+      };
+    }
+
+    const visHalfWorldX = visHalfScreenX;
+    const visHalfWorldZ = visHalfScreenY / sinElev;
+    return {
+      maxPanX: THREE.MathUtils.clamp(frameHalfX - visHalfWorldX + 0.12, 0.85, 2.15),
+      maxPanZ: THREE.MathUtils.clamp(frameHalfZ - visHalfWorldZ + 0.14, 0.9, 1.65)
+    };
+  }
+
+  /**
    * Actualiza de forma suave e independiente de los FPS el zoom dinámico al apuntar (1.4x)
-   * y el desplazamiento de encuadre hacia la pelota con sesgo hacia la dirección de ataque.
+   * y el encuadre direccional (look-ahead) hacia donde apunta el jugador en X y Z.
    */
   updateAimCamera(dt, target) {
     const active = Boolean(target && target.active);
     if (active) {
       const ballVis = physicsToVisual(target.ballX, target.ballY, this.flipPerspective);
-      const attackSignX = target.attackSignX === -1 ? -1 : 1;
-      const forwardBias = 0.95; // ~0.8–1.1 unidades hacia adelante en dirección de ataque
+      const ballWX = toWorldX(ballVis.x);
+      const ballWZ = toWorldZ(ballVis.y);
 
-      // Límites seguros para zoom 1.4x: nunca muestra vacío fuera del marco de madera
-      const maxPanX = 1.65;
-      const maxPanZ = 1.02;
-      const desiredPanX = THREE.MathUtils.clamp(toWorldX(ballVis.x) + attackSignX * forwardBias, -maxPanX, maxPanX);
-      const desiredPanZ = THREE.MathUtils.clamp(toWorldZ(ballVis.y), -maxPanZ, maxPanZ);
+      const power = Number.isFinite(target.power) ? Math.max(0, Math.min(1, target.power)) : 0;
+      let aimDirX = target.attackSignX === -1 ? -1 : 1;
+      let aimDirZ = 0;
+      let lookAheadDist = 0.95;
+
+      if (power >= 0.03 && Number.isFinite(target.angle)) {
+        const visAngle = physicsAngleToVisual(target.angle, this.flipPerspective);
+        aimDirX = Math.cos(visAngle);
+        aimDirZ = Math.sin(visAngle);
+        // Look-ahead generoso (2.10 -> 2.75 unidades de mundo) en la dirección real de apuntado
+        lookAheadDist = 2.1 + power * 0.65;
+      }
+
+      const { maxPanX, maxPanZ } = this._computeAimPanLimits();
+      const desiredPanX = THREE.MathUtils.clamp(ballWX + aimDirX * lookAheadDist, -maxPanX, maxPanX);
+      const desiredPanZ = THREE.MathUtils.clamp(ballWZ + aimDirZ * lookAheadDist, -maxPanZ, maxPanZ);
 
       const zoomInLerp = 1 - Math.exp(-7.5 * dt);
+      const panLerp = 1 - Math.exp(-7.0 * dt);
       if (this.aimZoomProgress < 0.01) {
-        // Al iniciar desde vista completa, fijar dirección del encuadre directo a la pelota actual
+        // Al iniciar desde vista completa, orientar inmediatamente hacia la pelota/objetivo
         this.aimPanX = desiredPanX;
         this.aimPanZ = desiredPanZ;
       } else {
-        this.aimPanX = THREE.MathUtils.lerp(this.aimPanX, desiredPanX, zoomInLerp);
-        this.aimPanZ = THREE.MathUtils.lerp(this.aimPanZ, desiredPanZ, zoomInLerp);
+        this.aimPanX = THREE.MathUtils.lerp(this.aimPanX, desiredPanX, panLerp);
+        this.aimPanZ = THREE.MathUtils.lerp(this.aimPanZ, desiredPanZ, panLerp);
       }
       this.aimZoomProgress = THREE.MathUtils.lerp(this.aimZoomProgress, 1, zoomInLerp);
       if (this.aimZoomProgress > 0.9995) this.aimZoomProgress = 1;
     } else if (this.aimZoomProgress > 0) {
-      // Recuperación más ágil (~speed 11) al soltar el tiro para no perderse ningún rebote
+      // Recuperación ágil (~speed 11) al soltar el tiro para recuperar cancha completa sin perder rebotes
       const zoomOutLerp = 1 - Math.exp(-11 * dt);
       this.aimZoomProgress = THREE.MathUtils.lerp(this.aimZoomProgress, 0, zoomOutLerp);
       if (this.aimZoomProgress < 0.001) {
@@ -4751,48 +4887,117 @@ export class BoardRenderer {
     this.renderer.render(this.scene, this.camera);
   }
 
-  _updateAimGuide(aim, mode) {
-    let dotIdx = 0;
-    this.aimHitRing.visible = false;
-
-    if (aim && aim.active && aim.power >= 0.03 && mode !== "none") {
-      const pred = this.world.predictAimPath(aim.angle, aim.power, mode);
-      const guideColor = aim.isOpponent ? 0xff6e62 : 0x6ec0ff;
-      const guideAlphaMult = aim.alpha !== undefined ? Math.max(0, Math.min(1, aim.alpha)) : 1;
-
-      if (pred) {
-        for (const seg of pred.segments) {
-          const dist = Math.hypot(seg.x2 - seg.x1, seg.y2 - seg.y1);
-          const spacing = seg.isBounce ? 14 : 13;
-          const count = Math.max(2, Math.floor(dist / spacing));
-          const baseAlpha = (seg.isBounce ? 0.6 : 0.92) * guideAlphaMult;
-
-          for (let i = 1; i <= count && dotIdx < this.aimDotPool.length; i++) {
-            const t = i / count;
-            const lx = seg.x1 + (seg.x2 - seg.x1) * t;
-            const ly = seg.y1 + (seg.y2 - seg.y1) * t;
-            const vp = physicsToVisual(lx, ly, this.flipPerspective);
-            const m = this.aimDotPool[dotIdx++];
-            m.visible = true;
-            m.position.set(toWorldX(vp.x), 0.015, toWorldZ(vp.y));
-            m.scale.setScalar(seg.isBounce ? 0.85 : 1.05 - t * 0.25);
-            m.material.color.setHex(guideColor);
-            m.material.opacity = baseAlpha * (1 - t * 0.58);
-          }
-        }
-
-        if (mode === "full" && pred.hitPoint) {
-          const hvp = physicsToVisual(pred.hitPoint.x, pred.hitPoint.y, this.flipPerspective);
-          this.aimHitRing.visible = true;
-          this.aimHitRing.position.set(toWorldX(hvp.x), 0.016, toWorldZ(hvp.y));
-          this.aimHitRing.material.color.setHex(guideColor);
-          this.aimHitRing.material.opacity = 0.88 * guideAlphaMult;
-        }
-      }
+  _placeAimArrow(rig, startWX, startWZ, angleRad, totalLen, coreColorHex, alphaMult, isBounce = false) {
+    if (!rig || totalLen < 0.08) {
+      if (rig) rig.group.visible = false;
+      return;
     }
 
-    for (let i = dotIdx; i < this.aimDotPool.length; i++) {
-      this.aimDotPool[i].visible = false;
+    const coreWidth = isBounce ? 0.056 : 0.072;
+    const borderPad = isBounce ? 0.02 : 0.024;
+    const shadowWidth = coreWidth + borderPad * 2;
+
+    const baseHeadLen = isBounce ? 0.2 : 0.26;
+    const baseHeadWidth = isBounce ? 0.17 : 0.22;
+    const headLen = Math.min(baseHeadLen, totalLen * 0.48);
+    const headScale = headLen / baseHeadLen;
+    const headWidth = baseHeadWidth * headScale;
+    const shaftLen = Math.max(0.01, totalLen - headLen);
+
+    const shadowHeadLen = headLen + borderPad * 1.9;
+    const shadowHeadWidth = headWidth + borderPad * 2.5;
+    const shadowHeadStart = Math.max(0, shaftLen - borderPad * 0.55);
+    const shadowShaftLen = Math.max(0.01, shadowHeadStart);
+
+    rig.group.visible = true;
+    rig.group.position.set(startWX, 0, startWZ);
+    rig.group.rotation.y = -angleRad;
+
+    rig.shadowShaft.position.x = 0;
+    rig.shadowShaft.scale.set(shadowShaftLen, 1, shadowWidth);
+
+    rig.shadowHead.position.x = shadowHeadStart;
+    rig.shadowHead.scale.set(shadowHeadLen, 1, shadowHeadWidth);
+
+    rig.coreShaft.position.x = 0;
+    rig.coreShaft.scale.set(shaftLen, 1, coreWidth);
+
+    rig.coreHead.position.x = shaftLen;
+    rig.coreHead.scale.set(headLen, 1, headWidth);
+
+    const coreBaseAlpha = isBounce ? 0.56 : 0.82;
+    const headBaseAlpha = isBounce ? 0.62 : 0.88;
+    const shadowBaseAlpha = isBounce ? 0.26 : 0.42;
+
+    rig.coreShaftMat.color.setHex(coreColorHex);
+    rig.coreHeadMat.color.setHex(coreColorHex);
+    rig.coreShaftMat.opacity = coreBaseAlpha * alphaMult;
+    rig.coreHeadMat.opacity = headBaseAlpha * alphaMult;
+    rig.shadowShaftMat.opacity = shadowBaseAlpha * alphaMult;
+    rig.shadowHeadMat.opacity = shadowBaseAlpha * alphaMult;
+  }
+
+  _updateAimGuide(aim, mode) {
+    if (this.aimArrowPrimary) this.aimArrowPrimary.group.visible = false;
+    if (this.aimArrowBounce) this.aimArrowBounce.group.visible = false;
+    this.aimHitRing.visible = false;
+
+    if (!aim || !aim.active || aim.power < 0.03 || mode === "none") return;
+
+    // Usamos el raycast físico exacto en modo "full" para respetar choques con clavos e hilos
+    // sin modificar physics.js, extendiendo el alcance visible de la flecha a más del doble.
+    const rayPower = Math.max(0.6, aim.power);
+    const pred = this.world.predictAimPath(aim.angle, rayPower, "full");
+    if (!pred || !pred.segments || pred.segments.length === 0) return;
+
+    const coreColor = aim.isOpponent ? 0xff9a8e : 0xfffdf7;
+    const guideAlphaMult = aim.alpha !== undefined ? Math.max(0, Math.min(1, aim.alpha)) : 1;
+
+    const first = pred.segments[0];
+    const p1 = physicsToVisual(first.x1, first.y1, this.flipPerspective);
+    const p2 = physicsToVisual(first.x2, first.y2, this.flipPerspective);
+    const wx1 = toWorldX(p1.x);
+    const wz1 = toWorldZ(p1.y);
+    const wx2 = toWorldX(p2.x);
+    const wz2 = toWorldZ(p2.y);
+
+    const segDist = Math.hypot(wx2 - wx1, wz2 - wz1);
+    const visAngle = Math.atan2(wz2 - wz1, wx2 - wx1);
+
+    // En modo "short" (defecto): longitud continua larga (1.75 -> 3.90 u, >2.3x que los puntitos previos)
+    // recortada limpiamente si impacta antes con un clavo o hilo; en "full": hasta el impacto completo.
+    const maxLenShort = 1.75 + aim.power * 2.15;
+    const desiredTotalDist = mode === "full" ? segDist : Math.min(segDist, maxLenShort);
+    const startOffset = BALL_R + 0.04;
+    const visibleLen = desiredTotalDist - startOffset;
+
+    if (visibleLen > 0.08) {
+      const sx = wx1 + Math.cos(visAngle) * startOffset;
+      const sz = wz1 + Math.sin(visAngle) * startOffset;
+      this._placeAimArrow(this.aimArrowPrimary, sx, sz, visAngle, visibleLen, coreColor, guideAlphaMult, false);
+    }
+
+    if (mode === "full") {
+      if (pred.segments.length > 1) {
+        const bSeg = pred.segments[1];
+        const bp1 = physicsToVisual(bSeg.x1, bSeg.y1, this.flipPerspective);
+        const bp2 = physicsToVisual(bSeg.x2, bSeg.y2, this.flipPerspective);
+        const bwx1 = toWorldX(bp1.x);
+        const bwz1 = toWorldZ(bp1.y);
+        const bwx2 = toWorldX(bp2.x);
+        const bwz2 = toWorldZ(bp2.y);
+        const bDist = Math.hypot(bwx2 - bwx1, bwz2 - bwz1);
+        const bAngle = Math.atan2(bwz2 - bwz1, bwx2 - bwx1);
+        this._placeAimArrow(this.aimArrowBounce, bwx1, bwz1, bAngle, bDist, coreColor, guideAlphaMult, true);
+      }
+
+      if (pred.hitPoint) {
+        const hvp = physicsToVisual(pred.hitPoint.x, pred.hitPoint.y, this.flipPerspective);
+        this.aimHitRing.visible = true;
+        this.aimHitRing.position.set(toWorldX(hvp.x), 0.017, toWorldZ(hvp.y));
+        this.aimHitRing.material.color.setHex(coreColor);
+        this.aimHitRing.material.opacity = 0.85 * guideAlphaMult;
+      }
     }
   }
 

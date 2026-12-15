@@ -19,7 +19,7 @@ import {
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=68";
+} from "./renderer.js?v=69";
 import { SoundEngine } from "./audio.js?v=26";
 import { HumanAI } from "./ai.js?v=16";
 import { OnlineMultiplayer } from "./multiplayer.js?v=64";
@@ -1612,7 +1612,7 @@ class GameApp {
     // En la repetición, escalar partículas y confeti 3D al mismo factor de cámara lenta (~0.34x)
     this.renderer.updateParticles(dt, this.phase === "replay" ? REPLAY_SPEED : 1);
 
-    // Zoom dinámico suave (1.4x) solo mientras el jugador local está apuntando
+    // Zoom dinámico suave (1.4x) con encuadre direccional (look-ahead) solo mientras el jugador local apunta
     const localAimZoomActive =
       this.phase === "ready" && this.aim.active && this._canLocalPlayerAct();
     this.renderer.updateAimCamera(
@@ -1622,6 +1622,8 @@ class GameApp {
             active: true,
             ballX: this.world.ball.x,
             ballY: this.world.ball.y,
+            angle: this.aim.angle,
+            power: this.aim.power,
             attackSignX: this.mode === "local" && this.currentTurn === 2 ? -1 : 1
           }
         : null
