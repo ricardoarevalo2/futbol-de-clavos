@@ -12,16 +12,18 @@ import {
   FIXED_DT,
   FORMATIONS,
   PhysicsWorld,
+  SKILL_TUNING,
+  applyRedZoneJitter,
   generateBoardSeed
-} from "./physics.js?v=71";
+} from "./physics.js?v=72";
 import {
   BoardRenderer,
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=71";
+} from "./renderer.js?v=72";
 import { SoundEngine } from "./audio.js?v=26";
-import { HumanAI } from "./ai.js?v=71";
+import { HumanAI } from "./ai.js?v=72";
 import { OnlineMultiplayer } from "./multiplayer.js?v=64";
 
 const PREFS_KEY = "futbol_clavos_prefs_v4";
@@ -1547,8 +1549,10 @@ class GameApp {
     // Cuantizar localmente con la misma precisión enviada a Firebase
     const startX = Number(this.world.ball.x.toFixed(2));
     const startY = Number(this.world.ball.y.toFixed(2));
-    const qAngle = Number(Math.atan2(Math.sin(angle), Math.cos(angle)).toFixed(5));
     const qPower = Number(Math.max(0.04, Math.min(1, power)).toFixed(4));
+    // [SKILL-TUNING] Aplicar imprecisión de zona roja ANTES de grabar trayectoria online y lanzar la pelota (antes: ángulo directo)
+    const tunedAngle = SKILL_TUNING.enabled ? applyRedZoneJitter(angle, qPower) : angle;
+    const qAngle = Number(Math.atan2(Math.sin(tunedAngle), Math.cos(tunedAngle)).toFixed(5));
     this.world.ball.x = startX;
     this.world.ball.y = startY;
 

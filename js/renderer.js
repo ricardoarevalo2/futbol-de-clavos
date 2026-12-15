@@ -15,7 +15,7 @@
 
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { BOARD, FIELD_CONFIGS } from "./physics.js?v=71";
+import { BOARD, FIELD_CONFIGS, SKILL_TUNING } from "./physics.js?v=72";
 
 const S = 0.01; // Escala de mundo: 100 px lógicos = 1 unidad Three.js (tablero = 11.2 x 6.8)
 const BOARD_W_3D = BOARD.W * S;
@@ -182,6 +182,11 @@ export class BoardRenderer {
     this.ballDirtLevel = 0;
     this._dirtTintColor = new THREE.Color(0xb47942);
     this._tmpColor = new THREE.Color();
+    // [SKILL-TUNING] Colores reutilizables para transición visual celeste -> ámbar -> rojo en zona de máxima potencia
+    this._aimColorSky = new THREE.Color(0x67d5fa);
+    this._aimColorAmber = new THREE.Color(0xf59e0b);
+    this._aimColorRed = new THREE.Color(0xef4444);
+    this._aimColorOut = new THREE.Color();
 
     // Efectos 3D ("Juice") gestionados mediante pools fijos reutilizables (cero allocaciones por impacto o gol)
     this.sparkPool = [];
@@ -5029,16 +5034,34 @@ export class BoardRenderer {
 
     // Proyección libre sin detección ni recorte por colisiones: pasa visualmente por encima de los clavos
     // a su longitud completa según la fuerza actual del disparo.
-    const coreColor = aim.isOpponent ? 0xff8478 : 0x67d5fa;
     const guideAlphaMult = aim.alpha !== undefined ? Math.max(0, Math.min(1, aim.alpha)) : 1;
 
     const ballVis = physicsToVisual(this.world.ball.x, this.world.ball.y, this.flipPerspective);
     const wx1 = toWorldX(ballVis.x);
     const wz1 = toWorldZ(ballVis.y);
-    const visAngle = physicsAngleToVisual(aim.angle, this.flipPerspective);
+    let visAngle = physicsAngleToVisual(aim.angle, this.flipPerspective);
 
-    const desiredTotalDist =
+    let desiredTotalDist =
       mode === "full" ? 2.45 + aim.power * 3.15 : 1.75 + aim.power * 2.15;
+
+    // [SKILL-TUNING] Feedback visual sutil de zona roja (> 0.82): tiñe la flecha celeste -> ámbar -> rojo
+    // con ligera contracción de alcance y micro-vibración visual (antes: siempre celeste 0x67d5fa y sin vibración)
+    let coreColor = aim.isOpponent ? 0xff8478 : 0x67d5fa;
+    if (SKILL_TUNING.enabled && aim.power > SKILL_TUNING.redZoneStart) {
+      const span = Math.max(0.001, 1 - SKILL_TUNING.redZoneStart);
+      const redT = Math.max(0, Math.min(1, (aim.power - SKILL_TUNING.redZoneStart) / span));
+      if (aim.isOpponent) {
+        this._aimColorOut.setHex(0xff8478).lerp(this._aimColorRed, redT);
+      } else if (redT < 0.35) {
+        this._aimColorOut.copy(this._aimColorSky).lerp(this._aimColorAmber, redT / 0.35);
+      } else {
+        this._aimColorOut.copy(this._aimColorAmber).lerp(this._aimColorRed, (redT - 0.35) / 0.65);
+      }
+      coreColor = this._aimColorOut.getHex();
+      desiredTotalDist *= 1 - 0.14 * redT;
+      visAngle += Math.sin(timeSec * 44) * 0.015 * redT;
+    }
+
     const startOffset = BALL_R + 0.04;
     const visibleLen = desiredTotalDist - startOffset;
 

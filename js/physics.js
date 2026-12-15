@@ -8,6 +8,23 @@
 export const FIXED_DT = 1 / 120;
 const SUBSTEPS_PER_FIXED_STEP = 8; // 960 Hz interno -> máx ~1.54 px por subpaso al 100% de potencia
 
+// [SKILL-TUNING] Paquete centralizado de ajuste de jugabilidad y habilidad (flag maestro para activar/revertir rápido)
+export const SKILL_TUNING = {
+  enabled: true,
+  maxShotSpeed: 1180, // [SKILL-TUNING] antes: 1480
+  baseMaxShotSpeed: 1480,
+  restitutionNail: 0.68, // [SKILL-TUNING] antes: 0.78
+  baseRestitutionNail: 0.78,
+  goalHalfH: 70, // [SKILL-TUNING] antes: 76
+  baseGoalHalfH: 76,
+  powerExponent: 1.55, // [SKILL-TUNING] antes: 1.15
+  basePowerExponent: 1.15,
+  redZoneStart: 0.82, // [SKILL-TUNING] último 18% de potencia (antes: sin zona roja)
+  redZoneMaxJitterRad: 0.045 // [SKILL-TUNING] ±2.58° máx. al 100% de potencia (antes: 0)
+};
+
+const ACTIVE_GOAL_HALF_H = SKILL_TUNING.enabled ? SKILL_TUNING.goalHalfH : SKILL_TUNING.baseGoalHalfH; // [SKILL-TUNING] antes: 76
+
 export const BOARD = {
   W: 1120,
   H: 680,
@@ -19,9 +36,9 @@ export const BOARD = {
   FIELD_BOTTOM: 616,
   CENTER_X: 560,
   CENTER_Y: 340,
-  GOAL_HALF_H: 76,
-  GOAL_TOP: 264,
-  GOAL_BOTTOM: 416,
+  GOAL_HALF_H: ACTIVE_GOAL_HALF_H, // [SKILL-TUNING] antes: 76 (ahora: 70)
+  GOAL_TOP: 340 - ACTIVE_GOAL_HALF_H, // [SKILL-TUNING] antes: 264 (ahora: 270)
+  GOAL_BOTTOM: 340 + ACTIVE_GOAL_HALF_H, // [SKILL-TUNING] antes: 416 (ahora: 410)
   GOAL_DEPTH: 48,
   BALL_RADIUS: 14.56, // +12% sobre 13 px lógicos (física y render 3D sincronizados)
   NAIL_RADIUS: 8.5,
@@ -30,10 +47,10 @@ export const BOARD = {
   NET_HALF_THICKNESS: 2.5,
 
   MIN_SHOT_SPEED: 95,
-  MAX_SHOT_SPEED: 1480,
+  MAX_SHOT_SPEED: SKILL_TUNING.enabled ? SKILL_TUNING.maxShotSpeed : SKILL_TUNING.baseMaxShotSpeed, // [SKILL-TUNING] antes: 1480 (ahora: 1180)
 
   RESTITUTION_STRING: 0.90,
-  RESTITUTION_NAIL: 0.78,
+  RESTITUTION_NAIL: SKILL_TUNING.enabled ? SKILL_TUNING.restitutionNail : SKILL_TUNING.baseRestitutionNail, // [SKILL-TUNING] antes: 0.78 (ahora: 0.68)
   RESTITUTION_POST: 0.70,
   RESTITUTION_NET: 0.28,
 
@@ -184,7 +201,19 @@ export const FORMATIONS = {
 
 export function powerToSpeed(power) {
   const clamped = Math.max(0.04, Math.min(1, power));
-  return BOARD.MIN_SHOT_SPEED + (BOARD.MAX_SHOT_SPEED - BOARD.MIN_SHOT_SPEED) * Math.pow(clamped, 1.15);
+  // [SKILL-TUNING] antes: 1.15 (ahora: 1.55 para mayor control táctico en tiros suaves/medios)
+  const exp = SKILL_TUNING.enabled ? SKILL_TUNING.powerExponent : SKILL_TUNING.basePowerExponent;
+  return BOARD.MIN_SHOT_SPEED + (BOARD.MAX_SHOT_SPEED - BOARD.MIN_SHOT_SPEED) * Math.pow(clamped, exp);
+}
+
+// [SKILL-TUNING] Zona roja de potencia (> 0.82): desvío angular progresivo hasta ±0.045 rad al 100% (antes: 0)
+export function applyRedZoneJitter(angle, power) {
+  if (!SKILL_TUNING.enabled || power <= SKILL_TUNING.redZoneStart) return angle;
+  const span = Math.max(0.001, 1 - SKILL_TUNING.redZoneStart);
+  const t = Math.max(0, Math.min(1, (power - SKILL_TUNING.redZoneStart) / span));
+  const maxJitter = SKILL_TUNING.redZoneMaxJitterRad * t;
+  const jitter = (Math.random() * 2 - 1) * maxJitter;
+  return angle + jitter;
 }
 
 export function speedToDisplayKmh(speed) {

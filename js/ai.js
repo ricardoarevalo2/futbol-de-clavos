@@ -8,7 +8,7 @@
  * - Animación de pensamiento: la paletita se acomoda, duda/corrige ángulo ~1s y se tensa antes de golpear
  */
 
-import { BOARD } from "./physics.js?v=71";
+import { BOARD } from "./physics.js?v=72";
 
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
