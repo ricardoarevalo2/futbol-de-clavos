@@ -13,15 +13,15 @@ import {
   FORMATIONS,
   PhysicsWorld,
   generateBoardSeed
-} from "./physics.js?v=60";
+} from "./physics.js?v=71";
 import {
   BoardRenderer,
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=70";
+} from "./renderer.js?v=71";
 import { SoundEngine } from "./audio.js?v=26";
-import { HumanAI } from "./ai.js?v=16";
+import { HumanAI } from "./ai.js?v=71";
 import { OnlineMultiplayer } from "./multiplayer.js?v=64";
 
 const PREFS_KEY = "futbol_clavos_prefs_v4";
@@ -211,6 +211,7 @@ class GameApp {
     this.stats = createEmptyStats();
     this.nudgeUsedThisTurn = false;
     this.hasFirstShotOccurred = false;
+    this.kickoffCount = 0;
 
     // Puntería interactiva (soporta resortera global desde cualquier punto de la cancha)
     this.aim = {
@@ -1214,7 +1215,6 @@ class GameApp {
     this.world.setFormation(this.matchConfig.formation);
     this.world.setFieldType(this.matchConfig.fieldType);
     this.world.setBoardSeed(this.matchConfig.boardSeed);
-    this.world.resetBall(BOARD.CENTER_X, BOARD.CENTER_Y);
     this.world.resetVibrations();
     this.renderer.clearEffects();
     this.renderer.setFieldType(this.matchConfig.fieldType);
@@ -1226,6 +1226,8 @@ class GameApp {
       p1: initialRoomData?.scores?.p1 || 0,
       p2: initialRoomData?.scores?.p2 || 0
     };
+    this.kickoffCount = 0;
+    this._resetBallForKickoff();
     this.currentTurn = initialRoomData?.turn || 1;
     this.onlineSeq = initialRoomData?.actionSeq || 0;
     this.timeLeft = TIMED_MATCH_SECONDS;
@@ -1234,6 +1236,7 @@ class GameApp {
     this.stats = createEmptyStats();
     this.nudgeUsedThisTurn = false;
     this.hasFirstShotOccurred = false;
+    this.kickoffCount = 0;
 
     this.aim.active = false;
     this.aim.pointerId = null;
@@ -1282,6 +1285,16 @@ class GameApp {
     this._resizeBoard();
     this._updateHUD();
     this._ensureLoopRunning();
+  }
+
+  _resetBallForKickoff() {
+    this.kickoffCount += 1;
+    if (this.mode === "online") {
+      // Semilla determinista idéntica en ambos dispositivos online (sin cambiar estructura de Firebase)
+      const key = `${this.multiplayer.roomCode || "room"}:${this.matchConfig.boardSeed}:${this.scores.p1}-${this.scores.p2}:${this.kickoffCount}`;
+      return this.world.resetBallForKickoff(key);
+    }
+    return this.world.resetBallForKickoff(null);
   }
 
   returnToMenu() {
@@ -2204,11 +2217,11 @@ class GameApp {
       return;
     }
 
-    // Reinicio limpio al centro; saca quien recibió el gol (y limpia el polvo de tierra de la pelota)
+    // Reinicio limpio al centro con micro-desplazamiento anti-goles memorizados; saca quien recibió el gol
     const nextTurn = scoredBy === 1 ? 2 : 1;
     this.currentTurn = nextTurn;
     this.nudgeUsedThisTurn = false;
-    this.world.resetBall(BOARD.CENTER_X, BOARD.CENTER_Y);
+    this._resetBallForKickoff();
     this.world.resetVibrations();
     this.renderer.resetBallDirt();
     this.phase = "ready";

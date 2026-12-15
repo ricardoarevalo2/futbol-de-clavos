@@ -23,7 +23,7 @@ export const BOARD = {
   GOAL_TOP: 264,
   GOAL_BOTTOM: 416,
   GOAL_DEPTH: 48,
-  BALL_RADIUS: 13,
+  BALL_RADIUS: 14.56, // +12% sobre 13 px lógicos (física y render 3D sincronizados)
   NAIL_RADIUS: 8.5,
   POST_RADIUS: 9.5,
   STRING_HALF_THICKNESS: 2.0,
@@ -198,6 +198,43 @@ function clamp(v, min, max) {
 
 export function generateBoardSeed() {
   return Math.floor(1 + Math.random() * 999999);
+}
+
+/**
+ * Calcula una posición de saque central con micro-desplazamiento sutil (~16%–40% del radio de la pelota)
+ * para evitar goles memorizados desde el centro. Si se entrega `deterministicKey` (modo online),
+ * ambos clientes obtienen exactamente la misma coordenada sin tocar Firebase.
+ */
+export function computeKickoffPosition(deterministicKey = null) {
+  const minR = BOARD.BALL_RADIUS * 0.16;
+  const maxR = BOARD.BALL_RADIUS * 0.4;
+  let u1;
+  let u2;
+  if (deterministicKey !== null && deterministicKey !== undefined && deterministicKey !== "") {
+    const str = String(deterministicKey);
+    let h1 = 2166136261 >>> 0;
+    let h2 = 0x9e3779b9 >>> 0;
+    for (let i = 0; i < str.length; i++) {
+      const ch = str.charCodeAt(i);
+      h1 = Math.imul(h1 ^ ch, 16777619) >>> 0;
+      h2 = Math.imul(h2 ^ (ch + i * 31), 2246822519) >>> 0;
+    }
+    h1 = Math.imul(h1 ^ (h1 >>> 15), 0x85ebca6b) >>> 0;
+    h1 = (h1 ^ (h1 >>> 13)) >>> 0;
+    h2 = Math.imul(h2 ^ (h2 >>> 15), 0xc2b2ae35) >>> 0;
+    h2 = (h2 ^ (h2 >>> 13)) >>> 0;
+    u1 = h1 / 4294967296;
+    u2 = h2 / 4294967296;
+  } else {
+    u1 = Math.random();
+    u2 = Math.random();
+  }
+  const angle = u1 * Math.PI * 2;
+  const radius = minR + Math.sqrt(u2) * (maxR - minR);
+  return {
+    x: Math.round((BOARD.CENTER_X + Math.cos(angle) * radius) * 100) / 100,
+    y: Math.round((BOARD.CENTER_Y + Math.sin(angle) * radius) * 100) / 100
+  };
 }
 
 /**
@@ -464,6 +501,12 @@ export class PhysicsWorld {
     this.shotOnGoalRecorded = false;
     this.ultraSlowTime = 0;
     this.hitCooldowns.clear();
+  }
+
+  resetBallForKickoff(deterministicKey = null) {
+    const pos = computeKickoffPosition(deterministicKey);
+    this.resetBall(pos.x, pos.y);
+    return pos;
   }
 
   resetVibrations() {

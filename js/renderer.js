@@ -15,7 +15,7 @@
 
 import * as THREE from "three";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
-import { BOARD, FIELD_CONFIGS } from "./physics.js?v=60";
+import { BOARD, FIELD_CONFIGS } from "./physics.js?v=71";
 
 const S = 0.01; // Escala de mundo: 100 px lógicos = 1 unidad Three.js (tablero = 11.2 x 6.8)
 const BOARD_W_3D = BOARD.W * S;
@@ -3679,12 +3679,14 @@ export class BoardRenderer {
       map: shaftTex,
       transparent: true,
       opacity: 0.72,
+      depthTest: false,
       depthWrite: false
     });
     const coreHeadMat = new THREE.MeshBasicMaterial({
       color: 0x67d5fa,
       transparent: true,
       opacity: 0.78,
+      depthTest: false,
       depthWrite: false
     });
 
@@ -3698,11 +3700,11 @@ export class BoardRenderer {
 
     const coreShaft = new THREE.Mesh(shaftGeo, coreShaftMat);
     coreShaft.position.y = 0.016;
-    coreShaft.renderOrder = 3;
+    coreShaft.renderOrder = 10;
 
     const coreHead = new THREE.Mesh(headGeo, coreHeadMat);
     coreHead.position.y = 0.0165;
-    coreHead.renderOrder = 3;
+    coreHead.renderOrder = 10;
 
     group.add(shadowShaft, shadowHead, coreShaft, coreHead);
     group.visible = false;
@@ -5021,34 +5023,22 @@ export class BoardRenderer {
   _updateAimGuide(aim, mode, timeSec = 0) {
     if (this.aimArrowPrimary) this.aimArrowPrimary.group.visible = false;
     if (this.aimArrowBounce) this.aimArrowBounce.group.visible = false;
-    this.aimHitRing.visible = false;
+    if (this.aimHitRing) this.aimHitRing.visible = false;
 
     if (!aim || !aim.active || aim.power < 0.03 || mode === "none") return;
 
-    // Usamos el raycast físico exacto en modo "full" para respetar choques con clavos e hilos
-    // sin modificar physics.js, manteniendo el largo de proyección actual.
-    const rayPower = Math.max(0.6, aim.power);
-    const pred = this.world.predictAimPath(aim.angle, rayPower, "full");
-    if (!pred || !pred.segments || pred.segments.length === 0) return;
-
-    // Celeste luminoso limpio (#67D5FA) para el jugador local; coral suave para rival online
+    // Proyección libre sin detección ni recorte por colisiones: pasa visualmente por encima de los clavos
+    // a su longitud completa según la fuerza actual del disparo.
     const coreColor = aim.isOpponent ? 0xff8478 : 0x67d5fa;
     const guideAlphaMult = aim.alpha !== undefined ? Math.max(0, Math.min(1, aim.alpha)) : 1;
 
-    const first = pred.segments[0];
-    const p1 = physicsToVisual(first.x1, first.y1, this.flipPerspective);
-    const p2 = physicsToVisual(first.x2, first.y2, this.flipPerspective);
-    const wx1 = toWorldX(p1.x);
-    const wz1 = toWorldZ(p1.y);
-    const wx2 = toWorldX(p2.x);
-    const wz2 = toWorldZ(p2.y);
+    const ballVis = physicsToVisual(this.world.ball.x, this.world.ball.y, this.flipPerspective);
+    const wx1 = toWorldX(ballVis.x);
+    const wz1 = toWorldZ(ballVis.y);
+    const visAngle = physicsAngleToVisual(aim.angle, this.flipPerspective);
 
-    const segDist = Math.hypot(wx2 - wx1, wz2 - wz1);
-    const visAngle = Math.atan2(wz2 - wz1, wx2 - wx1);
-
-    // Mismo largo de proyección actual: 1.75 -> 3.90 u en modo Corta; completo en modo Completa
-    const maxLenShort = 1.75 + aim.power * 2.15;
-    const desiredTotalDist = mode === "full" ? segDist : Math.min(segDist, maxLenShort);
+    const desiredTotalDist =
+      mode === "full" ? 2.45 + aim.power * 3.15 : 1.75 + aim.power * 2.15;
     const startOffset = BALL_R + 0.04;
     const visibleLen = desiredTotalDist - startOffset;
 
@@ -5056,29 +5046,6 @@ export class BoardRenderer {
       const sx = wx1 + Math.cos(visAngle) * startOffset;
       const sz = wz1 + Math.sin(visAngle) * startOffset;
       this._placeAimArrow(this.aimArrowPrimary, sx, sz, visAngle, visibleLen, coreColor, guideAlphaMult, timeSec, false);
-    }
-
-    if (mode === "full") {
-      if (pred.segments.length > 1) {
-        const bSeg = pred.segments[1];
-        const bp1 = physicsToVisual(bSeg.x1, bSeg.y1, this.flipPerspective);
-        const bp2 = physicsToVisual(bSeg.x2, bSeg.y2, this.flipPerspective);
-        const bwx1 = toWorldX(bp1.x);
-        const bwz1 = toWorldZ(bp1.y);
-        const bwx2 = toWorldX(bp2.x);
-        const bwz2 = toWorldZ(bp2.y);
-        const bDist = Math.hypot(bwx2 - bwx1, bwz2 - bwz1);
-        const bAngle = Math.atan2(bwz2 - bwz1, bwx2 - bwx1);
-        this._placeAimArrow(this.aimArrowBounce, bwx1, bwz1, bAngle, bDist, coreColor, guideAlphaMult, timeSec, true);
-      }
-
-      if (pred.hitPoint) {
-        const hvp = physicsToVisual(pred.hitPoint.x, pred.hitPoint.y, this.flipPerspective);
-        this.aimHitRing.visible = true;
-        this.aimHitRing.position.set(toWorldX(hvp.x), 0.017, toWorldZ(hvp.y));
-        this.aimHitRing.material.color.setHex(coreColor);
-        this.aimHitRing.material.opacity = 0.74 * guideAlphaMult;
-      }
     }
   }
 
