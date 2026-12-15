@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,800;9..144,900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=67" />
+  <link rel="stylesheet" href="./styles.css?v=68" />
   <script type="importmap">
     {
       "imports": {
@@ -100,15 +100,6 @@
       <!-- Contenedor del tablero en Canvas -->
       <main id="canvas-stage" class="canvas-stage">
         <canvas id="game-canvas"></canvas>
-
-        <!-- Marco decorativo artesanal de la lupa flotante 2.5x real sobre el tablero -->
-        <div id="aim-loupe-frame" class="aim-loupe-frame hidden" aria-hidden="true">
-          <div class="aim-loupe-frame__lens">
-            <canvas id="aim-loupe-canvas" class="aim-loupe-canvas"></canvas>
-            <span class="aim-loupe-frame__glint"></span>
-          </div>
-          <span class="aim-loupe-frame__badge">2.5x</span>
-        </div>
 
         <!-- Transición breve hacia la repetición -->
         <div id="replay-flash" class="replay-flash hidden" aria-hidden="true"></div>
@@ -250,7 +241,7 @@
           ⚽ ¡Jugar Contra la Máquina!
         </button>
       </div>
-      <span class="version-tag" aria-label="Versión del juego">v67</span>
+      <span class="version-tag" aria-label="Versión del juego">v68</span>
     </section>
 
     <!-- ==================== OVERLAY DE CONEXIÓN DIRECTA (?sala=CODIGO) ==================== -->
@@ -341,13 +332,6 @@
               <button type="button" class="seg-btn is-active" data-value="short">Corta</button>
               <button type="button" class="seg-btn" data-value="none">Realista</button>
             </div>
-          </div>
-
-          <div class="setting-block setting-block--row">
-            <label class="setting-label">Lupa al apuntar</label>
-            <button type="button" id="btn-settings-loupe" class="wood-btn wood-btn--neutral wood-btn--sm is-active-toggle" aria-pressed="true">
-              Activada 🔍
-            </button>
           </div>
 
           <div class="setting-block setting-block--row">
@@ -458,6 +442,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=67"></script>
+  <script type="module" src="./js/main.js?v=68"></script>
 </body>
 </html>

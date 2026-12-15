@@ -154,6 +154,12 @@ export class BoardRenderer {
     this.camFocusOffset = 0;
     this.targetFocusOffset = 0;
 
+    // Estado de zoom dinámico suave al apuntar (1.0x -> 1.4x) y desplazamiento de encuadre
+    this.aimZoomProgress = 0;
+    this.aimPanX = 0;
+    this.aimPanZ = 0;
+    this._lastAppliedZoom = 1;
+
     // Raycaster y plano de la cancha (y = 0)
     this.raycaster = new THREE.Raycaster();
     this.boardPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -199,7 +205,6 @@ export class BoardRenderer {
     this._buildBall();
     this._buildPaddle();
     this._buildAimVisuals();
-    this._buildLoupeResources();
     this._buildEffectPools();
   }
 
@@ -225,6 +230,9 @@ export class BoardRenderer {
 
     this.camera = new THREE.PerspectiveCamera(35, 1.5, 0.2, 80);
     this.scene.add(this.camera);
+
+    // Cámara base de referencia (sin zoom ni pan) para desacoplar el raycasting del apuntado
+    this.baseCamera = new THREE.PerspectiveCamera(35, 1.5, 0.2, 80);
 
     // Entorno fotorrealista oficial RoomEnvironment para reflejos metálicos y de vidrio reales
     const pmrem = new THREE.PMREMGenerator(this.renderer);
@@ -3665,168 +3673,6 @@ export class BoardRenderer {
     this.scene.add(this.kickoffCueGroup);
   }
 
-  _buildLoupeResources() {
-    // Lupa real 2.5x sobre el canvas principal ya renderizado (copia directa GPU vía drawImage, cero readPixels)
-    this.loupeFrameEl = typeof document !== "undefined" ? document.getElementById("aim-loupe-frame") : null;
-    this.loupeCanvasEl = typeof document !== "undefined" ? document.getElementById("aim-loupe-canvas") : null;
-    this.loupeCtx = this.loupeCanvasEl ? this.loupeCanvasEl.getContext("2d", { alpha: false }) : null;
-    this._loupeVisible = false;
-    this._loupeLastDiameter = 0;
-    this._loupeLastPixelSize = 0;
-    this._loupeZoom = 2.5;
-  }
-
-  _updateLoupeFrame(visible, lx = 0, ly = 0, diameter = 0) {
-    const el = this.loupeFrameEl;
-    if (!el) return;
-
-    if (!visible) {
-      if (this._loupeVisible) {
-        this._loupeVisible = false;
-        el.classList.remove("is-visible");
-        el.classList.add("hidden");
-      }
-      return;
-    }
-
-    if (this._loupeLastDiameter !== diameter) {
-      this._loupeLastDiameter = diameter;
-      el.style.width = `${diameter}px`;
-      el.style.height = `${diameter}px`;
-    }
-
-    const r = diameter * 0.5;
-    el.style.transform = `translate3d(${(lx - r).toFixed(1)}px, ${(ly - r).toFixed(1)}px, 0)`;
-
-    if (!this._loupeVisible) {
-      this._loupeVisible = true;
-      el.classList.remove("hidden");
-      // Forzar frame limpio para activar la transición corta de entrada (~100 ms)
-      void el.offsetWidth;
-      el.classList.add("is-visible");
-    }
-  }
-
-  _computeLoupeLayout(ballWorldX, ballWorldZ, aim) {
-    const rect = this.canvas.getBoundingClientRect();
-    const cssW = rect.width || this.canvas.clientWidth || this.stageW;
-    const cssH = rect.height || this.canvas.clientHeight || this.stageH;
-    const vh = (typeof window !== "undefined" && window.innerHeight) || cssH;
-
-    // ~35% más grande en escritorio (~212px) y dimensionada en móvil para caber limpia encima de la pelota (~130px–152px)
-    const isCompact = cssH < 440;
-    const maxAboveCenter = Math.max(124, Math.floor(cssH * 0.375));
-    const diameter = Math.round(Math.max(128, Math.min(212, Math.min(vh * 0.38, maxAboveCenter))));
-    const radius = diameter * 0.5;
-
-    // Proyectar centro exacto de la pelota con la cámara principal recién renderizada
-    this._projVec.set(ballWorldX, BALL_R, ballWorldZ).project(this.camera);
-    const u = this._projVec.x * 0.5 + 0.5;
-    const v = -this._projVec.y * 0.5 + 0.5;
-    const bx = u * cssW;
-    const by = v * cssH;
-
-    // Márgenes seguros dentro de #canvas-stage (el HUD ya ocupa rect.top por encima del canvas)
-    const topHudGap = rect.top >= 40 ? (isCompact ? 2 : 8) : Math.max(12, 72 - rect.top);
-    const edgeMargin = 10;
-    const minX = radius + edgeMargin;
-    const maxX = Math.max(minX, cssW - radius - edgeMargin);
-    const minY = radius + topHudGap;
-    const maxY = Math.max(minY, cssH - radius - 12);
-
-    // Posición preferida: justo encima de la pelota sin taparla
-    const verticalGap = isCompact ? 12 : 30;
-    const offsetDist = radius + verticalGap;
-    let lx = bx;
-    let ly = by - offsetDist;
-
-    // Si arriba toca el tope pero aún queda libre sobre la pelota (sin tapar su radio visual), fijar en minY;
-    // solo pasar debajo cuando la pelota esté realmente en la zona superior.
-    if (ly < minY) {
-      const minClearAboveBall = minY + radius + (isCompact ? 8 : 14);
-      if (by >= minClearAboveBall) {
-        ly = minY;
-      } else {
-        const belowY = by + offsetDist;
-        if (belowY <= maxY) {
-          lx = bx;
-          ly = belowY;
-        } else {
-          const hasPtr = aim && Number.isFinite(aim.pointerClientX) && Number.isFinite(aim.pointerClientY);
-          const px = hasPtr ? aim.pointerClientX - rect.left : bx;
-          const sideSign = px >= bx ? -1 : 1;
-          const sideX = bx + sideSign * (radius + 36);
-          if (sideX >= minX && sideX <= maxX) {
-            lx = sideX;
-            ly = Math.max(minY, Math.min(maxY, by));
-          } else {
-            lx = bx;
-            ly = Math.max(minY, Math.min(maxY, belowY));
-          }
-        }
-      }
-    }
-
-    lx = Math.max(minX, Math.min(maxX, lx));
-    ly = Math.max(minY, Math.min(maxY, ly));
-
-    return { cssW, cssH, u, v, bx, by, lx, ly, diameter, radius };
-  }
-
-  _drawLoupeFromMainCanvas(layout) {
-    const loupeCanvas = this.loupeCanvasEl;
-    const ctx = this.loupeCtx;
-    if (!loupeCanvas || !ctx) return;
-
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    // El área visible interior del marco resta el borde doble (3px oscuro + 3px crema = 6px por lado)
-    const innerCssDiameter = Math.max(40, layout.diameter - 12);
-    const destSize = Math.max(64, Math.round(innerCssDiameter * dpr));
-
-    if (this._loupeLastPixelSize !== destSize) {
-      this._loupeLastPixelSize = destSize;
-      loupeCanvas.width = destSize;
-      loupeCanvas.height = destSize;
-    }
-
-    const bufW = this.canvas.width;
-    const bufH = this.canvas.height;
-    if (!bufW || !bufH) return;
-
-    // Centro exacto de la pelota en píxeles reales del buffer del canvas principal
-    const ballBufX = layout.u * bufW;
-    const ballBufY = layout.v * bufH;
-
-    // Escala real de ampliación 2.5x: para un diámetro interior D en CSS, capturamos D / 2.5 centrado en la pelota
-    const scaleX = bufW / layout.cssW;
-    const scaleY = bufH / layout.cssH;
-    const sWidth = (innerCssDiameter / this._loupeZoom) * scaleX;
-    const sHeight = (innerCssDiameter / this._loupeZoom) * scaleY;
-    const sx = ballBufX - sWidth * 0.5;
-    const sy = ballBufY - sHeight * 0.5;
-
-    ctx.fillStyle = "#1c140e";
-    ctx.fillRect(0, 0, destSize, destSize);
-
-    // Recorte seguro dentro de [0, bufW] x [0, bufH] (evita bugs de Safari/iOS con coordenadas negativas)
-    const srcLeft = Math.max(0, sx);
-    const srcTop = Math.max(0, sy);
-    const srcRight = Math.min(bufW, sx + sWidth);
-    const srcBottom = Math.min(bufH, sy + sHeight);
-    const clampedW = srcRight - srcLeft;
-    const clampedH = srcBottom - srcTop;
-    if (clampedW <= 0 || clampedH <= 0) return;
-
-    const dx = ((srcLeft - sx) / sWidth) * destSize;
-    const dy = ((srcTop - sy) / sHeight) * destSize;
-    const dw = (clampedW / sWidth) * destSize;
-    const dh = (clampedH / sHeight) * destSize;
-
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(this.canvas, srcLeft, srcTop, clampedW, clampedH, dx, dy, dw, dh);
-  }
-
   _buildEffectPools() {
     this.effectsGroup = new THREE.Group();
     this.scene.add(this.effectsGroup);
@@ -4134,6 +3980,11 @@ export class BoardRenderer {
     this.camera.aspect = this.stageW / this.stageH;
     this.camera.updateProjectionMatrix();
 
+    this.baseCamera.fov = this.camera.fov;
+    this.baseCamera.aspect = this.camera.aspect;
+    this.baseCamera.zoom = 1;
+    this.baseCamera.updateProjectionMatrix();
+
     this._updateLightForOrientation();
     this._computeTargetCamera(true);
     if (this.fieldType === "parquet") {
@@ -4175,7 +4026,9 @@ export class BoardRenderer {
       new THREE.Vector3(hw, POST_HEIGHT + 0.04, hh)
     ];
 
-    const testCam = this.camera.clone();
+    const testCam = this.baseCamera.clone();
+    testCam.zoom = 1;
+    testCam.updateProjectionMatrix();
     testCam.up.set(upX, 0, upZ);
 
     const measureBounds = (dist, focusOff) => {
@@ -4248,12 +4101,89 @@ export class BoardRenderer {
     }
   }
 
+  getAimZoomProgress() {
+    return this.aimZoomProgress;
+  }
+
+  resetAimZoom() {
+    this.aimZoomProgress = 0;
+    this.aimPanX = 0;
+    this.aimPanZ = 0;
+    if (this._lastAppliedZoom !== 1) {
+      this.camera.zoom = 1;
+      this.camera.updateProjectionMatrix();
+      this._lastAppliedZoom = 1;
+    }
+  }
+
+  /**
+   * Actualiza de forma suave e independiente de los FPS el zoom dinámico al apuntar (1.4x)
+   * y el desplazamiento de encuadre hacia la pelota con sesgo hacia la dirección de ataque.
+   */
+  updateAimCamera(dt, target) {
+    const active = Boolean(target && target.active);
+    if (active) {
+      const ballVis = physicsToVisual(target.ballX, target.ballY, this.flipPerspective);
+      const attackSignX = target.attackSignX === -1 ? -1 : 1;
+      const forwardBias = 0.95; // ~0.8–1.1 unidades hacia adelante en dirección de ataque
+
+      // Límites seguros para zoom 1.4x: nunca muestra vacío fuera del marco de madera
+      const maxPanX = 1.65;
+      const maxPanZ = 1.02;
+      const desiredPanX = THREE.MathUtils.clamp(toWorldX(ballVis.x) + attackSignX * forwardBias, -maxPanX, maxPanX);
+      const desiredPanZ = THREE.MathUtils.clamp(toWorldZ(ballVis.y), -maxPanZ, maxPanZ);
+
+      const zoomInLerp = 1 - Math.exp(-7.5 * dt);
+      if (this.aimZoomProgress < 0.01) {
+        // Al iniciar desde vista completa, fijar dirección del encuadre directo a la pelota actual
+        this.aimPanX = desiredPanX;
+        this.aimPanZ = desiredPanZ;
+      } else {
+        this.aimPanX = THREE.MathUtils.lerp(this.aimPanX, desiredPanX, zoomInLerp);
+        this.aimPanZ = THREE.MathUtils.lerp(this.aimPanZ, desiredPanZ, zoomInLerp);
+      }
+      this.aimZoomProgress = THREE.MathUtils.lerp(this.aimZoomProgress, 1, zoomInLerp);
+      if (this.aimZoomProgress > 0.9995) this.aimZoomProgress = 1;
+    } else if (this.aimZoomProgress > 0) {
+      // Recuperación más ágil (~speed 11) al soltar el tiro para no perderse ningún rebote
+      const zoomOutLerp = 1 - Math.exp(-11 * dt);
+      this.aimZoomProgress = THREE.MathUtils.lerp(this.aimZoomProgress, 0, zoomOutLerp);
+      if (this.aimZoomProgress < 0.001) {
+        this.aimZoomProgress = 0;
+        this.aimPanX = 0;
+        this.aimPanZ = 0;
+      }
+    }
+  }
+
   _applyCameraPose(shakeX, shakeZ) {
     const { backX, backZ, upX, upZ } = this._cameraBasisForOrientation();
     const cosE = Math.cos(this.camElevation);
     const sinE = Math.sin(this.camElevation);
-    const tx = backX * this.camFocusOffset + shakeX;
-    const tz = backZ * this.camFocusOffset + shakeZ;
+    const baseTx = backX * this.camFocusOffset;
+    const baseTz = backZ * this.camFocusOffset;
+
+    // 1. Mantener la cámara base fija (zoom = 1, sin pan ni vibración) para raycasting estable al apuntar
+    this.baseCamera.up.set(upX, 0, upZ);
+    this.baseCamera.position.set(
+      baseTx + backX * this.camDist * cosE,
+      this.camDist * sinE,
+      baseTz + backZ * this.camDist * cosE
+    );
+    this.baseCamera.lookAt(baseTx, 0, baseTz);
+    this.baseCamera.updateMatrixWorld();
+
+    // 2. Aplicar zoom dinámico suave (1.0x -> 1.4x) y desplazamiento proporcional en 3D y 2D
+    const zp = this.aimZoomProgress > 0.001 ? this.aimZoomProgress : 0;
+    const targetZoom = zp > 0 ? 1 + 0.4 * zp : 1;
+    if (Math.abs(targetZoom - this._lastAppliedZoom) > 1e-5) {
+      this.camera.zoom = targetZoom;
+      this.camera.updateProjectionMatrix();
+      this._lastAppliedZoom = targetZoom;
+    }
+
+    const tx = baseTx + this.aimPanX * zp + shakeX;
+    const tz = baseTz + this.aimPanZ * zp + shakeZ;
 
     this.camera.up.set(upX, 0, upZ);
     this.camera.position.set(
@@ -4267,22 +4197,34 @@ export class BoardRenderer {
 
   /* ==================== RAYCASTING EXACTO (MOUSE / TOUCH -> VISUAL / FÍSICA) ==================== */
 
-  /**
-   * Proyecta un evento de puntero en pantalla sobre el plano de la cancha (y = 0)
-   * y devuelve coordenadas en espacio VISUAL del tablero.
-   */
-  clientToVisual(clientX, clientY) {
+  _clientToVisualWithCamera(clientX, clientY, cam) {
     const rect = this.canvas.getBoundingClientRect();
     const u = (clientX - rect.left) / (rect.width || 1);
     const v = (clientY - rect.top) / (rect.height || 1);
 
     this._ndc.set(u * 2 - 1, -(v * 2 - 1));
-    this.raycaster.setFromCamera(this._ndc, this.camera);
+    this.raycaster.setFromCamera(this._ndc, cam);
     const hit = this.raycaster.ray.intersectPlane(this.boardPlane, this._hitPoint);
     if (!hit) {
       return { x: BOARD.CENTER_X, y: BOARD.CENTER_Y };
     }
     return worldToVisual(this._hitPoint.x, this._hitPoint.z);
+  }
+
+  /**
+   * Proyecta un evento de puntero en pantalla sobre el plano de la cancha (y = 0)
+   * usando la cámara activa actual.
+   */
+  clientToVisual(clientX, clientY) {
+    return this._clientToVisualWithCamera(clientX, clientY, this.camera);
+  }
+
+  /**
+   * Proyecta un evento de puntero usando la cámara base sin zoom ni pan,
+   * garantizando que el vector de arrastre responda 100% al dedo y nunca derive por el zoom.
+   */
+  clientToVisualBase(clientX, clientY) {
+    return this._clientToVisualWithCamera(clientX, clientY, this.baseCamera);
   }
 
   /**
@@ -4648,6 +4590,9 @@ export class BoardRenderer {
     }
 
     const snap = state.replaySnapshot || null;
+    if (snap && this.aimZoomProgress > 0) {
+      this.resetAimZoom();
+    }
 
     // 1. Cámara con micro-vibración en gol o impacto potente (breve y amortiguada)
     let shakeX = 0;
@@ -4804,24 +4749,6 @@ export class BoardRenderer {
 
     // 8. Renderizar escena WebGL principal
     this.renderer.render(this.scene, this.camera);
-
-    // 9. Lupa circular real 2.5x copiando directamente los píxeles 3D recién renderizados del canvas principal
-    const showLoupe = Boolean(
-      !snap &&
-        state.showAimLoupe &&
-        state.aim &&
-        state.aim.active &&
-        state.aim.isLocal !== false &&
-        this.loupeCtx
-    );
-
-    if (showLoupe) {
-      const layout = this._computeLoupeLayout(ballWorldX, ballWorldZ, state.aim);
-      this._drawLoupeFromMainCanvas(layout);
-      this._updateLoupeFrame(true, layout.lx, layout.ly, layout.diameter);
-    } else {
-      this._updateLoupeFrame(false);
-    }
   }
 
   _updateAimGuide(aim, mode) {

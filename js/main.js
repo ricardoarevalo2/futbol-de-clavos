@@ -19,7 +19,7 @@ import {
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=67";
+} from "./renderer.js?v=68";
 import { SoundEngine } from "./audio.js?v=26";
 import { HumanAI } from "./ai.js?v=16";
 import { OnlineMultiplayer } from "./multiplayer.js?v=64";
@@ -46,7 +46,6 @@ const DEFAULT_PREFS = {
   fieldType: "classic", // 'classic' | 'dirt' | 'concrete' | 'parquet' | 'turf'
   marbleStyle: "classic-soccer", // 'classic-soccer' | 'cat-eye' | 'chrome-steel' | 'glass-blue'
   aimGuide: "short", // 'full' | 'short' | 'none'
-  aimLoupe: true, // Lupa circular flotante al apuntar
   viewMode: "3d" // '3d' | '2d'
 };
 
@@ -169,7 +168,6 @@ class GameApp {
       settingRulesBlock: document.getElementById("setting-rules-block"),
       settingFormationBlock: document.getElementById("setting-formation-block"),
       settingFieldBlock: document.getElementById("setting-field-block"),
-      btnSettingsLoupe: document.getElementById("btn-settings-loupe"),
       btnSettingsMute: document.getElementById("btn-settings-mute"),
       btnSettingsMusic: document.getElementById("btn-settings-music"),
       btnRestartMatch: document.getElementById("btn-restart-match"),
@@ -220,8 +218,6 @@ class GameApp {
       pointerId: null,
       anchorVisX: BOARD.CENTER_X,
       anchorVisY: BOARD.CENTER_Y,
-      pointerClientX: null,
-      pointerClientY: null,
       angle: 0,
       power: 0
     };
@@ -314,7 +310,6 @@ class GameApp {
     this._bindUI();
     this._bindCanvasInput();
     this._syncMenuUIFromPrefs();
-    this._syncLoupeUI();
     this._syncMuteUI();
     this._syncMusicUI();
     this._syncViewModeUI();
@@ -535,15 +530,6 @@ class GameApp {
     // Botón discreto de pantalla completa (solo en navegadores con soporte Fullscreen API)
     this._initFullscreenControl();
 
-    // Interruptor de Lupa al apuntar (guardado en localStorage)
-    if (this.el.btnSettingsLoupe) {
-      this.el.btnSettingsLoupe.addEventListener("click", () => {
-        this.prefs.aimLoupe = !this.prefs.aimLoupe;
-        savePrefs(this.prefs);
-        this._syncLoupeUI();
-      });
-    }
-
     // Audio mute de efectos (en HUD y en modal Ajustes)
     const toggleMute = () => {
       this.audio.toggleMute();
@@ -759,15 +745,6 @@ class GameApp {
       }
     } else if (setting === "marbleStyle" && this.phase === "menu") {
       this._requestMenuRender();
-    }
-  }
-
-  _syncLoupeUI() {
-    const enabled = this.prefs.aimLoupe !== false;
-    if (this.el.btnSettingsLoupe) {
-      this.el.btnSettingsLoupe.textContent = enabled ? "Activada 🔍" : "Desactivada";
-      this.el.btnSettingsLoupe.setAttribute("aria-pressed", String(enabled));
-      this.el.btnSettingsLoupe.classList.toggle("is-active-toggle", enabled);
     }
   }
 
@@ -1301,6 +1278,7 @@ class GameApp {
 
     this.phase = "ready";
     this.lastFrameTs = 0;
+    this.renderer.resetAimZoom();
     this._resizeBoard();
     this._updateHUD();
     this._ensureLoopRunning();
@@ -1313,6 +1291,7 @@ class GameApp {
     this.audio.stopRollingSound(true);
     this.audio.stopGoalCelebration(0.15);
     this.renderer.clearEffects();
+    this.renderer.resetAimZoom();
     if (this.mode === "online") {
       this.multiplayer.leaveRoom();
       this._clearRoomQueryParam();
@@ -1399,17 +1378,18 @@ class GameApp {
           this.ballReconcile.active = false;
         }
 
-        // Resortera (slingshot) global: permite tocar y arrastrar desde cualquier punto libre de la cancha.
-        // Si toca cerca de la polca, ancla en la polca; si toca lejos, ancla en el punto del dedo.
+        // Resortera (slingshot) global desacoplada del zoom: raycasting siempre contra la cámara base
+        // para que el acercamiento dinámico 1.4x nunca desplace ni haga "resbalar" el ángulo ni la potencia.
         const isPlayer2 = this._isFlipped();
-        const visTouch = this.renderer.clientToVisual(e.clientX, e.clientY);
-        const physTouch = visualToPhysics(visTouch.x, visTouch.y, isPlayer2);
+        const visTouchBase = this.renderer.clientToVisualBase(e.clientX, e.clientY);
+        const visTouchActive = this.renderer.clientToVisual(e.clientX, e.clientY);
+        const physTouch = visualToPhysics(visTouchActive.x, visTouchActive.y, isPlayer2);
         const physDist = Math.hypot(physTouch.x - this.world.ball.x, physTouch.y - this.world.ball.y);
         const screenDist = this.renderer.screenDistToBall(e.clientX, e.clientY, this.world.ball);
         const visBall = physicsToVisual(this.world.ball.x, this.world.ball.y, isPlayer2);
 
         const nearBall = physDist <= 64 || screenDist <= 46;
-        const anchorVis = nearBall ? visBall : visTouch;
+        const anchorVis = nearBall && this.renderer.getAimZoomProgress() < 0.08 ? visBall : visTouchBase;
 
         e.preventDefault();
         this.aim.active = true;
@@ -1475,11 +1455,9 @@ class GameApp {
   }
 
   _updateAimFromPointer(clientX, clientY) {
-    this.aim.pointerClientX = clientX;
-    this.aim.pointerClientY = clientY;
     const isPlayer2 = this._isFlipped();
-    // Calcular el arrastre en espacio visual respecto al ancla (polca o toque inicial en resortera global)
-    const visPtr = this.renderer.clientToVisual(clientX, clientY);
+    // Calcular el arrastre usando la cámara base sin zoom ni pan (cero deriva mientras la cámara se acerca)
+    const visPtr = this.renderer.clientToVisualBase(clientX, clientY);
     const visDx = this.aim.anchorVisX - visPtr.x;
     const visDy = this.aim.anchorVisY - visPtr.y;
     const dist = Math.hypot(visDx, visDy);
@@ -1523,8 +1501,6 @@ class GameApp {
     }
     this.aim.active = false;
     this.aim.pointerId = null;
-    this.aim.pointerClientX = null;
-    this.aim.pointerClientY = null;
     this.aim.power = 0;
     this._sentActiveAim = false;
     this.el.canvas.classList.remove("is-aiming");
@@ -1635,6 +1611,21 @@ class GameApp {
   _update(dt) {
     // En la repetición, escalar partículas y confeti 3D al mismo factor de cámara lenta (~0.34x)
     this.renderer.updateParticles(dt, this.phase === "replay" ? REPLAY_SPEED : 1);
+
+    // Zoom dinámico suave (1.4x) solo mientras el jugador local está apuntando
+    const localAimZoomActive =
+      this.phase === "ready" && this.aim.active && this._canLocalPlayerAct();
+    this.renderer.updateAimCamera(
+      dt,
+      localAimZoomActive
+        ? {
+            active: true,
+            ballX: this.world.ball.x,
+            ballY: this.world.ball.y,
+            attackSignX: this.mode === "local" && this.currentTurn === 2 ? -1 : 1
+          }
+        : null
+    );
 
     // Temporizador del modo "Por tiempo" (pausa durante celebración, transición, repetición y fin)
     const isGoalSequence =
@@ -2489,17 +2480,14 @@ class GameApp {
   _getActiveAimForRender() {
     if (this.phase === "menu") return null;
 
-    if (this.aim.active) {
+    if (this.aim.active && this.aim.power >= 0.03) {
       const isLocalRed = this.mode === "local" && this.currentTurn === 2;
       return {
         active: true,
-        isLocal: true,
         angle: this.aim.angle,
         power: this.aim.power,
         isOpponent: isLocalRed,
-        alpha: 1,
-        pointerClientX: this.aim.pointerClientX,
-        pointerClientY: this.aim.pointerClientY
+        alpha: 1
       };
     }
 
@@ -2514,7 +2502,6 @@ class GameApp {
     ) {
       return {
         active: true,
-        isLocal: false,
         angle: this.remoteAim.displayAngle,
         power: this.remoteAim.displayPower,
         isOpponent: true,
@@ -2534,7 +2521,6 @@ class GameApp {
       marbleStyle: this.prefs.marbleStyle,
       aimGuideMode: activeAimGuideMode,
       aim: this._getActiveAimForRender(),
-      showAimLoupe: this.prefs.aimLoupe !== false && this.phase === "ready" && this.aim.active,
       paddle: this.phase === "menu" ? null : this._getActivePaddleState(),
       currentTurn: this.currentTurn,
       showReadyRing: this.phase !== "menu" && this._canLocalPlayerAct(),
