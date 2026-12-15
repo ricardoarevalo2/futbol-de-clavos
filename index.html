@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,800;9..144,900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=64" />
+  <link rel="stylesheet" href="./styles.css?v=65" />
   <script type="importmap">
     {
       "imports": {
@@ -59,6 +59,7 @@
 
           <div class="flip-center">
             <span id="hud-timer" class="flip-meta">5 GOLES</span>
+            <span class="flip-sep" aria-hidden="true">|</span>
             <span id="hud-turn-pill" class="flip-turn">TU TURNO</span>
           </div>
 
@@ -144,8 +145,12 @@
           <img src="./img/logo.png?v=54" alt="Futbolito de Clavos" class="brand-logo" decoding="async" />
         </header>
 
-        <!-- Tarjeta unificada de configuración (madera nogal translúcida) -->
+        <!-- Tarjeta artesanal crema con insignia flotante ámbar-oro -->
         <div class="menu-card">
+          <div class="floating-ribbon floating-ribbon--brand" aria-hidden="true">
+            <span>FUTBOLITO DE CLAVOS</span>
+          </div>
+
           <!-- 3 Modos de Juego -->
           <div class="mode-stack" role="group" aria-label="Modos de juego">
             <button type="button" class="wood-tile is-selected" data-mode="ai">
@@ -155,7 +160,7 @@
               <span class="wood-tile__title">2 Jugadores Local</span>
             </button>
             <button type="button" class="wood-tile" data-mode="online">
-              <span class="wood-tile__title">Jugar con un amigo</span>
+              <span class="wood-tile__title">Jugar Online</span>
             </button>
           </div>
 
@@ -216,26 +221,27 @@
 
             <!-- Partida creada / esperando rival -->
             <div id="online-lobby" class="online-lobby hidden">
+              <span class="lobby-ribbon">SALA ONLINE</span>
               <div class="room-code-plaque">
                 <span class="room-code-label">Código de sala</span>
                 <strong id="lobby-room-code" class="room-code-value">0000</strong>
               </div>
               <p id="lobby-wait-msg" class="lobby-wait-msg">Esperando a tu rival...</p>
               <div class="lobby-share-row">
-                <a id="btn-whatsapp-invite" class="wood-btn wood-btn--primary" href="#" target="_blank" rel="noopener noreferrer">WhatsApp</a>
-                <button type="button" id="btn-copy-link" class="wood-btn wood-btn--neutral">Copiar enlace</button>
+                <a id="btn-whatsapp-invite" class="wood-btn wood-btn--green" href="#" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+                <button type="button" id="btn-copy-link" class="wood-btn wood-btn--cream">Copiar enlace</button>
               </div>
-              <button type="button" id="btn-cancel-room" class="text-link-btn">Cancelar partida</button>
+              <button type="button" id="btn-cancel-room" class="wood-btn wood-btn--cream wood-btn--xs">Salir de la sala</button>
             </div>
           </div>
         </div>
 
-        <!-- Botón principal protagónico fuera y debajo de la tarjeta -->
+        <!-- Botón principal protagónico en verde táctil -->
         <button type="button" id="btn-start-match" class="wood-btn wood-btn--play">
-          Jugar
+          ⚽ ¡Jugar Contra la Máquina!
         </button>
       </div>
-      <span class="version-tag" aria-label="Versión del juego">v64</span>
+      <span class="version-tag" aria-label="Versión del juego">v65</span>
     </section>
 
     <!-- ==================== OVERLAY DE CONEXIÓN DIRECTA (?sala=CODIGO) ==================== -->
@@ -250,11 +256,11 @@
 
     <!-- ==================== MODAL AJUSTES (MENÚ Y EN PARTIDA) ==================== -->
     <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settings-modal-title">
-      <div class="modal-card">
-        <div class="modal-header">
-          <h2 id="settings-modal-title">Ajustes</h2>
-          <button type="button" class="chip-btn chip-btn--icon chip-btn--modal" data-close-modal="settings-modal" aria-label="Cerrar">✕</button>
+      <div class="modal-card modal-card--ribbon">
+        <div class="floating-ribbon" aria-hidden="false">
+          <h2 id="settings-modal-title">AJUSTES</h2>
         </div>
+        <button type="button" class="chip-btn chip-btn--icon chip-btn--modal modal-close-corner" data-close-modal="settings-modal" aria-label="Cerrar">✕</button>
 
         <div class="modal-body">
           <div class="setting-block" id="setting-rules-block">
@@ -341,22 +347,22 @@
               Activada ♪
             </button>
           </div>
+        </div>
 
-          <div class="modal-footer-actions">
-            <button type="button" id="btn-restart-match" class="wood-btn wood-btn--neutral hidden">Reiniciar partido</button>
-            <button type="button" class="wood-btn wood-btn--primary" data-close-modal="settings-modal">Listo</button>
-          </div>
+        <div class="modal-footer-actions">
+          <button type="button" id="btn-restart-match" class="wood-btn wood-btn--cream hidden">Reiniciar partido</button>
+          <button type="button" class="wood-btn wood-btn--green" data-close-modal="settings-modal">Listo</button>
         </div>
       </div>
     </div>
 
     <!-- ==================== MODAL CÓMO JUGAR ==================== -->
     <div id="howto-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="howto-modal-title">
-      <div class="modal-card modal-card--sm">
-        <div class="modal-header">
-          <h2 id="howto-modal-title">Cómo jugar</h2>
-          <button type="button" class="chip-btn chip-btn--icon chip-btn--modal" data-close-modal="howto-modal" aria-label="Cerrar">✕</button>
+      <div class="modal-card modal-card--sm modal-card--ribbon">
+        <div class="floating-ribbon">
+          <h2 id="howto-modal-title">CÓMO JUGAR</h2>
         </div>
+        <button type="button" class="chip-btn chip-btn--icon chip-btn--modal modal-close-corner" data-close-modal="howto-modal" aria-label="Cerrar">✕</button>
         <div class="modal-body howto-list">
           <p><strong>1. Apunta con el palito:</strong> Toca o haz clic en la cancha y arrastra hacia atrás para inclinar y cargar el palito de madera.</p>
           <p><strong>2. Golpea:</strong> Suelta para empujar la pelota. Cuanto más estires hacia atrás, mayor será la potencia del remate.</p>
@@ -367,40 +373,48 @@
       </div>
     </div>
 
-    <!-- ==================== MODAL FIN DE PARTIDO (MINIMALISTA) ==================== -->
-    <div id="summary-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="summary-kicker">
-      <div class="modal-card summary-card">
-        <span id="summary-kicker" class="summary-kicker">FINAL DEL PARTIDO</span>
+    <!-- ==================== MODAL FIN DE PARTIDO (ARTESANAL TÁCTIL) ==================== -->
+    <div id="summary-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="summary-title">
+      <div class="modal-card modal-card--ribbon summary-card">
+        <div class="floating-ribbon">
+          <span id="summary-kicker" class="summary-kicker">FINAL DEL PARTIDO</span>
+        </div>
+
+        <h2 id="summary-title" class="summary-title">¡Victoria del Azul! 🏆</h2>
 
         <div class="summary-scoreboard" aria-live="polite">
           <div id="summary-side-blue" class="summary-side summary-side--blue">
-            <div class="summary-side__info">
-              <span class="summary-side__badge">GANADOR</span>
-              <span class="summary-side__team">AZUL</span>
-              <span id="summary-blue-role" class="summary-side__role">Tú</span>
-            </div>
-            <div class="summary-tile summary-tile--blue">
-              <strong id="summary-score-blue" class="summary-tile__num">0</strong>
+            <span class="summary-side__badge">★ ¡GANADOR! ★</span>
+            <div class="summary-ribbon summary-ribbon--blue">
+              <div class="summary-side__info">
+                <span class="summary-side__team">AZUL</span>
+                <span id="summary-blue-role" class="summary-side__role">Tú</span>
+              </div>
+              <div class="summary-tile summary-tile--blue">
+                <strong id="summary-score-blue" class="summary-tile__num">0</strong>
+              </div>
             </div>
           </div>
 
           <span class="summary-dash" aria-hidden="true">–</span>
 
           <div id="summary-side-red" class="summary-side summary-side--red">
-            <div class="summary-tile summary-tile--red">
-              <strong id="summary-score-red" class="summary-tile__num">0</strong>
-            </div>
-            <div class="summary-side__info">
-              <span class="summary-side__badge">GANADOR</span>
-              <span class="summary-side__team">ROJO</span>
-              <span id="summary-red-role" class="summary-side__role">Máquina</span>
+            <span class="summary-side__badge">★ ¡GANADOR! ★</span>
+            <div class="summary-ribbon summary-ribbon--red">
+              <div class="summary-tile summary-tile--red">
+                <strong id="summary-score-red" class="summary-tile__num">0</strong>
+              </div>
+              <div class="summary-side__info">
+                <span class="summary-side__team">ROJO</span>
+                <span id="summary-red-role" class="summary-side__role">Máquina</span>
+              </div>
             </div>
           </div>
         </div>
 
         <div class="summary-actions">
-          <button type="button" id="btn-rematch" class="wood-btn summary-btn--rematch">Revancha</button>
-          <button type="button" id="btn-summary-menu" class="wood-btn summary-btn--menu">Menú</button>
+          <button type="button" id="btn-rematch" class="wood-btn wood-btn--green summary-btn--rematch">¡Revancha!</button>
+          <button type="button" id="btn-summary-menu" class="wood-btn wood-btn--cream summary-btn--menu">🏠 Menú</button>
         </div>
       </div>
     </div>
@@ -428,6 +442,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=64"></script>
+  <script type="module" src="./js/main.js?v=65"></script>
 </body>
 </html>

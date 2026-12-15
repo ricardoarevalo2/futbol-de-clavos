@@ -173,6 +173,7 @@ class GameApp {
       btnRestartMatch: document.getElementById("btn-restart-match"),
 
       summaryKicker: document.getElementById("summary-kicker"),
+      summaryTitle: document.getElementById("summary-title"),
       summarySideBlue: document.getElementById("summary-side-blue"),
       summarySideRed: document.getElementById("summary-side-red"),
       summaryBlueRole: document.getElementById("summary-blue-role"),
@@ -700,6 +701,11 @@ class GameApp {
     this.el.aiOptions.classList.toggle("hidden", this.prefs.mode !== "ai");
     this.el.onlinePanel.classList.toggle("hidden", this.prefs.mode !== "online");
     this.el.btnStartMatch.classList.toggle("hidden", this.prefs.mode === "online");
+    if (this.prefs.mode === "ai") {
+      this.el.btnStartMatch.textContent = "⚽ ¡Jugar Contra la Máquina!";
+    } else if (this.prefs.mode === "local") {
+      this.el.btnStartMatch.textContent = "⚽ ¡Jugar 2 Jugadores!";
+    }
     this.el.goalLimitGroup.classList.toggle("hidden", this.prefs.matchType !== "goals");
     if (this.el.menuFieldStrip) {
       this.el.menuFieldStrip.classList.remove("hidden");
@@ -746,7 +752,9 @@ class GameApp {
     const muted = this.audio.isMuted();
     this.el.btnSettingsMute.textContent = muted ? "Silenciados 🔇" : "Activados 🔊";
     this.el.btnSettingsMute.setAttribute("aria-pressed", String(muted));
+    this.el.btnSettingsMute.classList.toggle("is-active-toggle", !muted);
     this.el.btnGameMute.setAttribute("aria-pressed", String(muted));
+    this.el.btnGameMute.classList.toggle("is-active-pill", !muted);
     this.el.muteIcon.textContent = muted ? "🔇" : "🔊";
   }
 
@@ -756,10 +764,12 @@ class GameApp {
     if (this.el.btnSettingsMusic) {
       this.el.btnSettingsMusic.textContent = musicMuted ? "Silenciada ♪" : "Activada ♪";
       this.el.btnSettingsMusic.setAttribute("aria-pressed", String(musicMuted));
+      this.el.btnSettingsMusic.classList.toggle("is-active-toggle", !musicMuted);
     }
     for (const btn of [this.el.btnGameMusic, this.el.btnMenuMusic]) {
       if (!btn) continue;
       btn.classList.toggle("is-muted", musicMuted);
+      btn.classList.toggle("is-active-pill", !musicMuted);
       btn.setAttribute("aria-pressed", String(musicMuted));
       btn.title = label;
       btn.setAttribute("aria-label", label);
@@ -2287,6 +2297,15 @@ class GameApp {
     const redWon = this.winner === redP;
 
     this.el.summaryKicker.textContent = this.goldenGoal ? "GOL DE ORO" : "FINAL DEL PARTIDO";
+    if (this.el.summaryTitle) {
+      this.el.summaryTitle.textContent = blueWon
+        ? "¡Victoria del Azul! 🏆"
+        : redWon
+          ? "¡Victoria del Rojo! 🏆"
+          : "¡Empate!";
+      this.el.summaryTitle.classList.toggle("is-blue", blueWon);
+      this.el.summaryTitle.classList.toggle("is-red", redWon);
+    }
     this.el.summaryBlueRole.textContent = roles.blue;
     this.el.summaryRedRole.textContent = roles.red;
     this.el.summaryScoreBlue.textContent = String(this._scoreForPlayer(blueP));
