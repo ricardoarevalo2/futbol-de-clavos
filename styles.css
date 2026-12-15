@@ -810,6 +810,18 @@ body {
   color: var(--cream-muted);
 }
 
+.lobby-share-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  width: 100%;
+}
+
+.lobby-share-row .wood-btn {
+  padding: 10px 10px;
+  font-size: 0.86rem;
+}
+
 .text-link-btn {
   appearance: none;
   border: none;
@@ -2186,9 +2198,13 @@ body {
     font-size: 0.74rem;
   }
 
-  .online-lobby .wood-btn--primary {
-    padding: 8px 12px;
-    font-size: 0.88rem;
+  .lobby-share-row {
+    gap: 6px;
+  }
+
+  .lobby-share-row .wood-btn {
+    padding: 7px 8px;
+    font-size: 0.78rem;
   }
 
   /* Barra superior en partida: 1 sola fila horizontal liviana dentro del safe-area sin recortes */

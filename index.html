@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,800;9..144,900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=63" />
+  <link rel="stylesheet" href="./styles.css?v=64" />
   <script type="importmap">
     {
       "imports": {
@@ -221,9 +221,10 @@
                 <strong id="lobby-room-code" class="room-code-value">0000</strong>
               </div>
               <p id="lobby-wait-msg" class="lobby-wait-msg">Esperando a tu rival...</p>
-              <button type="button" id="btn-invite-friend" class="wood-btn wood-btn--primary wood-btn--full">
-                Invitar
-              </button>
+              <div class="lobby-share-row">
+                <a id="btn-whatsapp-invite" class="wood-btn wood-btn--primary" href="#" target="_blank" rel="noopener noreferrer">WhatsApp</a>
+                <button type="button" id="btn-copy-link" class="wood-btn wood-btn--neutral">Copiar enlace</button>
+              </div>
               <button type="button" id="btn-cancel-room" class="text-link-btn">Cancelar partida</button>
             </div>
           </div>
@@ -234,7 +235,7 @@
           Jugar
         </button>
       </div>
-      <span class="version-tag" aria-label="Versión del juego">v63</span>
+      <span class="version-tag" aria-label="Versión del juego">v64</span>
     </section>
 
     <!-- ==================== OVERLAY DE CONEXIÓN DIRECTA (?sala=CODIGO) ==================== -->
@@ -427,6 +428,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=63"></script>
+  <script type="module" src="./js/main.js?v=64"></script>
 </body>
 </html>

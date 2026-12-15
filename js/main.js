@@ -22,7 +22,7 @@ import {
 } from "./renderer.js?v=60";
 import { SoundEngine } from "./audio.js?v=26";
 import { HumanAI } from "./ai.js?v=16";
-import { OnlineMultiplayer } from "./multiplayer.js?v=63";
+import { OnlineMultiplayer } from "./multiplayer.js?v=64";
 
 const PREFS_KEY = "futbol_clavos_prefs_v4";
 const TIMED_MATCH_SECONDS = 180; // 3 minutos
@@ -123,7 +123,8 @@ class GameApp {
       inputRoomCode: document.getElementById("input-room-code"),
       btnCreateRoom: document.getElementById("btn-create-room"),
       btnJoinRoom: document.getElementById("btn-join-room"),
-      btnInviteFriend: document.getElementById("btn-invite-friend"),
+      btnWhatsappInvite: document.getElementById("btn-whatsapp-invite"),
+      btnCopyLink: document.getElementById("btn-copy-link"),
       btnCancelRoom: document.getElementById("btn-cancel-room"),
       btnStartMatch: document.getElementById("btn-start-match"),
 
@@ -484,39 +485,20 @@ class GameApp {
       }
     });
 
-    this.el.btnInviteFriend.addEventListener("click", async () => {
+    this.el.btnCopyLink.addEventListener("click", async () => {
       this.audio.unlock();
-      const shortCode = this.multiplayer.formatDisplayCode();
       const inviteUrl = this.multiplayer.getShareUrl();
       if (!inviteUrl) return;
-
-      const copyToClipboard = async () => {
-        try {
-          await navigator.clipboard.writeText(inviteUrl);
-          this.el.btnInviteFriend.textContent = "¡Enlace copiado!";
-          if (this._inviteBtnTimer) clearTimeout(this._inviteBtnTimer);
-          this._inviteBtnTimer = setTimeout(() => {
-            this.el.btnInviteFriend.textContent = "Invitar";
-          }, 2000);
-        } catch {
-          window.prompt("Copia este enlace de invitación:", inviteUrl);
-        }
-      };
-
-      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
-        try {
-          await navigator.share({
-            title: "Futbolito de Clavos",
-            text: `Te reto a un partido de Futbolito de Clavos. Código: ${shortCode}`,
-            url: inviteUrl
-          });
-          return;
-        } catch (err) {
-          if (err && err.name === "AbortError") return;
-        }
+      try {
+        await navigator.clipboard.writeText(inviteUrl);
+        this.el.btnCopyLink.textContent = "¡Copiado!";
+        if (this._copyBtnTimer) clearTimeout(this._copyBtnTimer);
+        this._copyBtnTimer = setTimeout(() => {
+          this.el.btnCopyLink.textContent = "Copiar enlace";
+        }, 2000);
+      } catch {
+        window.prompt("Copia este enlace de invitación:", inviteUrl);
       }
-
-      await copyToClipboard();
     });
 
     this.el.btnCancelRoom.addEventListener("click", () => {
@@ -946,7 +928,8 @@ class GameApp {
       const shortCode = this.multiplayer.formatDisplayCode(code);
       this.el.lobbyRoomCode.textContent = shortCode;
       this.el.lobbyWaitMsg.textContent = "Esperando a tu rival...";
-      this.el.btnInviteFriend.textContent = "Invitar";
+      this.el.btnWhatsappInvite.href = this.multiplayer.getWhatsAppInviteUrl(code);
+      this.el.btnCopyLink.textContent = "Copiar enlace";
 
       const url = new URL(window.location.href);
       url.searchParams.set("sala", shortCode);
