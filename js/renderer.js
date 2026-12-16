@@ -31,7 +31,7 @@ const STICK_WIDTH = 0.125;
 const STICK_THICK = 0.017;
 const STICK_BASE_Y = 0.024;
 const BALL_R = BOARD.BALL_RADIUS * S;
-const BALL_VIS_R = BALL_R * 1.18; // Malla visual ~18% más grande ("chunky") conservando intacto el radio físico
+const BALL_VIS_R = BALL_R * 1.39; // Malla visual extra "chunky" (+18% sobre v79) conservando intacto el radio físico
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -4777,14 +4777,14 @@ export class BoardRenderer {
     this.scene.add(this.ballMesh);
     this.currentMarbleStyle = "classic-soccer";
 
-    // Sombra de contacto circular bien definida bajo la pelota en TODAS las canchas para máxima separación del piso
-    const contactGeo = new THREE.PlaneGeometry(BALL_VIS_R * 2.45, BALL_VIS_R * 2.45);
+    // Sombra de contacto circular natural bajo la pelota en TODAS las canchas para máxima separación del piso
+    const contactGeo = new THREE.PlaneGeometry(BALL_VIS_R * 2.4, BALL_VIS_R * 2.4);
     contactGeo.rotateX(-Math.PI / 2);
     const contactMat = new THREE.MeshBasicMaterial({
       map: this.texSoftBallShadow,
       color: 0xffffff,
       transparent: true,
-      opacity: 0.82,
+      opacity: 0.76,
       depthWrite: false
     });
     this.ballContactShadowMesh = new THREE.Mesh(contactGeo, contactMat);
@@ -4960,7 +4960,38 @@ export class BoardRenderer {
     return tex;
   }
 
-  _createAimArrowRig(baseShaftGeo, baseHeadGeo, shaftTex, shadowTex) {
+  _createAimOutlineTexture() {
+    // Borde suave y armónico con fade-in progresivo en el nacimiento junto a la pelota (sin corte negro duro)
+    const c = document.createElement("canvas");
+    c.width = 128;
+    c.height = 32;
+    const ctx = c.getContext("2d");
+
+    const vGrad = ctx.createLinearGradient(0, 0, 0, 32);
+    vGrad.addColorStop(0.0, "rgba(255,255,255,0.0)");
+    vGrad.addColorStop(0.14, "rgba(255,255,255,0.82)");
+    vGrad.addColorStop(0.5, "rgba(255,255,255,1.0)");
+    vGrad.addColorStop(0.86, "rgba(255,255,255,0.82)");
+    vGrad.addColorStop(1.0, "rgba(255,255,255,0.0)");
+    ctx.fillStyle = vGrad;
+    ctx.fillRect(0, 0, 128, 32);
+
+    ctx.globalCompositeOperation = "destination-in";
+    const hGrad = ctx.createLinearGradient(0, 0, 128, 0);
+    hGrad.addColorStop(0.0, "rgba(255,255,255,0.0)");
+    hGrad.addColorStop(0.26, "rgba(255,255,255,0.95)");
+    hGrad.addColorStop(1.0, "rgba(255,255,255,1.0)");
+    ctx.fillStyle = hGrad;
+    ctx.fillRect(0, 0, 128, 32);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.ClampToEdgeWrapping;
+    tex.wrapT = THREE.ClampToEdgeWrapping;
+    return tex;
+  }
+
+  _createAimArrowRig(baseShaftGeo, baseHeadGeo, shaftTex, shadowTex, outlineTex) {
     const group = new THREE.Group();
 
     // Geometrías con atributo `color` pre-alocado (1 sola vez) para degradado longitudinal real sin allocaciones
@@ -4980,32 +5011,33 @@ export class BoardRenderer {
       color: 0x0a131c,
       map: shadowTex,
       transparent: true,
-      opacity: 0.28,
+      opacity: 0.24,
       depthWrite: false
     });
     const shadowHeadMat = new THREE.MeshBasicMaterial({
       color: 0x0a131c,
       transparent: true,
-      opacity: 0.26,
+      opacity: 0.22,
       depthWrite: false
     });
     const outlineShaftMat = new THREE.MeshBasicMaterial({
-      color: 0x09111d,
+      color: 0x0b1628,
+      map: outlineTex,
       transparent: true,
-      opacity: 0.88,
+      opacity: 0.56,
       depthTest: false,
       depthWrite: false
     });
     const outlineHeadMat = new THREE.MeshBasicMaterial({
-      color: 0x09111d,
+      color: 0x0b1628,
       transparent: true,
-      opacity: 0.9,
+      opacity: 0.58,
       depthTest: false,
       depthWrite: false
     });
     const glowShaftMat = new THREE.MeshBasicMaterial({
       color: 0xff5a36,
-      map: shadowTex,
+      map: outlineTex,
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
@@ -5029,6 +5061,20 @@ export class BoardRenderer {
       depthTest: false,
       depthWrite: false
     });
+    // Fade-in progresivo y limpio en el nacimiento de la flecha junto a la pelota (cero corte duro)
+    coreShaftMat.onBeforeCompile = (shader) => {
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying float vAimShaftU;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvAimShaftU = position.x;");
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying float vAimShaftU;")
+        .replace(
+          "#include <dithering_fragment>",
+          "gl_FragColor.a *= smoothstep(0.0, 0.22, vAimShaftU);\n#include <dithering_fragment>"
+        );
+    };
+    coreShaftMat.customProgramCacheKey = () => "aim-shaft-base-fade-v1";
+
     const coreHeadMat = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       vertexColors: true,
@@ -5118,9 +5164,10 @@ export class BoardRenderer {
     const bounceShaftTex = primaryShaftTex.clone();
     bounceShaftTex.needsUpdate = true;
     const shadowTex = this._createAimShadowTexture();
+    const outlineTex = this._createAimOutlineTexture();
 
-    this.aimArrowPrimary = this._createAimArrowRig(shaftGeo, headGeo, primaryShaftTex, shadowTex);
-    this.aimArrowBounce = this._createAimArrowRig(shaftGeo, headGeo, bounceShaftTex, shadowTex);
+    this.aimArrowPrimary = this._createAimArrowRig(shaftGeo, headGeo, primaryShaftTex, shadowTex, outlineTex);
+    this.aimArrowBounce = this._createAimArrowRig(shaftGeo, headGeo, bounceShaftTex, shadowTex, outlineTex);
 
     // Aro de punto de impacto previsto (Guía completa)
     const hitGeo = new THREE.RingGeometry(0.044, 0.068, 24);
@@ -5194,7 +5241,7 @@ export class BoardRenderer {
 
     // Pool de esferas para la estela de velocidad
     this.trailPool = [];
-    const trailGeo = new THREE.SphereGeometry(BALL_R * 0.7, 12, 10);
+    const trailGeo = new THREE.SphereGeometry(BALL_VIS_R * 0.65, 12, 10);
     for (let i = 0; i < 16; i++) {
       const m = new THREE.Mesh(
         trailGeo,
@@ -6419,13 +6466,13 @@ export class BoardRenderer {
       return;
     }
 
-    // Flecha firme, gruesa y con bordes limpios + degradado longitudinal vibrante (sin temblor)
-    const coreWidth = isBounce ? 0.14 : 0.178;
-    const borderPad = isBounce ? 0.024 : 0.03;
-    const shadowWidth = coreWidth + borderPad * 2.2;
+    // Flecha firme, ligeramente más ancha y con nacimiento difuminado limpio (sin corte negro brusco sobre la pelota)
+    const coreWidth = isBounce ? 0.165 : 0.212;
+    const borderPad = isBounce ? 0.022 : 0.028;
+    const shadowWidth = coreWidth + borderPad * 2.1;
 
-    const baseHeadLen = isBounce ? 0.28 : 0.35;
-    const baseHeadWidth = isBounce ? 0.34 : 0.42;
+    const baseHeadLen = isBounce ? 0.3 : 0.37;
+    const baseHeadWidth = isBounce ? 0.38 : 0.47;
     const headLen = Math.min(baseHeadLen, totalLen * 0.46);
     const headScale = headLen / baseHeadLen;
     const headWidth = baseHeadWidth * headScale;
@@ -6462,14 +6509,14 @@ export class BoardRenderer {
     rig.shadowHead.position.set(shadowHeadStart, 0.0135, 0);
     rig.shadowHead.scale.set(shadowHeadLen, 1, shadowHeadWidth);
 
-    // Contorno oscuro nítido pegado justo detrás de la flecha flotante (evita que se pierda sobre tierra o parquet)
-    const outPad = isBounce ? 0.022 : 0.028;
-    const outHeadLen = headLen + outPad * 1.9;
-    const outHeadWidth = headWidth + outPad * 2.4;
-    const outHeadStart = shaftLen - headLen * 0.16 - outPad * 0.65;
-    const outShaftLen = Math.max(0.01, shaftLen + outPad * 0.5);
-    rig.outlineShaft.position.set(-outPad * 0.45, coreY - 0.0012, 0);
-    rig.outlineShaft.scale.set(outShaftLen, 1, coreWidth + outPad * 1.9);
+    // Contorno suave y armónico con fade-in en la base (nunca sobresale hacia atrás sobre la pelota)
+    const outPad = isBounce ? 0.018 : 0.022;
+    const outHeadLen = headLen + outPad * 1.65;
+    const outHeadWidth = headWidth + outPad * 2.1;
+    const outHeadStart = shaftLen - headLen * 0.16 - outPad * 0.45;
+    const outShaftLen = Math.max(0.01, shaftLen + outPad * 0.25);
+    rig.outlineShaft.position.set(0, coreY - 0.0012, 0);
+    rig.outlineShaft.scale.set(outShaftLen, 1, coreWidth + outPad * 2.2);
     rig.outlineHead.position.set(outHeadStart, coreY - 0.001, 0);
     rig.outlineHead.scale.set(outHeadLen, 1, outHeadWidth);
 
@@ -6490,7 +6537,7 @@ export class BoardRenderer {
     rig.glowHead.visible = glowActive;
     if (glowActive) {
       const pulse = 0.88 + 0.12 * Math.sin(timeSec * 7.5);
-      const glowW = coreWidth * (1.76 + redT * 0.28);
+      const glowW = coreWidth * (1.72 + redT * 0.26);
       rig.glowShaft.position.set(0, coreY - 0.0006, 0);
       rig.glowShaft.scale.set(shaftLen + headLen * 0.14, 1, glowW);
       rig.glowHead.position.set(shaftLen - headLen * 0.22, coreY - 0.0003, 0);
@@ -6501,8 +6548,8 @@ export class BoardRenderer {
 
     const coreBaseAlpha = isBounce ? 0.64 : 0.96;
     const headBaseAlpha = isBounce ? 0.7 : 0.99;
-    const outlineBaseAlpha = isBounce ? 0.52 : 0.86;
-    const shadowBaseAlpha = isBounce ? 0.24 : 0.4;
+    const outlineBaseAlpha = isBounce ? 0.36 : 0.56;
+    const shadowBaseAlpha = isBounce ? 0.2 : 0.34;
 
     rig.coreShaftMat.opacity = coreBaseAlpha * alphaMult;
     rig.coreHeadMat.opacity = headBaseAlpha * alphaMult;
@@ -6541,7 +6588,7 @@ export class BoardRenderer {
       desiredTotalDist *= 1 - 0.14 * redT;
     }
 
-    const startOffset = BALL_VIS_R + 0.036;
+    const startOffset = BALL_VIS_R + 0.025;
     const visibleLen = desiredTotalDist - startOffset;
 
     if (visibleLen > 0.08) {
