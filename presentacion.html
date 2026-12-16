@@ -1,0 +1,1518 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1e1610" />
+  <meta name="description" content="Futbolito de Clavos: juego artesanal de mesa en 3D y 2D desde tu navegador. 5 canchas, modo offline contra la máquina o 2 jugadores local y salas online." />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="Futbolito de Clavos — Juego de Mesa Artesanal" />
+  <meta property="og:description" content="Juega gratis en 3D/2D desde tu navegador o instálalo para jugar offline. 5 canchas, 4 pelotas y partidas online con enlace directo." />
+  <meta property="og:image" content="./img/icon.png" />
+  <title>Futbolito de Clavos — Ficha del Juego</title>
+
+  <link rel="icon" type="image/png" href="./img/icon-192.png" />
+  <link rel="apple-touch-icon" href="./img/icon-512.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,800;9..144,900&family=Fredoka:wght@600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
+
+  <style>
+    /* ==========================================================================
+       Futbolito de Clavos — Ficha de Tienda Artesanal Táctil
+       ========================================================================== */
+    :root {
+      --color-cream: #fdf6e9;
+      --color-cream-dark: #f5ead4;
+      --color-cream-deep: #e8d5b3;
+      --color-border-dark: #4a2e1a;
+      --color-text-dark: #3d2110;
+      --color-text-muted: #78543a;
+
+      --color-amber: #e89327;
+      --color-amber-top: #f4aa3c;
+      --color-amber-base: #b3640e;
+
+      --color-green: #42b740;
+      --color-green-top: #55cc53;
+      --color-green-base: #287a27;
+
+      --color-blue: #2563eb;
+      --color-blue-top: #3b82f6;
+      --color-blue-base: #1d4ed8;
+
+      --color-red: #dc2626;
+      --color-red-top: #ef4444;
+      --color-red-base: #991b1b;
+
+      --table-spotlight: #2c2119;
+      --table-mid: #1d1510;
+      --table-deep: #130e0b;
+
+      --shadow-card: 0 5px 0 var(--color-border-dark), 0 12px 26px rgba(24, 12, 4, 0.44);
+      --radius-card: 24px;
+      --radius-btn: 16px;
+
+      --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+      --font-goal: "Fredoka", ui-rounded, system-ui, sans-serif;
+      --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      background-color: var(--table-deep);
+    }
+
+    body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      color: var(--color-text-dark);
+      font-family: var(--font-sans);
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+      background-color: #1e1610;
+      background-image: radial-gradient(
+        ellipse 82% 58% at 50% 8%,
+        var(--table-spotlight) 0%,
+        var(--table-mid) 54%,
+        var(--table-deep) 100%
+      );
+      background-attachment: fixed;
+    }
+
+    img {
+      max-width: 100%;
+      display: block;
+    }
+
+    /* ==================== CONTENEDOR PRINCIPAL ==================== */
+    .page-wrap {
+      width: 100%;
+      max-width: 1060px;
+      margin: 0 auto;
+      padding: calc(18px + env(safe-area-inset-top)) calc(18px + env(safe-area-inset-right)) calc(44px + env(safe-area-inset-bottom)) calc(18px + env(safe-area-inset-left));
+      display: flex;
+      flex-direction: column;
+      gap: 40px;
+    }
+
+    /* ==================== BARRA DE NAVEGACIÓN ==================== */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .topbar-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      text-decoration: none;
+      color: var(--color-cream);
+      font-family: var(--font-display);
+      font-weight: 900;
+      font-size: 1.04rem;
+    }
+
+    .topbar-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: linear-gradient(180deg, var(--color-amber-top) 0%, var(--color-amber) 100%);
+      border: 2px solid var(--color-border-dark);
+      box-shadow: 0 2px 0 var(--color-border-dark);
+      flex-shrink: 0;
+    }
+
+    .topbar-nav {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .chip-link {
+      text-decoration: none;
+      border: 2px solid var(--color-border-dark);
+      background: linear-gradient(180deg, #fffbf2 0%, var(--color-cream) 100%);
+      color: var(--color-text-dark);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 0.82rem;
+      font-weight: 800;
+      box-shadow:
+        inset 0 1.5px 0 rgba(255, 255, 255, 0.85),
+        0 3px 0 var(--color-border-dark),
+        0 5px 10px rgba(24, 12, 4, 0.28);
+      transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.12s ease;
+    }
+
+    .chip-link:hover {
+      filter: brightness(1.03);
+    }
+
+    .chip-link:active {
+      transform: translateY(3px);
+      box-shadow: 0 0 0 var(--color-border-dark);
+    }
+
+    /* ==================== BOTONES TÁCTILES 3D ==================== */
+    .wood-btn {
+      appearance: none;
+      border: 2.5px solid var(--color-border-dark);
+      border-radius: var(--radius-btn);
+      padding: 13px 22px;
+      font-family: var(--font-sans);
+      font-size: 0.96rem;
+      font-weight: 800;
+      cursor: pointer;
+      text-decoration: none;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      text-align: center;
+      box-shadow:
+        inset 0 2px 0 rgba(255, 255, 255, 0.34),
+        0 4px 0 var(--color-border-dark),
+        0 7px 14px rgba(74, 46, 26, 0.24);
+      transition: transform 0.08s ease, box-shadow 0.08s ease, filter 0.12s ease;
+    }
+
+    .wood-btn:hover:not(:disabled) {
+      filter: brightness(1.04);
+    }
+
+    .wood-btn:active:not(:disabled) {
+      transform: translateY(3px);
+      box-shadow:
+        inset 0 1px 2px rgba(74, 46, 26, 0.2),
+        0 1px 0 var(--color-border-dark);
+    }
+
+    .wood-btn--play {
+      background: linear-gradient(180deg, var(--color-green-top) 0%, var(--color-green) 100%);
+      color: #ffffff;
+      font-family: var(--font-display);
+      font-size: 1.18rem;
+      font-weight: 900;
+      padding: 14px 28px;
+      border-radius: 18px;
+      text-shadow: 0 1.5px 0 var(--color-green-base);
+      box-shadow:
+        inset 0 2px 0 rgba(255, 255, 255, 0.38),
+        0 4px 0 var(--color-green-base),
+        0 6px 0 var(--color-border-dark),
+        0 10px 18px rgba(24, 12, 4, 0.32);
+    }
+
+    .wood-btn--play:active {
+      transform: translateY(3px);
+      box-shadow:
+        inset 0 1px 2px rgba(24, 70, 24, 0.3),
+        0 1px 0 var(--color-green-base),
+        0 2px 0 var(--color-border-dark);
+    }
+
+    .wood-btn--amber {
+      background: linear-gradient(180deg, var(--color-amber-top) 0%, var(--color-amber) 100%);
+      color: #ffffff;
+      text-shadow: 0 1.5px 0 var(--color-amber-base);
+      box-shadow:
+        inset 0 2px 0 rgba(255, 255, 255, 0.4),
+        0 4px 0 var(--color-amber-base),
+        0 6px 0 var(--color-border-dark),
+        0 8px 14px rgba(74, 46, 26, 0.26);
+    }
+
+    .wood-btn--amber:active {
+      transform: translateY(3px);
+      box-shadow:
+        inset 0 1px 2px rgba(120, 62, 6, 0.28),
+        0 1px 0 var(--color-amber-base),
+        0 2px 0 var(--color-border-dark);
+    }
+
+    .wood-btn--cream {
+      background: linear-gradient(180deg, #fffbf2 0%, var(--color-cream-dark) 100%);
+      color: var(--color-text-dark);
+    }
+
+    .wood-btn--disabled {
+      background: var(--color-cream-deep);
+      color: var(--color-text-muted);
+      cursor: not-allowed;
+      opacity: 0.9;
+      padding: 10px 14px;
+      font-size: 0.84rem;
+      box-shadow:
+        inset 0 2px 0 rgba(255, 255, 255, 0.45),
+        0 3px 0 var(--color-border-dark);
+    }
+
+    /* ==================== TARJETAS Y CINTAS FLOTANTES ==================== */
+    .craft-card {
+      position: relative;
+      background: var(--color-cream);
+      border: 3px solid var(--color-border-dark);
+      border-radius: var(--radius-card);
+      box-shadow: var(--shadow-card);
+      padding: 28px 24px 24px;
+    }
+
+    .floating-ribbon {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: -46px;
+      margin-bottom: 14px;
+      padding: 7px 22px;
+      border-radius: 18px;
+      background: linear-gradient(180deg, var(--color-amber-top) 0%, var(--color-amber) 100%);
+      border: 2.5px solid var(--color-border-dark);
+      box-shadow:
+        inset 0 2px 0 rgba(255, 252, 238, 0.45),
+        0 3.5px 0 var(--color-amber-base),
+        0 6px 0 var(--color-border-dark),
+        0 8px 14px rgba(42, 22, 8, 0.32);
+      color: var(--color-cream);
+      font-family: var(--font-display);
+      font-size: 0.98rem;
+      font-weight: 900;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      text-shadow: 0 1.5px 0 var(--color-border-dark);
+      transform: rotate(-1deg);
+    }
+
+    .section-header {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      margin-bottom: 20px;
+    }
+
+    .section-lead {
+      margin: 0;
+      max-width: 640px;
+      font-size: 0.94rem;
+      line-height: 1.55;
+      color: var(--color-text-muted);
+      font-weight: 600;
+    }
+
+    /* ==================== 1. HERO COMPACTO TIPO FICHA DE TIENDA ==================== */
+    .hero-card {
+      display: grid;
+      grid-template-columns: auto 1fr;
+      gap: 28px;
+      align-items: center;
+      padding: 28px;
+    }
+
+    .hero-logo-box {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 210px;
+      min-height: 190px;
+      padding: 14px;
+      border-radius: 22px;
+      background: radial-gradient(circle at 50% 45%, #34251a 0%, #1d1510 100%);
+      border: 3px solid var(--color-border-dark);
+      box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.12), 0 4px 0 var(--color-border-dark);
+    }
+
+    .hero-logo {
+      width: 100%;
+      max-width: 182px;
+      height: auto;
+      filter: drop-shadow(0 6px 12px rgba(0, 0, 0, 0.45));
+    }
+
+    .hero-logo-fallback {
+      display: none;
+      text-align: center;
+      font-family: var(--font-display);
+      font-size: 1.45rem;
+      font-weight: 900;
+      line-height: 1.1;
+      color: var(--color-cream);
+      text-shadow: 0 2px 0 var(--color-border-dark);
+    }
+
+    .hero-logo-fallback.is-visible {
+      display: block;
+    }
+
+    .hero-content {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 14px;
+    }
+
+    .hero-kicker {
+      display: inline-block;
+      padding: 4px 12px;
+      border-radius: 999px;
+      background: var(--color-cream-dark);
+      border: 2px solid var(--color-border-dark);
+      font-family: var(--font-goal);
+      font-size: 0.76rem;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--color-text-dark);
+    }
+
+    .hero-title {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: clamp(1.85rem, 4vw, 2.55rem);
+      font-weight: 900;
+      line-height: 1.08;
+      color: var(--color-text-dark);
+    }
+
+    .hero-desc {
+      margin: 0;
+      font-size: 0.96rem;
+      line-height: 1.56;
+      color: var(--color-text-muted);
+      font-weight: 600;
+      max-width: 600px;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-top: 2px;
+    }
+
+    .store-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 4px;
+    }
+
+    .store-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: var(--color-cream-dark);
+      border: 1.5px solid rgba(74, 46, 26, 0.3);
+      font-family: var(--font-goal);
+      font-size: 0.78rem;
+      font-weight: 600;
+      color: var(--color-text-dark);
+    }
+
+    .store-badge__dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--color-green);
+      flex-shrink: 0;
+    }
+
+    /* ==================== 2. GALERÍA DE CAPTURAS REALES ==================== */
+    .gallery-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 14px;
+      flex-wrap: wrap;
+    }
+
+    .gallery-hint {
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--color-text-muted);
+    }
+
+    .carousel-nav {
+      display: flex;
+      gap: 8px;
+    }
+
+    .carousel-arrow {
+      appearance: none;
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      border: 2px solid var(--color-border-dark);
+      background: linear-gradient(180deg, #fffbf2 0%, var(--color-cream-dark) 100%);
+      color: var(--color-text-dark);
+      font-size: 1.1rem;
+      font-weight: 900;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 3px 0 var(--color-border-dark);
+      transition: transform 0.08s ease, box-shadow 0.08s ease;
+    }
+
+    .carousel-arrow:active {
+      transform: translateY(2px);
+      box-shadow: 0 1px 0 var(--color-border-dark);
+    }
+
+    .shots-track {
+      display: flex;
+      gap: 18px;
+      overflow-x: auto;
+      scroll-snap-type: x mandatory;
+      scroll-behavior: smooth;
+      padding: 6px 4px 16px;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: thin;
+      scrollbar-color: var(--color-amber) var(--color-cream-deep);
+    }
+
+    .shots-track::-webkit-scrollbar {
+      height: 8px;
+    }
+
+    .shots-track::-webkit-scrollbar-track {
+      background: var(--color-cream-deep);
+      border-radius: 999px;
+    }
+
+    .shots-track::-webkit-scrollbar-thumb {
+      background: var(--color-amber);
+      border-radius: 999px;
+      border: 1.5px solid var(--color-border-dark);
+    }
+
+    .shot-card {
+      flex: 0 0 248px;
+      scroll-snap-align: start;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      background: var(--color-cream-dark);
+      border: 2.5px solid var(--color-border-dark);
+      border-radius: 20px;
+      padding: 12px;
+      box-shadow:
+        inset 0 2px 0 rgba(255, 255, 255, 0.65),
+        0 4px 0 var(--color-border-dark);
+      cursor: pointer;
+      text-align: left;
+      transition: transform 0.14s ease;
+    }
+
+    .shot-card:hover {
+      transform: translateY(-3px);
+    }
+
+    .shot-card:focus-visible {
+      outline: 3px solid var(--color-amber);
+      outline-offset: 2px;
+    }
+
+    /* Marco de teléfono vertical con recorte automático de barras de navegador iPhone */
+    .phone-frame {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 9 / 15.6;
+      border-radius: 18px;
+      border: 3px solid var(--color-border-dark);
+      background: #1b140f;
+      overflow: hidden;
+      box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.08);
+    }
+
+    /*
+      Recorte visual limpio para capturas de iPhone:
+      - Oculta ~5% superior (barra de estado/reloj) con top: -6.3%
+      - Oculta ~16% inferior (barra blanca del navegador) con height: 126.6%
+    */
+    .phone-frame img {
+      position: absolute;
+      left: 0;
+      top: -6.3%;
+      width: 100%;
+      height: 126.6%;
+      object-fit: cover;
+      object-position: top center;
+      pointer-events: none;
+    }
+
+    .phone-fallback {
+      position: absolute;
+      inset: 0;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 16px;
+      text-align: center;
+      color: var(--color-cream);
+      background:
+        radial-gradient(circle at 50% 35%, rgba(232, 147, 39, 0.22), transparent 65%),
+        linear-gradient(180deg, #2d2118 0%, #17100c 100%);
+    }
+
+    .phone-frame.is-fallback .phone-fallback {
+      display: flex;
+    }
+
+    .phone-frame.is-fallback img {
+      display: none;
+    }
+
+    .phone-fallback__badge {
+      padding: 4px 11px;
+      border-radius: 999px;
+      background: rgba(253, 246, 233, 0.14);
+      border: 1.5px solid rgba(253, 246, 233, 0.35);
+      font-family: var(--font-goal);
+      font-size: 0.72rem;
+      letter-spacing: 0.04em;
+    }
+
+    .phone-fallback__path {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.68rem;
+      color: rgba(253, 246, 233, 0.72);
+      word-break: break-all;
+    }
+
+    .shot-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      padding: 0 2px;
+    }
+
+    .shot-meta strong {
+      font-family: var(--font-display);
+      font-size: 0.98rem;
+      font-weight: 900;
+      color: var(--color-text-dark);
+      line-height: 1.2;
+    }
+
+    .shot-meta span {
+      font-size: 0.78rem;
+      line-height: 1.4;
+      color: var(--color-text-muted);
+      font-weight: 600;
+    }
+
+    /* ==================== 3. MODOS DE JUEGO Y CARACTERÍSTICAS ==================== */
+    .modes-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .mode-card {
+      background: var(--color-cream-dark);
+      border: 2.5px solid var(--color-border-dark);
+      border-radius: 18px;
+      padding: 18px 16px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow:
+        inset 0 2px 0 rgba(255, 255, 255, 0.65),
+        0 4px 0 var(--color-border-dark);
+    }
+
+    .mode-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .mode-badge {
+      padding: 3px 10px;
+      border-radius: 999px;
+      border: 2px solid var(--color-border-dark);
+      font-family: var(--font-goal);
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      text-transform: uppercase;
+      color: #ffffff;
+    }
+
+    .mode-badge--amber {
+      background: linear-gradient(180deg, var(--color-amber-top) 0%, var(--color-amber) 100%);
+    }
+
+    .mode-badge--blue {
+      background: linear-gradient(180deg, var(--color-blue-top) 0%, var(--color-blue) 100%);
+    }
+
+    .mode-badge--red {
+      background: linear-gradient(180deg, var(--color-red-top) 0%, var(--color-red) 100%);
+    }
+
+    .offline-pill {
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--color-cream);
+      border: 1.5px solid var(--color-border-dark);
+      font-size: 0.68rem;
+      font-weight: 800;
+      color: var(--color-green-base);
+    }
+
+    .mode-card h3 {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 1.16rem;
+      font-weight: 900;
+      color: var(--color-text-dark);
+    }
+
+    .mode-card p {
+      margin: 0;
+      font-size: 0.87rem;
+      line-height: 1.5;
+      color: var(--color-text-muted);
+      font-weight: 600;
+    }
+
+    .features-grid {
+      margin-top: 18px;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .feature-box {
+      background: var(--color-cream-dark);
+      border: 2px solid rgba(74, 46, 26, 0.26);
+      border-radius: 15px;
+      padding: 13px 15px;
+    }
+
+    .feature-box strong {
+      display: block;
+      font-family: var(--font-display);
+      font-size: 0.94rem;
+      font-weight: 900;
+      color: var(--color-text-dark);
+      margin-bottom: 4px;
+    }
+
+    .feature-box span {
+      display: block;
+      font-size: 0.82rem;
+      line-height: 1.46;
+      color: var(--color-text-muted);
+      font-weight: 600;
+    }
+
+    /* ==================== 4. INSTALAR COMO APP (OFFLINE) ==================== */
+    .install-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .install-card {
+      background: var(--color-cream-dark);
+      border: 2.5px solid var(--color-border-dark);
+      border-radius: 18px;
+      padding: 18px 16px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      box-shadow:
+        inset 0 2px 0 rgba(255, 255, 255, 0.65),
+        0 4px 0 var(--color-border-dark);
+    }
+
+    .install-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .install-head h3 {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 1.12rem;
+      font-weight: 900;
+      color: var(--color-text-dark);
+    }
+
+    .platform-tag {
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--color-cream);
+      border: 2px solid var(--color-border-dark);
+      font-size: 0.7rem;
+      font-weight: 800;
+      color: var(--color-text-dark);
+      white-space: nowrap;
+    }
+
+    .steps-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .steps-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      font-size: 0.84rem;
+      line-height: 1.44;
+      color: var(--color-text-muted);
+      font-weight: 600;
+    }
+
+    .steps-list strong {
+      color: var(--color-text-dark);
+    }
+
+    .step-num {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      background: var(--color-amber);
+      border: 2px solid var(--color-border-dark);
+      color: #ffffff;
+      font-family: var(--font-goal);
+      font-size: 0.76rem;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .install-foot {
+      margin-top: auto;
+      padding-top: 4px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .offline-note {
+      padding: 9px 11px;
+      border-radius: 12px;
+      background: var(--color-cream);
+      border: 1.5px solid rgba(74, 46, 26, 0.24);
+      font-size: 0.78rem;
+      line-height: 1.42;
+      color: var(--color-text-dark);
+      font-weight: 700;
+    }
+
+    /* ==================== 5. PIE DE PÁGINA ==================== */
+    .site-footer {
+      text-align: center;
+      color: rgba(253, 246, 233, 0.8);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 10px;
+      padding-top: 4px;
+    }
+
+    .footer-title {
+      font-family: var(--font-display);
+      font-size: 1.08rem;
+      font-weight: 900;
+      color: var(--color-cream);
+    }
+
+    .footer-links {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .footer-link {
+      color: var(--color-amber-top);
+      font-weight: 800;
+      text-decoration: none;
+      border-bottom: 2px solid rgba(244, 170, 60, 0.45);
+      padding-bottom: 1px;
+    }
+
+    .footer-link:hover {
+      color: var(--color-cream);
+      border-bottom-color: var(--color-cream);
+    }
+
+    .footer-version {
+      margin: 0;
+      font-size: 0.8rem;
+      font-weight: 700;
+      color: rgba(253, 246, 233, 0.58);
+    }
+
+    /* ==================== LIGHTBOX MODAL ==================== */
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: calc(18px + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) calc(18px + env(safe-area-inset-bottom)) calc(16px + env(safe-area-inset-left));
+      background: rgba(16, 10, 6, 0.86);
+      backdrop-filter: blur(5px);
+      -webkit-backdrop-filter: blur(5px);
+    }
+
+    .lightbox.hidden {
+      display: none;
+    }
+
+    .lightbox-dialog {
+      position: relative;
+      width: 100%;
+      max-width: 440px;
+      max-height: 92dvh;
+      background: var(--color-cream);
+      border: 3px solid var(--color-border-dark);
+      border-radius: 24px;
+      box-shadow: var(--shadow-card);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .lightbox-top {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .lightbox-counter {
+      font-family: var(--font-goal);
+      font-size: 0.82rem;
+      font-weight: 700;
+      color: var(--color-text-muted);
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--color-cream-dark);
+      border: 1.5px solid rgba(74, 46, 26, 0.28);
+    }
+
+    .lightbox-close {
+      appearance: none;
+      width: 34px;
+      height: 34px;
+      border-radius: 50%;
+      border: 2px solid var(--color-border-dark);
+      background: var(--color-cream-dark);
+      color: var(--color-text-dark);
+      font-size: 0.96rem;
+      font-weight: 900;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 2.5px 0 var(--color-border-dark);
+    }
+
+    .lightbox-close:active {
+      transform: translateY(2px);
+      box-shadow: 0 0 0 var(--color-border-dark);
+    }
+
+    .lightbox-phone {
+      position: relative;
+      width: min(100%, 300px);
+      aspect-ratio: 9 / 15.6;
+      max-height: 58dvh;
+      border-radius: 20px;
+      border: 3px solid var(--color-border-dark);
+      background: #1b140f;
+      overflow: hidden;
+    }
+
+    .lightbox-phone img {
+      position: absolute;
+      left: 0;
+      top: -6.3%;
+      width: 100%;
+      height: 126.6%;
+      object-fit: cover;
+      object-position: top center;
+    }
+
+    .lightbox-phone.is-fallback img {
+      display: none;
+    }
+
+    .lightbox-phone.is-fallback .phone-fallback {
+      display: flex;
+    }
+
+    .lightbox-caption {
+      text-align: center;
+    }
+
+    .lightbox-caption strong {
+      display: block;
+      font-family: var(--font-display);
+      font-size: 1.12rem;
+      font-weight: 900;
+      color: var(--color-text-dark);
+    }
+
+    .lightbox-caption span {
+      display: block;
+      margin-top: 3px;
+      font-size: 0.84rem;
+      color: var(--color-text-muted);
+      font-weight: 600;
+    }
+
+    .lightbox-controls {
+      width: 100%;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+    }
+
+    .lightbox-controls .wood-btn {
+      padding: 10px 14px;
+      font-size: 0.88rem;
+    }
+
+    /* ==================== RESPONSIVE ==================== */
+    @media (max-width: 860px) {
+      .hero-card {
+        grid-template-columns: 1fr;
+        text-align: center;
+        justify-items: center;
+        padding: 24px 20px;
+      }
+
+      .hero-content {
+        align-items: center;
+      }
+
+      .hero-actions,
+      .store-badges {
+        justify-content: center;
+      }
+
+      .modes-grid,
+      .install-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    @media (max-width: 620px) {
+      .page-wrap {
+        gap: 32px;
+      }
+
+      .craft-card {
+        padding: 24px 16px 20px;
+      }
+
+      .features-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .hero-actions {
+        width: 100%;
+      }
+
+      .hero-actions .wood-btn {
+        width: 100%;
+      }
+
+      .shot-card {
+        flex-basis: 224px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="page-wrap">
+
+    <!-- ==================== BARRA SUPERIOR ==================== -->
+    <header class="topbar">
+      <a class="topbar-brand" href="#inicio">
+        <span class="topbar-dot" aria-hidden="true"></span>
+        <span>Futbolito de Clavos</span>
+      </a>
+      <nav class="topbar-nav" aria-label="Navegación de la ficha">
+        <a class="chip-link" href="#capturas">Capturas</a>
+        <a class="chip-link" href="#modos">Modos</a>
+        <a class="chip-link" href="#instalar">Instalar</a>
+      </nav>
+    </header>
+
+    <!-- ==================== 1. HERO COMPACTO ==================== -->
+    <section id="inicio" class="craft-card hero-card" aria-label="Presentación principal">
+      <div class="hero-logo-box">
+        <img
+          id="hero-logo-img"
+          class="hero-logo"
+          src="./img/logo.png"
+          alt="Futbolito de Clavos"
+          decoding="async"
+        />
+        <span id="hero-logo-fallback" class="hero-logo-fallback">Futbolito de Clavos</span>
+      </div>
+
+      <div class="hero-content">
+        <span class="hero-kicker">Juego de Mesa Artesanal · 3D y 2D</span>
+        <h1 class="hero-title">Futbolito de Clavos</h1>
+        <p class="hero-desc">
+          El clásico futbolito de madera y clavos llevado al navegador en 3D y 2D. Elige entre 5 canchas con física propia, juega sin conexión contra la máquina o de a 2 en el mismo equipo, y crea salas online con enlace directo.
+        </p>
+
+        <div class="hero-actions">
+          <a class="wood-btn wood-btn--play" href="./index.html">Jugar ahora</a>
+          <a class="wood-btn wood-btn--amber" href="#instalar">Cómo instalar</a>
+        </div>
+
+        <div class="store-badges" aria-label="Etiquetas del juego">
+          <span class="store-badge"><span class="store-badge__dot" aria-hidden="true"></span>Gratis</span>
+          <span class="store-badge"><span class="store-badge__dot" aria-hidden="true"></span>Sin descargas</span>
+          <span class="store-badge"><span class="store-badge__dot" aria-hidden="true"></span>Funciona Offline</span>
+          <span class="store-badge"><span class="store-badge__dot" aria-hidden="true"></span>Móvil y PC</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 2. GALERÍA DE CAPTURAS REALES ==================== -->
+    <section id="capturas" class="craft-card" aria-labelledby="titulo-capturas">
+      <div class="section-header">
+        <div class="floating-ribbon">
+          <span id="titulo-capturas">Capturas del Juego</span>
+        </div>
+        <p class="section-lead">
+          Desliza para recorrer las 5 canchas, el menú principal y los ajustes de partida. Toca cualquier pantalla para ampliarla.
+        </p>
+      </div>
+
+      <div class="gallery-toolbar">
+        <span class="gallery-hint">7 capturas reales en móvil · Toca para abrir en grande</span>
+        <div class="carousel-nav">
+          <button type="button" id="carousel-prev" class="carousel-arrow" aria-label="Desplazar galería a la izquierda">‹</button>
+          <button type="button" id="carousel-next" class="carousel-arrow" aria-label="Desplazar galería a la derecha">›</button>
+        </div>
+      </div>
+
+      <div id="shots-track" class="shots-track" role="region" aria-label="Carrusel de capturas de pantalla">
+        <!-- Las 7 tarjetas se renderizan desde el listado estructurado en JS -->
+      </div>
+    </section>
+
+    <!-- ==================== 3. MODOS DE JUEGO Y CARACTERÍSTICAS ==================== -->
+    <section id="modos" class="craft-card" aria-labelledby="titulo-modos">
+      <div class="section-header">
+        <div class="floating-ribbon">
+          <span id="titulo-modos">Modos y Características</span>
+        </div>
+        <p class="section-lead">
+          Pensado tanto para partidas rápidas en solitario sin internet como para desafíos con amigos a distancia.
+        </p>
+      </div>
+
+      <div class="modes-grid">
+        <article class="mode-card">
+          <div class="mode-head">
+            <span class="mode-badge mode-badge--amber">1 Jugador</span>
+            <span class="offline-pill">Funciona Offline</span>
+          </div>
+          <h3>Contra la Máquina</h3>
+          <p>
+            Enfrenta a la IA en 3 niveles de dificultad: Fácil, Normal y Difícil. Ideal para practicar rebotes y ángulos sin necesidad de conexión.
+          </p>
+        </article>
+
+        <article class="mode-card">
+          <div class="mode-head">
+            <span class="mode-badge mode-badge--blue">Mismo Equipo</span>
+            <span class="offline-pill">Funciona Offline</span>
+          </div>
+          <h3>2 Jugadores Local</h3>
+          <p>
+            Partidos por turnos en la misma pantalla. Funciona con mouse en computadora o con control táctil directo en celular y tablet.
+          </p>
+        </article>
+
+        <article class="mode-card">
+          <div class="mode-head">
+            <span class="mode-badge mode-badge--red">Multijugador</span>
+          </div>
+          <h3>Jugar Online</h3>
+          <p>
+            Crea una sala privada con código de 4 dígitos y comparte el enlace directo por WhatsApp para que tu rival entre al partido en un toque.
+          </p>
+        </article>
+      </div>
+
+      <div class="features-grid">
+        <div class="feature-box">
+          <strong>4 estilos de pelota y 3 formaciones</strong>
+          <span>Elige entre pelota de Fútbol, Ojo de gato, Acero o Azul, y cambia la disposición de clavos entre Clásica, Cerrada o Abierta.</span>
+        </div>
+        <div class="feature-box">
+          <strong>Guía de puntería y botón 1 mm</strong>
+          <span>Configura la guía en Completa, Corta o Realista, y usa el botón 1 mm para despegar la pelota si queda trabada junto a un clavo.</span>
+        </div>
+        <div class="feature-box">
+          <strong>Vista 3D y 2D al instante</strong>
+          <span>Alterna en cualquier momento del partido entre perspectiva 3D con zoom dinámico y vista cenital 2D.</span>
+        </div>
+        <div class="feature-box">
+          <strong>Repetición de goles en cámara lenta</strong>
+          <span>Cada gol se revive automáticamente en cámara lenta con opción rápida para saltar y seguir jugando.</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 4. INSTALAR COMO APP (OFFLINE) ==================== -->
+    <section id="instalar" class="craft-card" aria-labelledby="titulo-instalar">
+      <div class="section-header">
+        <div class="floating-ribbon">
+          <span id="titulo-instalar">Instalar como App (Offline)</span>
+        </div>
+        <p class="section-lead">
+          Agrega Futbolito de Clavos a tu pantalla de inicio para abrirlo a pantalla completa y jugar sin internet en modo Contra la Máquina y 2 Jugadores Local.
+        </p>
+      </div>
+
+      <div class="install-grid">
+        <!-- iPhone / iPad -->
+        <article class="install-card">
+          <div class="install-head">
+            <h3>iPhone / iPad</h3>
+            <span class="platform-tag">Safari</span>
+          </div>
+
+          <ol class="steps-list">
+            <li>
+              <span class="step-num">1</span>
+              <span>Abre <strong>Jugar ahora</strong> directamente en <strong>Safari</strong>.</span>
+            </li>
+            <li>
+              <span class="step-num">2</span>
+              <span>Toca el botón <strong>Compartir</strong> en la barra inferior.</span>
+            </li>
+            <li>
+              <span class="step-num">3</span>
+              <span>Selecciona <strong>Agregar a inicio</strong> y confirma el ícono.</span>
+            </li>
+          </ol>
+
+          <div class="install-foot">
+            <div class="offline-note">
+              Se abre a pantalla completa sin barras de Safari y funciona offline tras la primera carga.
+            </div>
+          </div>
+        </article>
+
+        <!-- Android -->
+        <article class="install-card">
+          <div class="install-head">
+            <h3>Android</h3>
+            <span class="platform-tag">Chrome / APK</span>
+          </div>
+
+          <ol class="steps-list">
+            <li>
+              <span class="step-num">1</span>
+              <span>Abre el juego en <strong>Chrome</strong> o <strong>Brave</strong>.</span>
+            </li>
+            <li>
+              <span class="step-num">2</span>
+              <span>Toca el menú de opciones (los tres puntos arriba a la derecha).</span>
+            </li>
+            <li>
+              <span class="step-num">3</span>
+              <span>Elige <strong>Instalar app</strong> o <strong>Agregar a pantalla principal</strong>.</span>
+            </li>
+          </ol>
+
+          <div class="install-foot">
+            <button type="button" class="wood-btn wood-btn--disabled" disabled aria-disabled="true">
+              APK Android — Próximamente
+            </button>
+          </div>
+        </article>
+
+        <!-- Computadora -->
+        <article class="install-card">
+          <div class="install-head">
+            <h3>Computadora</h3>
+            <span class="platform-tag">Mac / PC</span>
+          </div>
+
+          <ol class="steps-list">
+            <li>
+              <span class="step-num">1</span>
+              <span>Juega directo en tu navegador entrando a <strong>Jugar ahora</strong>.</span>
+            </li>
+            <li>
+              <span class="step-num">2</span>
+              <span>Si quieres tenerlo como app de escritorio, haz clic en el ícono de <strong>Instalar</strong> en la barra de direcciones.</span>
+            </li>
+          </ol>
+
+          <div class="install-foot">
+            <div class="offline-note">
+              Compatible con mouse y pantalla completa en Chrome, Edge, Brave y Safari.
+            </div>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- ==================== 5. PIE DE PÁGINA ==================== -->
+    <footer class="site-footer">
+      <div class="footer-title">Futbolito de Clavos</div>
+      <div class="footer-links">
+        <a class="footer-link" href="./index.html">Volver al juego</a>
+        <a class="footer-link" href="#inicio">Subir al inicio</a>
+      </div>
+      <p class="footer-version">Versión v94 · Web / PWA Offline</p>
+    </footer>
+
+  </div>
+
+  <!-- ==================== MODAL LIGHTBOX ==================== -->
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-labelledby="lightbox-title">
+    <div class="lightbox-dialog">
+      <div class="lightbox-top">
+        <span id="lightbox-counter" class="lightbox-counter">1 / 7</span>
+        <button type="button" id="lightbox-close" class="lightbox-close" aria-label="Cerrar vista ampliada">✕</button>
+      </div>
+
+      <div id="lightbox-phone" class="lightbox-phone">
+        <img id="lightbox-img" src="" alt="" />
+        <div class="phone-fallback">
+          <span class="phone-fallback__badge">Vista previa</span>
+          <span id="lightbox-fallback-path" class="phone-fallback__path"></span>
+        </div>
+      </div>
+
+      <div class="lightbox-caption">
+        <strong id="lightbox-title">Cancha Clásica</strong>
+        <span id="lightbox-sub">Cajón artesanal de madera con clavos y vista 3D/2D</span>
+      </div>
+
+      <div class="lightbox-controls">
+        <button type="button" id="lightbox-prev" class="wood-btn wood-btn--cream">← Anterior</button>
+        <button type="button" id="lightbox-next" class="wood-btn wood-btn--amber">Siguiente →</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      // 1. Fallback tipográfico del logo si ./img/logo.png no está disponible en vista previa
+      const logoImg = document.getElementById("hero-logo-img");
+      const logoFallback = document.getElementById("hero-logo-fallback");
+      if (logoImg && logoFallback) {
+        logoImg.addEventListener("error", function () {
+          logoImg.style.display = "none";
+          logoFallback.classList.add("is-visible");
+        });
+      }
+
+      // 2. Listado oficial de las 7 capturas reales (rutas 100% relativas)
+      const SCREENSHOTS = [
+        {
+          src: "./img/capturas/cancha-clasica.jpg",
+          title: "Cancha Clásica",
+          sub: "Cajón artesanal de madera con clavos y vista 3D/2D"
+        },
+        {
+          src: "./img/capturas/cancha-tierra.jpg",
+          title: "Cancha de Tierra",
+          sub: "Estética de barrio con neumáticos y arcos de palo"
+        },
+        {
+          src: "./img/capturas/cancha-cemento.jpg",
+          title: "Multicancha de Cemento",
+          sub: "Superficie rápida con trazado de multicancha"
+        },
+        {
+          src: "./img/capturas/cancha-parquet.jpg",
+          title: "Gimnasio de Parquet",
+          sub: "Madera brillante con reflejos y ritmo ágil"
+        },
+        {
+          src: "./img/capturas/cancha-sintetico.jpg",
+          title: "Cancha Sintética",
+          sub: "Césped artificial con vallas perimetrales"
+        },
+        {
+          src: "./img/capturas/menu-principal.jpg",
+          title: "Menú Principal",
+          sub: "Elige modo, dificultad y cancha al instante"
+        },
+        {
+          src: "./img/capturas/ajustes.jpg",
+          title: "Ajustes de Partida",
+          sub: "Reglas por goles o tiempo, 3 formaciones y 4 pelotas"
+        }
+      ];
+
+      const track = document.getElementById("shots-track");
+      const btnPrev = document.getElementById("carousel-prev");
+      const btnNext = document.getElementById("carousel-next");
+
+      const lightbox = document.getElementById("lightbox");
+      const lightboxPhone = document.getElementById("lightbox-phone");
+      const lightboxImg = document.getElementById("lightbox-img");
+      const lightboxFallbackPath = document.getElementById("lightbox-fallback-path");
+      const lightboxCounter = document.getElementById("lightbox-counter");
+      const lightboxTitle = document.getElementById("lightbox-title");
+      const lightboxSub = document.getElementById("lightbox-sub");
+      const lightboxClose = document.getElementById("lightbox-close");
+      const lightboxPrev = document.getElementById("lightbox-prev");
+      const lightboxNext = document.getElementById("lightbox-next");
+
+      let currentIndex = 0;
+
+      // Renderizar las 7 tarjetas en el carrusel horizontal
+      SCREENSHOTS.forEach(function (item, idx) {
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = "shot-card";
+        card.setAttribute("aria-label", "Ampliar captura: " + item.title);
+
+        const frame = document.createElement("div");
+        frame.className = "phone-frame";
+
+        const img = document.createElement("img");
+        img.src = item.src;
+        img.alt = item.title + " — " + item.sub;
+        img.loading = "lazy";
+        img.decoding = "async";
+        img.addEventListener("error", function () {
+          frame.classList.add("is-fallback");
+        });
+
+        const fallback = document.createElement("div");
+        fallback.className = "phone-fallback";
+        fallback.innerHTML =
+          '<span class="phone-fallback__badge">' + item.title + "</span>" +
+          '<span class="phone-fallback__path">' + item.src + "</span>";
+
+        frame.appendChild(img);
+        frame.appendChild(fallback);
+
+        const meta = document.createElement("div");
+        meta.className = "shot-meta";
+        meta.innerHTML = "<strong>" + item.title + "</strong><span>" + item.sub + "</span>";
+
+        card.appendChild(frame);
+        card.appendChild(meta);
+
+        card.addEventListener("click", function () {
+          openLightbox(idx);
+        });
+
+        track.appendChild(card);
+      });
+
+      // Controles de desplazamiento del carrusel
+      function scrollCarousel(direction) {
+        if (!track) return;
+        const step = Math.max(240, track.clientWidth * 0.72);
+        track.scrollBy({ left: direction * step, behavior: "smooth" });
+      }
+
+      if (btnPrev) btnPrev.addEventListener("click", function () { scrollCarousel(-1); });
+      if (btnNext) btnNext.addEventListener("click", function () { scrollCarousel(1); });
+
+      // Lightbox
+      function renderLightbox() {
+        const item = SCREENSHOTS[currentIndex];
+        if (!item) return;
+
+        lightboxPhone.classList.remove("is-fallback");
+        lightboxImg.src = item.src;
+        lightboxImg.alt = item.title + " — " + item.sub;
+        lightboxFallbackPath.textContent = item.src;
+        lightboxCounter.textContent = (currentIndex + 1) + " / " + SCREENSHOTS.length;
+        lightboxTitle.textContent = item.title;
+        lightboxSub.textContent = item.sub;
+      }
+
+      lightboxImg.addEventListener("error", function () {
+        lightboxPhone.classList.add("is-fallback");
+      });
+
+      function openLightbox(index) {
+        currentIndex = index;
+        renderLightbox();
+        lightbox.classList.remove("hidden");
+        document.body.style.overflow = "hidden";
+      }
+
+      function closeLightbox() {
+        lightbox.classList.add("hidden");
+        document.body.style.overflow = "";
+      }
+
+      function stepLightbox(delta) {
+        currentIndex = (currentIndex + delta + SCREENSHOTS.length) % SCREENSHOTS.length;
+        renderLightbox();
+      }
+
+      lightboxClose.addEventListener("click", closeLightbox);
+      lightboxPrev.addEventListener("click", function () { stepLightbox(-1); });
+      lightboxNext.addEventListener("click", function () { stepLightbox(1); });
+
+      lightbox.addEventListener("click", function (event) {
+        if (event.target === lightbox) closeLightbox();
+      });
+
+      document.addEventListener("keydown", function (event) {
+        if (lightbox.classList.contains("hidden")) return;
+        if (event.key === "Escape") closeLightbox();
+        if (event.key === "ArrowLeft") stepLightbox(-1);
+        if (event.key === "ArrowRight") stepLightbox(1);
+      });
+    })();
+  </script>
+</body>
+</html>
