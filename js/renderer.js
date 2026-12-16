@@ -5935,7 +5935,7 @@ export class BoardRenderer {
     g.held = true;
     g.t = 0;
     g.holdT = 0;
-    g.dur = 0.72 + speedFrac * 0.48;
+    g.dur = 1.0 + speedFrac * 0.75;
     g.x0 = xOverride !== null ? toWorldX(p0.x) : this.ballMesh.position.x;
     g.z0 = yOverride !== null ? toWorldZ(p0.y) : this.ballMesh.position.z;
     g.dx = dx;
@@ -5973,32 +5973,37 @@ export class BoardRenderer {
     if (!g.active) return;
     g.t += dt;
     const u = Math.min(1, g.t / g.dur);
-    const k = 2.6;
+    const k = 2.1;
     const dist = (g.v0 / k) * (1 - Math.exp(-k * g.t));
     const step = dist - g.lastDist;
     g.lastDist = dist;
     const m = this.goalExitMesh;
     m.position.x = g.x0 + g.dx * dist;
     m.position.z = g.z0 + g.dz * dist;
+    m.position.y = BALL_VIS_R;
+    m.scale.setScalar(1);
     if (step > 0.00001) {
       this._rollAxis.set(g.dz, 0, -g.dx);
       this._rollQuat.setFromAxisAngle(this._rollAxis, step / BALL_VIS_R);
       m.quaternion.premultiply(this._rollQuat);
     }
-    // Salida limpia: en el último tramo se encoge suavemente y se hunde
-    const fade = u < 0.65 ? 0 : (u - 0.65) / 0.35;
-    const e = fade * fade * (3 - 2 * fade);
-    const sc = Math.max(0.001, 1 - e);
-    m.scale.setScalar(sc);
-    m.position.y = BALL_VIS_R * sc;
     if (this.ballContactShadowMesh) {
       this.ballContactShadowMesh.position.set(m.position.x, 0.0042, m.position.z);
-      this.ballContactShadowMesh.scale.setScalar(sc);
+      this.ballContactShadowMesh.scale.setScalar(1);
+    }
+
+    // Proyección aproximada según cámara/encuadre/zoom activos: solo se oculta si sale del área visible
+    this._projVec.set(m.position.x, BALL_VIS_R, m.position.z).project(this.camera);
+    const outOfView = Math.abs(this._projVec.x) > 1.08 || Math.abs(this._projVec.y) > 1.08;
+    if (outOfView) {
+      g.active = false;
+      m.visible = false;
+      if (this.ballContactShadowMesh) this.ballContactShadowMesh.visible = false;
+      return;
     }
     if (u >= 1) {
+      // Si frenó dentro del área visible, permanece a escala normal hasta el fin de la celebración/repetición
       g.active = false;
-      m.visible = false; // la pelota real permanece oculta hasta la repetición / reinicio
-      if (this.ballContactShadowMesh) this.ballContactShadowMesh.visible = false;
     }
   }
 
