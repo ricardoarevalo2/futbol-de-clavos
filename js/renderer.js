@@ -4048,6 +4048,11 @@ export class BoardRenderer {
 
     const tireRand = mulberry32(44929);
     const tireEntries = [];
+    // Zona despejada para la banca rústica en el lateral superior (se omite 1 neumático para evitar solape)
+    const benchX = -1.41;
+    const benchZ = -3.22;
+    const inBenchClearZone = (tx, tz) => tz < -2.8 && Math.abs(tx - benchX) < 0.95;
+
     // Dos neumáticos tirados planos cerca del perímetro exterior (sin invadir la zona de juego y visibles en encuadre)
     const flatTires = [
       { x: 5.18, y: 0.092, z: -2.96, rx: 0.05, ry: 0.42, rz: -0.04, sc: 0.96 },
@@ -4056,7 +4061,7 @@ export class BoardRenderer {
     const tooCloseToFlat = (tx, tz) =>
       flatTires.some((ft) => Math.hypot(tx - ft.x, tz - ft.z) < 0.84);
 
-    // Marcación perimetral irregular de cancha de barrio: más cerca del perímetro pero respetando los elásticos (±2.76 / ±4.68)
+    // Marcación perimetral irregular de cancha de barrio: orientación coherente con cada lado (orden Euler YXZ)
     for (const sz of [-1, 1]) {
       let x = -4.65 + tireRand() * 0.42;
       while (x <= 4.65) {
@@ -4064,21 +4069,20 @@ export class BoardRenderer {
           const tx = x + (tireRand() - 0.5) * 0.26;
           const tz = sz * (3.04 + tireRand() * 0.22);
           if (!tooCloseToFlat(tx, tz)) {
-            tireEntries.push({
-              x: tx,
-              y: 0.025 + tireRand() * 0.055,
-              z: tz,
-              rx: Math.PI * 0.5 + (tireRand() - 0.5) * 0.22,
-              ry: (tireRand() - 0.5) * 0.48,
-              rz: (tireRand() - 0.5) * 0.2,
-              sc: 0.86 + tireRand() * 0.2
-            });
+            const ty = 0.025 + tireRand() * 0.055;
+            const rx = Math.PI * 0.5 + (tireRand() - 0.5) * 0.14;
+            const ry = (tireRand() - 0.5) * 0.24;
+            const rz = (tireRand() - 0.5) * 0.12;
+            const sc = 0.86 + tireRand() * 0.2;
+            if (!inBenchClearZone(tx, tz)) {
+              tireEntries.push({ x: tx, y: ty, z: tz, rx, ry, rz, sc });
+            }
           }
         }
         x += 1.36 + tireRand() * 0.52;
       }
     }
-    // Fondos tras los arcos (dejando despejado el centro del arco y visibles dentro del encuadre normal)
+    // Fondos tras los arcos (orientados a lo largo del eje Z siguiendo las líneas de fondo)
     for (const sx of [-1, 1]) {
       for (const zBase of [-2.38, -1.48, 1.48, 2.38]) {
         if (tireRand() < 0.1) continue;
@@ -4089,9 +4093,9 @@ export class BoardRenderer {
             x: tx,
             y: 0.025 + tireRand() * 0.055,
             z: tz,
-            rx: Math.PI * 0.5 + (tireRand() - 0.5) * 0.2,
-            ry: Math.PI * 0.5 + (tireRand() - 0.5) * 0.48,
-            rz: (tireRand() - 0.5) * 0.18,
+            rx: Math.PI * 0.5 + (tireRand() - 0.5) * 0.14,
+            ry: Math.PI * 0.5 + (tireRand() - 0.5) * 0.24,
+            rz: (tireRand() - 0.5) * 0.12,
             sc: 0.86 + tireRand() * 0.18
           });
         }
@@ -4102,15 +4106,18 @@ export class BoardRenderer {
     }
 
     const tireInst = new THREE.InstancedMesh(tireGeo, tireMat, tireEntries.length);
+    // Orden YXZ: primero se levanta la rueda (rx ≈ PI/2) y luego ry la orienta en el plano horizontal del suelo
+    const tireDummy = new THREE.Object3D();
+    tireDummy.rotation.order = "YXZ";
     // Exclusivamente tonos caucho oscuro / grisáceo terroso empolvado (sin piezas claras tipo tubo blanco/gris)
     const tirePalette = [0x46403a, 0x524a42, 0x3b3632, 0x5b4f44, 0x4b443d, 0x3f3a34];
     for (let i = 0; i < tireEntries.length; i++) {
       const t = tireEntries[i];
-      dummy.position.set(t.x, t.y, t.z);
-      dummy.rotation.set(t.rx, t.ry, t.rz);
-      dummy.scale.setScalar(t.sc);
-      dummy.updateMatrix();
-      tireInst.setMatrixAt(i, dummy.matrix);
+      tireDummy.position.set(t.x, t.y, t.z);
+      tireDummy.rotation.set(t.rx, t.ry, t.rz);
+      tireDummy.scale.setScalar(t.sc);
+      tireDummy.updateMatrix();
+      tireInst.setMatrixAt(i, tireDummy.matrix);
       pColor.setHex(tirePalette[i % tirePalette.length]);
       tireInst.setColorAt(i, pColor);
     }
@@ -4120,26 +4127,31 @@ export class BoardRenderer {
     tireInst.receiveShadow = true;
     this.dirtPropsGroup.add(tireInst);
 
-    // Banca rústica sencilla de tablón de madera en el exterior lateral (3 BoxGeometry)
+    // Banca rústica sencilla de tablón de madera cerca del borde exterior lateral (3 BoxGeometry en su hueco libre)
     const benchMat = new THREE.MeshStandardMaterial({
       color: 0x7d5938,
       roughness: 0.9,
       metalness: 0.02,
       envMapIntensity: 0.25
     });
+    const benchGroup = new THREE.Group();
+    benchGroup.position.set(benchX, 0, benchZ);
+    benchGroup.rotation.y = 0.035;
     const benchPlank = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.06, 0.24), benchMat);
-    benchPlank.position.set(-1.35, 0.22, -4.18);
-    benchPlank.rotation.y = 0.04;
+    benchPlank.position.set(0, 0.22, 0);
     benchPlank.castShadow = true;
     benchPlank.receiveShadow = true;
     const legGeo = new THREE.BoxGeometry(0.11, 0.21, 0.2);
     const legL = new THREE.Mesh(legGeo, benchMat);
-    legL.position.set(-1.92, 0.105, -4.16);
+    legL.position.set(-0.57, 0.105, 0);
     legL.castShadow = true;
+    legL.receiveShadow = true;
     const legR = new THREE.Mesh(legGeo, benchMat);
-    legR.position.set(-0.78, 0.105, -4.2);
+    legR.position.set(0.57, 0.105, 0);
     legR.castShadow = true;
-    this.dirtPropsGroup.add(benchPlank, legL, legR);
+    legR.receiveShadow = true;
+    benchGroup.add(benchPlank, legL, legR);
+    this.dirtPropsGroup.add(benchGroup);
 
     this.dirtPropsGroup.visible = this.fieldType === "dirt";
     this.envPropsGroup.add(this.dirtPropsGroup);
