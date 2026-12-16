@@ -26,9 +26,9 @@ const NAIL_HEIGHT = 0.4;
 const POST_HEIGHT = 0.44;
 const NET_BACK_HEIGHT = 0.38;
 const STRING_Y = 0.175;
-const STICK_LEN = 1.22; // ~56% más largo y esbelto (proporción real de palito de helado en perspectiva 3D)
-const STICK_WIDTH = 0.125;
-const STICK_THICK = 0.017;
+const STICK_LEN = 1.28; // Proporción chunky artesanal acorde a pelota y clavos actuales
+const STICK_WIDTH = 0.205;
+const STICK_THICK = 0.038;
 const STICK_BASE_Y = 0.024;
 const BALL_R = BOARD.BALL_RADIUS * S;
 const BALL_VIS_R = BALL_R * 1.42; // Malla visual equilibrada (-10% respecto a v81, conservando intacto el radio físico)
@@ -5217,10 +5217,10 @@ export class BoardRenderer {
   }
 
   _buildPaddle() {
-    // Palito de helado de madera 3D en posición vertical/inclinada (~2.5x altura de clavo)
-    // Forma de cápsula plana con ambos extremos redondeados y bisel muy suave
-    const bevelSize = 0.005;
-    const bevelThick = 0.005;
+    // Palito de helado de madera 3D chunky y artesanal, proporcionado a los clavos y la pelota
+    // Forma de cápsula plana con ambos extremos redondeados y bisel suave estilo madera lijada
+    const bevelSize = 0.009;
+    const bevelThick = 0.009;
     const hw = (STICK_WIDTH - bevelSize * 2) * 0.5;
     const bottomCenterY = hw + bevelSize;
     const topCenterY = STICK_LEN - hw - bevelSize;
@@ -5231,7 +5231,7 @@ export class BoardRenderer {
     shape.absarc(0, topCenterY, hw, 0, Math.PI, false);
     shape.closePath();
 
-    const coreDepth = Math.max(0.008, STICK_THICK - bevelThick * 2);
+    const coreDepth = Math.max(0.012, STICK_THICK - bevelThick * 2);
     const stickGeo = new THREE.ExtrudeGeometry(shape, {
       depth: coreDepth,
       bevelEnabled: true,
@@ -5276,12 +5276,12 @@ export class BoardRenderer {
     this.paddleMesh.receiveShadow = true;
     this.stickPivot.add(this.paddleMesh);
 
-    // Franja horizontal delgada de identificación de equipo cerca de la parte superior (Azul / Rojo)
+    // Franja horizontal de identificación de equipo cerca de la parte superior (Azul / Rojo)
     this.paddleBandMesh = new THREE.Mesh(
-      new THREE.BoxGeometry(STICK_THICK + 0.005, 0.044, STICK_WIDTH + 0.005),
+      new THREE.BoxGeometry(STICK_THICK + 0.007, 0.062, STICK_WIDTH + 0.007),
       this.matStickBandBlue
     );
-    this.paddleBandMesh.position.set(0, STICK_LEN - 0.19, 0);
+    this.paddleBandMesh.position.set(0, STICK_LEN - 0.22, 0);
     this.stickPivot.add(this.paddleBandMesh);
 
     this.paddleGroup.add(this.stickPivot);
@@ -7059,7 +7059,9 @@ export class BoardRenderer {
     const visAngle = physicsAngleToVisual(angle, this.flipPerspective);
     const clampedP = Math.max(0, Math.min(1, power));
 
-    const pullback = BALL_VIS_R + 0.042 + Math.pow(clampedP, 0.92) * 0.66;
+    const stickHalfThick = STICK_THICK * 0.5;
+    const hitContactDist = BALL_VIS_R + stickHalfThick + 0.008;
+    const pullback = BALL_VIS_R + stickHalfThick + 0.036 + Math.pow(clampedP, 0.92) * 0.66;
     // Inclinación natural hacia atrás (~20°..30° respecto a la vertical) que crece con la potencia
     const aimTiltRad = THREE.MathUtils.degToRad(20 + clampedP * 10);
     let currentDist = pullback;
@@ -7071,12 +7073,12 @@ export class BoardRenderer {
         // Empuje rápido y seco hacia adelante contra la pelota
         const hitT = strikeProgress / 0.52;
         const eased = hitT * hitT;
-        currentDist = pullback * (1 - eased) + (BALL_VIS_R + 0.014) * eased;
+        currentDist = pullback * (1 - eased) + hitContactDist * eased;
         tiltRad = THREE.MathUtils.lerp(aimTiltRad, THREE.MathUtils.degToRad(8), eased);
       } else {
         // Seguimiento breve y desvanecimiento suave tras el impacto
         const followT = (strikeProgress - 0.52) / 0.48;
-        currentDist = BALL_VIS_R + 0.014 - followT * 0.055;
+        currentDist = hitContactDist - followT * 0.055;
         tiltRad = THREE.MathUtils.lerp(THREE.MathUtils.degToRad(8), THREE.MathUtils.degToRad(5), followT);
         finalAlpha = alpha * Math.max(0, 1 - followT * 1.15);
       }
