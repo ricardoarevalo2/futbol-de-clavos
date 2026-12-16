@@ -983,7 +983,7 @@ body {
   grid-template-areas: "left score right";
   align-items: center;
   gap: 8px;
-  padding: calc(6px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 5px calc(12px + env(safe-area-inset-left));
+  padding: calc(18px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 5px calc(12px + env(safe-area-inset-left));
   z-index: 6;
   width: 100%;
   max-width: 100%;
@@ -1869,7 +1869,7 @@ body {
       "left right"
       "score score";
     gap: 4px 6px;
-    padding: calc(4px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 3px calc(10px + env(safe-area-inset-left));
+    padding: calc(18px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 3px calc(10px + env(safe-area-inset-left));
   }
 
   .hud-left,
@@ -2149,7 +2149,7 @@ body {
     grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-areas: "left score right";
     gap: 6px;
-    padding: calc(4px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 4px calc(10px + env(safe-area-inset-left));
+    padding: calc(16px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 4px calc(10px + env(safe-area-inset-left));
     width: 100%;
     max-width: 100%;
   }
