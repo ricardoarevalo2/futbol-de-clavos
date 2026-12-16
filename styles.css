@@ -496,6 +496,19 @@ body {
   gap: 8px;
 }
 
+.author-credit {
+  position: absolute;
+  bottom: max(8px, env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  color: rgba(253, 246, 233, 0.45);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
 .version-tag {
   position: absolute;
   bottom: max(8px, env(safe-area-inset-bottom));
@@ -1649,6 +1662,15 @@ body {
 
 .howto-list strong {
   color: var(--color-text-dark);
+}
+
+.modal-credits {
+  margin: 10px 0 0;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-align: center;
+  color: rgba(74, 46, 26, 0.62);
 }
 
 /* ==================== MODAL FIN DE PARTIDO (TÁCTIL CON CINTAS DE EQUIPO) ==================== */
