@@ -21,7 +21,7 @@ import {
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=86";
+} from "./renderer.js?v=87";
 import { SoundEngine } from "./audio.js?v=73";
 import { HumanAI } from "./ai.js?v=73";
 import { OnlineMultiplayer } from "./multiplayer.js?v=73";
@@ -705,9 +705,9 @@ class GameApp {
     this.el.onlinePanel.classList.toggle("hidden", this.prefs.mode !== "online");
     this.el.btnStartMatch.classList.toggle("hidden", this.prefs.mode === "online");
     if (this.prefs.mode === "ai") {
-      this.el.btnStartMatch.textContent = "⚽ ¡Jugar Contra la Máquina!";
+      this.el.btnStartMatch.textContent = "Jugar";
     } else if (this.prefs.mode === "local") {
-      this.el.btnStartMatch.textContent = "⚽ ¡Jugar 2 Jugadores!";
+      this.el.btnStartMatch.textContent = "Jugar";
     }
     this.el.goalLimitGroup.classList.toggle("hidden", this.prefs.matchType !== "goals");
     if (this.el.menuFieldStrip) {
@@ -753,7 +753,7 @@ class GameApp {
 
   _syncMuteUI() {
     const muted = this.audio.isMuted();
-    this.el.btnSettingsMute.textContent = muted ? "Silenciados 🔇" : "Activados 🔊";
+    this.el.btnSettingsMute.textContent = muted ? "Silenciados" : "Activados";
     this.el.btnSettingsMute.setAttribute("aria-pressed", String(muted));
     this.el.btnSettingsMute.classList.toggle("is-active-toggle", !muted);
     this.el.btnGameMute.setAttribute("aria-pressed", String(muted));
@@ -765,7 +765,7 @@ class GameApp {
     const musicMuted = this.audio.isMusicMuted();
     const label = musicMuted ? "Activar música" : "Silenciar música";
     if (this.el.btnSettingsMusic) {
-      this.el.btnSettingsMusic.textContent = musicMuted ? "Silenciada ♪" : "Activada ♪";
+      this.el.btnSettingsMusic.textContent = musicMuted ? "Silenciada" : "Activada";
       this.el.btnSettingsMusic.setAttribute("aria-pressed", String(musicMuted));
       this.el.btnSettingsMusic.classList.toggle("is-active-toggle", !musicMuted);
     }
@@ -905,8 +905,8 @@ class GameApp {
     this.el.app.classList.remove("is-menu-open");
     this.el.menuScreen.classList.add("hidden");
     this.el.joiningOverlay.classList.remove("hidden");
-    this.el.joiningTitle.textContent = `Entrando a sala ${shortCode}...`;
-    this.el.joiningSub.textContent = "Aplicando las reglas del anfitrión";
+    this.el.joiningTitle.textContent = `Sala ${shortCode}`;
+    this.el.joiningSub.textContent = "Un momento";
     this.el.btnJoiningBack.classList.add("hidden");
 
     this._joinOnlineRoom(code, true);
@@ -922,7 +922,7 @@ class GameApp {
 
   /* ==================== FLUJO MULTIJUGADOR ONLINE ==================== */
   async _createOnlineRoom() {
-    this.el.onlineStatusMsg.textContent = "Creando invitación...";
+    this.el.onlineStatusMsg.textContent = "Creando sala...";
     this.el.onlineStatusMsg.classList.remove("is-error");
     this.el.btnCreateRoom.disabled = true;
 
@@ -959,7 +959,7 @@ class GameApp {
 
   async _joinOnlineRoom(rawCode, directFromUrl = false) {
     if (!directFromUrl) {
-      this.el.onlineStatusMsg.textContent = "Conectando a la sala...";
+      this.el.onlineStatusMsg.textContent = "Conectando...";
       this.el.onlineStatusMsg.classList.remove("is-error");
       this.el.btnJoinRoom.disabled = true;
     }
@@ -983,7 +983,7 @@ class GameApp {
         roomData
       );
       const shortCode = this.multiplayer.formatDisplayCode(code);
-      this.showToast(`Conectado a sala ${shortCode}. ¡Buen partido!`, 2400);
+      this.showToast(`Sala ${shortCode} conectada`, 2400);
     } catch (err) {
       const msg = err?.message || "No se pudo unir a la sala.";
       if (directFromUrl) {
@@ -1011,7 +1011,7 @@ class GameApp {
             aimGuide: roomData.config?.aimGuide || this.prefs.aimGuide,
             boardSeed: Number(roomData.boardSeed || roomData.config?.boardSeed || 1)
           });
-          this.showToast("¡Rival conectado! Comienza el partido.", 2400);
+          this.showToast("Rival conectado", 2400);
         }
       },
       onOpponentStatus: (connected) => {
@@ -1026,7 +1026,7 @@ class GameApp {
               this.disconnectGraceTimer = null;
               if (this.mode === "online" && this.phase !== "menu" && this.phase !== "finished") {
                 this.hasShownDisconnectNotice = true;
-                this.showToast("Tu rival se desconectó temporalmente...", 4000);
+                this.showToast("Rival sin conexión", 4000);
               }
             }, OPPONENT_DISCONNECT_GRACE_MS);
           }
@@ -1039,7 +1039,7 @@ class GameApp {
           // Mostrar aviso de reconexión únicamente si el usuario llegó a ver el aviso de desconexión
           if (this.hasShownDisconnectNotice) {
             this.hasShownDisconnectNotice = false;
-            this.showToast("Tu rival se reconectó.", 2200);
+            this.showToast("Rival de vuelta", 2200);
           }
         }
       },
@@ -1057,7 +1057,7 @@ class GameApp {
         const nextSeed = Number(roomData?.boardSeed || roomData?.config?.boardSeed || this.matchConfig.boardSeed || 1);
         const nextField = roomData?.fieldType || roomData?.config?.fieldType || this.matchConfig.fieldType || "classic";
         this.startMatch("online", { ...this.matchConfig, fieldType: nextField, boardSeed: nextSeed });
-        this.showToast("¡Revancha iniciada!", 2200);
+        this.showToast("Revancha", 2200);
       },
       onRoomClosed: () => {
         this._clearDisconnectGraceState();
@@ -1104,7 +1104,7 @@ class GameApp {
       this.world.ball.vx = 0;
       this.world.ball.vy = 0;
       this.audio.playNudge();
-      this.showToast("El rival acomodó la polca 1 mm", 1800);
+      this.showToast("Rival despegó la pelota", 1800);
       return;
     }
 
@@ -1534,7 +1534,7 @@ class GameApp {
     this.nudgeUsedThisTurn = true;
     this.audio.playNudge();
     this._updateHUD();
-    this.showToast("Polca acomodada 1 mm", 1400);
+    this.showToast("Pelota despegada", 1400);
 
     if (this.mode === "online") {
       this.onlineSeq += 1;
@@ -2287,7 +2287,7 @@ class GameApp {
   _activateGoldenGoal() {
     if (this.goldenGoal) return;
     this.goldenGoal = true;
-    this.showToast("¡Empate! Gol de Oro: el próximo gol gana.", 3600);
+    this.showToast("Empate: Gol de Oro", 3600);
     this._updateHUD();
   }
 
@@ -2332,13 +2332,13 @@ class GameApp {
     const blueWon = this.winner === blueP;
     const redWon = this.winner === redP;
 
-    this.el.summaryKicker.textContent = this.goldenGoal ? "GOL DE ORO" : "FINAL DEL PARTIDO";
+    this.el.summaryKicker.textContent = this.goldenGoal ? "GOL DE ORO" : "FINAL";
     if (this.el.summaryTitle) {
       this.el.summaryTitle.textContent = blueWon
-        ? "¡Victoria del Azul! 🏆"
+        ? "Gana el Azul"
         : redWon
-          ? "¡Victoria del Rojo! 🏆"
-          : "¡Empate!";
+          ? "Gana el Rojo"
+          : "Empate";
       this.el.summaryTitle.classList.toggle("is-blue", blueWon);
       this.el.summaryTitle.classList.toggle("is-red", redWon);
     }

@@ -1103,8 +1103,9 @@ body {
 }
 
 .flip-team__name {
-  font-size: 0.72rem;
-  font-weight: 900;
+  font-family: var(--font-goal);
+  font-size: 0.78rem;
+  font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   white-space: nowrap;
@@ -1128,9 +1129,9 @@ body {
 }
 
 .flip-tile__num {
-  font-family: var(--font-display);
-  font-size: 1.18rem;
-  font-weight: 900;
+  font-family: var(--font-goal);
+  font-size: 1.22rem;
+  font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
@@ -1174,8 +1175,9 @@ body {
 }
 
 .flip-turn {
-  font-size: 0.76rem;
-  font-weight: 900;
+  font-family: var(--font-goal);
+  font-size: 0.82rem;
+  font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: #ffffff;
@@ -1185,8 +1187,9 @@ body {
 }
 
 .flip-meta {
-  font-size: 0.58rem;
-  font-weight: 800;
+  font-family: var(--font-goal);
+  font-size: 0.62rem;
+  font-weight: 600;
   color: #fff6dc;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1475,8 +1478,9 @@ body {
 }
 
 .replay-skip-hint {
-  font-size: 0.66rem;
-  font-weight: 800;
+  font-family: var(--font-goal);
+  font-size: 0.72rem;
+  font-weight: 600;
   letter-spacing: 0.02em;
   color: #fff5e1;
   background: rgba(56, 30, 12, 0.88);
@@ -1664,8 +1668,9 @@ body {
 }
 
 .summary-kicker {
-  font-size: 0.84rem;
-  font-weight: 900;
+  font-family: var(--font-goal);
+  font-size: 0.9rem;
+  font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--color-cream);
@@ -1673,9 +1678,9 @@ body {
 
 .summary-title {
   margin: 2px 0 0;
-  font-family: var(--font-display);
-  font-size: 1.52rem;
-  font-weight: 900;
+  font-family: var(--font-goal);
+  font-size: 1.7rem;
+  font-weight: 700;
   line-height: 1.1;
   color: var(--color-text-dark);
 }
@@ -1715,8 +1720,7 @@ body {
 }
 
 .summary-side__badge {
-  visibility: hidden;
-  display: inline-block;
+  display: none;
   padding: 2px 9px;
   border-radius: 999px;
   background: linear-gradient(180deg, var(--color-amber-top) 0%, var(--color-amber) 100%);
@@ -1732,7 +1736,7 @@ body {
 }
 
 .summary-side.is-winner .summary-side__badge {
-  visibility: visible;
+  display: none;
 }
 
 .summary-ribbon {
@@ -1775,8 +1779,9 @@ body {
 }
 
 .summary-side__team {
-  font-size: 0.86rem;
-  font-weight: 900;
+  font-family: var(--font-goal);
+  font-size: 0.92rem;
+  font-weight: 700;
   letter-spacing: 0.06em;
   line-height: 1.1;
   color: #ffffff;
@@ -1808,9 +1813,9 @@ body {
 }
 
 .summary-tile__num {
-  font-family: var(--font-display);
-  font-size: 1.72rem;
-  font-weight: 900;
+  font-family: var(--font-goal);
+  font-size: 1.8rem;
+  font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
 }
@@ -1824,9 +1829,9 @@ body {
 }
 
 .summary-dash {
-  font-family: var(--font-display);
+  font-family: var(--font-goal);
   font-size: 1.5rem;
-  font-weight: 900;
+  font-weight: 700;
   color: var(--color-text-muted);
   padding-bottom: 14px;
   flex-shrink: 0;
@@ -1840,9 +1845,9 @@ body {
 }
 
 .summary-btn--rematch {
-  font-family: var(--font-display);
-  font-size: 1.06rem;
-  font-weight: 900;
+  font-family: var(--font-goal);
+  font-size: 1.1rem;
+  font-weight: 700;
 }
 
 .summary-btn--menu {
@@ -1906,15 +1911,15 @@ body {
   }
 
   .chip-btn {
-    min-width: 30px;
-    min-height: 28px;
-    height: 28px;
+    min-width: 32px;
+    min-height: 32px;
+    height: 32px;
     padding: 0 8px;
-    font-size: 0.74rem;
+    font-size: 0.76rem;
   }
 
   .chip-btn--icon {
-    width: 30px;
+    width: 32px;
     padding: 0;
   }
 
