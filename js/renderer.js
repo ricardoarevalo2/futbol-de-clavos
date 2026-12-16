@@ -31,7 +31,7 @@ const STICK_WIDTH = 0.125;
 const STICK_THICK = 0.017;
 const STICK_BASE_Y = 0.024;
 const BALL_R = BOARD.BALL_RADIUS * S;
-const BALL_VIS_R = BALL_R * 1.39; // Malla visual extra "chunky" (+18% sobre v79) conservando intacto el radio físico
+const BALL_VIS_R = BALL_R * 1.58; // Malla visual +14% adicional sobre v80 (conservando intacto el radio físico)
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -1791,9 +1791,9 @@ export class BoardRenderer {
       const washerRgb = isBlue ? "37, 99, 235" : "220, 38, 38";
       paintParquetNailReflection(toTexX(vp.x), toTexY(vp.y), {
         washerRgb,
-        washerR: 13.6,
-        baseR: 6.4,
-        shaftW: 12.2,
+        washerR: 14.3,
+        baseR: 7.2,
+        shaftW: 13.6,
         visibleDropPx: 30,
         washerAlpha: 0.38,
         steelAlpha: 0.38,
@@ -4557,16 +4557,16 @@ export class BoardRenderer {
     this.nailRingEntries = [];
     this.nailEntriesById = new Map();
 
-    // Clavos 3D estilo "chunky" / juguete robusto (sin tocar física):
-    // vástago sólido (r ~0.064), cabeza ancha biselada (r ~0.121) y arandela prominente (r ~0.135)
-    const shaftGeo = new THREE.CylinderGeometry(0.062, 0.066, NAIL_HEIGHT, 16);
-    const neckGeo = new THREE.CylinderGeometry(0.098, 0.062, 0.036, 18);
-    const headGeo = new THREE.CylinderGeometry(0.121, 0.124, 0.036, 22);
-    const bevelCapGeo = new THREE.CylinderGeometry(0.098, 0.121, 0.018, 22);
-    const ringGeo = new THREE.CylinderGeometry(0.133, 0.138, 0.03, 22);
-    const contactRingGeo = new THREE.RingGeometry(0.136, 0.158, 22);
+    // Clavos 3D con un poco más de cuerpo en vástago (r ~0.072) y cabeza (r ~0.134),
+    // conservando la misma altura y arandelas equilibradas (sin tocar física)
+    const shaftGeo = new THREE.CylinderGeometry(0.07, 0.074, NAIL_HEIGHT, 16);
+    const neckGeo = new THREE.CylinderGeometry(0.108, 0.07, 0.038, 18);
+    const headGeo = new THREE.CylinderGeometry(0.133, 0.136, 0.04, 22);
+    const bevelCapGeo = new THREE.CylinderGeometry(0.108, 0.133, 0.02, 22);
+    const ringGeo = new THREE.CylinderGeometry(0.14, 0.145, 0.032, 22);
+    const contactRingGeo = new THREE.RingGeometry(0.144, 0.166, 22);
     contactRingGeo.rotateX(-Math.PI / 2);
-    const nailWearGeo = new THREE.CircleGeometry(0.195, 16);
+    const nailWearGeo = new THREE.CircleGeometry(0.205, 16);
     nailWearGeo.rotateX(-Math.PI / 2);
 
     const nailRand = mulberry32(90210);
@@ -4591,9 +4591,9 @@ export class BoardRenderer {
       contactBorder.position.y = 0.0048;
       grp.add(contactBorder);
 
-      // Arandela de equipo saturada (#2563EB Azul / #DC2626 Rojo) gruesa y táctil
+      // Arandela de equipo saturada (#2563EB Azul / #DC2626 Rojo) equilibrada alrededor del vástago
       const ring = new THREE.Mesh(ringGeo, this._teamMaterial(n.team));
-      ring.position.y = 0.015;
+      ring.position.y = 0.016;
       ring.receiveShadow = true;
       grp.add(ring);
 
@@ -4612,23 +4612,23 @@ export class BoardRenderer {
 
       // Cuello cónico sólido bajo la cabeza del clavo
       const neck = new THREE.Mesh(neckGeo, shaftMat);
-      neck.position.y = NAIL_HEIGHT - 0.018;
+      neck.position.y = NAIL_HEIGHT - 0.019;
       neck.castShadow = true;
       stem.add(neck);
 
-      // Cabeza metálica "chunky" con grosor y bisel superior limpio que captura brillo metálico claro
+      // Cabeza metálica "chunky" con mayor volumen y bisel superior limpio
       const headRotY = nailRand() * Math.PI * 2;
-      const headTiltX = (nailRand() - 0.5) * 0.028;
-      const headTiltZ = (nailRand() - 0.5) * 0.028;
+      const headTiltX = (nailRand() - 0.5) * 0.026;
+      const headTiltZ = (nailRand() - 0.5) * 0.026;
 
       const head = new THREE.Mesh(headGeo, nailMat);
-      head.position.y = NAIL_HEIGHT + 0.006;
+      head.position.y = NAIL_HEIGHT + 0.007;
       head.rotation.set(headTiltX, headRotY, headTiltZ);
       head.castShadow = true;
       stem.add(head);
 
       const bevelCap = new THREE.Mesh(bevelCapGeo, nailMat);
-      bevelCap.position.y = NAIL_HEIGHT + 0.032;
+      bevelCap.position.y = NAIL_HEIGHT + 0.036;
       bevelCap.rotation.set(headTiltX, headRotY, headTiltZ);
       stem.add(bevelCap);
 
@@ -4778,13 +4778,13 @@ export class BoardRenderer {
     this.currentMarbleStyle = "classic-soccer";
 
     // Sombra de contacto circular natural bajo la pelota en TODAS las canchas para máxima separación del piso
-    const contactGeo = new THREE.PlaneGeometry(BALL_VIS_R * 2.4, BALL_VIS_R * 2.4);
+    const contactGeo = new THREE.PlaneGeometry(BALL_VIS_R * 2.38, BALL_VIS_R * 2.38);
     contactGeo.rotateX(-Math.PI / 2);
     const contactMat = new THREE.MeshBasicMaterial({
       map: this.texSoftBallShadow,
       color: 0xffffff,
       transparent: true,
-      opacity: 0.76,
+      opacity: 0.78,
       depthWrite: false
     });
     this.ballContactShadowMesh = new THREE.Mesh(contactGeo, contactMat);
