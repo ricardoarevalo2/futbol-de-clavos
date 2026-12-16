@@ -4048,51 +4048,51 @@ export class BoardRenderer {
 
     const tireRand = mulberry32(44929);
     const tireEntries = [];
-    // Dos neumáticos tirados planos sobre la tierra fuera de la línea de juego (sin tapar ni chocar con el perímetro)
+    // Dos neumáticos tirados planos cerca del perímetro exterior (sin invadir la zona de juego y visibles en encuadre)
     const flatTires = [
-      { x: 5.42, y: 0.092, z: -3.26, rx: 0.05, ry: 0.42, rz: -0.04, sc: 1.02 },
-      { x: -4.18, y: 0.089, z: 3.58, rx: -0.04, ry: -0.78, rz: 0.05, sc: 0.95 }
+      { x: 5.18, y: 0.092, z: -2.96, rx: 0.05, ry: 0.42, rz: -0.04, sc: 0.96 },
+      { x: -5.12, y: 0.089, z: 2.98, rx: -0.04, ry: -0.78, rz: 0.05, sc: 0.92 }
     ];
     const tooCloseToFlat = (tx, tz) =>
-      flatTires.some((ft) => Math.hypot(tx - ft.x, tz - ft.z) < 0.88);
+      flatTires.some((ft) => Math.hypot(tx - ft.x, tz - ft.z) < 0.84);
 
-    // Marcación perimetral irregular de cancha de barrio: separados de los elásticos (±2.76 / ±4.68)
+    // Marcación perimetral irregular de cancha de barrio: más cerca del perímetro pero respetando los elásticos (±2.76 / ±4.68)
     for (const sz of [-1, 1]) {
-      let x = -4.95 + tireRand() * 0.45;
-      while (x <= 4.95) {
-        if (tireRand() > 0.15) {
-          const tx = x + (tireRand() - 0.5) * 0.28;
-          const tz = sz * (3.64 + tireRand() * 0.34);
+      let x = -4.65 + tireRand() * 0.42;
+      while (x <= 4.65) {
+        if (tireRand() > 0.14) {
+          const tx = x + (tireRand() - 0.5) * 0.26;
+          const tz = sz * (3.04 + tireRand() * 0.22);
           if (!tooCloseToFlat(tx, tz)) {
             tireEntries.push({
               x: tx,
               y: 0.025 + tireRand() * 0.055,
               z: tz,
-              rx: Math.PI * 0.5 + (tireRand() - 0.5) * 0.24,
-              ry: (tireRand() - 0.5) * 0.52,
-              rz: (tireRand() - 0.5) * 0.22,
-              sc: 0.88 + tireRand() * 0.22
+              rx: Math.PI * 0.5 + (tireRand() - 0.5) * 0.22,
+              ry: (tireRand() - 0.5) * 0.48,
+              rz: (tireRand() - 0.5) * 0.2,
+              sc: 0.86 + tireRand() * 0.2
             });
           }
         }
-        x += 1.38 + tireRand() * 0.56;
+        x += 1.36 + tireRand() * 0.52;
       }
     }
-    // Fondos tras los arcos (dejando respirar el sector central del arco, con separación irregular)
+    // Fondos tras los arcos (dejando despejado el centro del arco y visibles dentro del encuadre normal)
     for (const sx of [-1, 1]) {
-      for (const zBase of [-2.82, -1.72, 1.72, 2.82]) {
+      for (const zBase of [-2.38, -1.48, 1.48, 2.38]) {
         if (tireRand() < 0.1) continue;
-        const tx = sx * (5.92 + tireRand() * 0.34);
-        const tz = zBase + (tireRand() - 0.5) * 0.32;
+        const tx = sx * (5.26 + tireRand() * 0.26);
+        const tz = zBase + (tireRand() - 0.5) * 0.28;
         if (!tooCloseToFlat(tx, tz)) {
           tireEntries.push({
             x: tx,
             y: 0.025 + tireRand() * 0.055,
             z: tz,
-            rx: Math.PI * 0.5 + (tireRand() - 0.5) * 0.22,
-            ry: Math.PI * 0.5 + (tireRand() - 0.5) * 0.52,
-            rz: (tireRand() - 0.5) * 0.2,
-            sc: 0.88 + tireRand() * 0.2
+            rx: Math.PI * 0.5 + (tireRand() - 0.5) * 0.2,
+            ry: Math.PI * 0.5 + (tireRand() - 0.5) * 0.48,
+            rz: (tireRand() - 0.5) * 0.18,
+            sc: 0.86 + tireRand() * 0.18
           });
         }
       }
@@ -5539,17 +5539,25 @@ export class BoardRenderer {
   }
 
   _buildAimVisuals() {
-    // Flecha con cuerpo subdividido en 16 tramos para degradado longitudinal vibrante (creada 1 sola vez)
+    // Flecha con cuerpo subdividido en 16 tramos y perfil ligeramente cónico (más ancho atrás, se afina hacia la punta)
     const shaftGeo = new THREE.PlaneGeometry(1, 1, 16, 1);
     shaftGeo.rotateX(-Math.PI / 2);
     shaftGeo.translate(0.5, 0, 0);
+    const shaftPos = shaftGeo.attributes.position;
+    for (let i = 0; i < shaftPos.count; i++) {
+      const u = THREE.MathUtils.clamp(shaftPos.getX(i), 0, 1);
+      // Ancho 1.18x en el nacimiento junto a la pelota -> se afina suavemente a 0.76x justo antes de abrirse en la cabeza
+      const taper = THREE.MathUtils.lerp(1.18, 0.76, Math.pow(u, 0.85));
+      shaftPos.setZ(i, shaftPos.getZ(i) * taper);
+    }
+    shaftPos.needsUpdate = true;
 
-    // Punta estilizada tipo dardo/chevrón limpio apuntando a +X
+    // Punta estilizada tipo dardo/chevrón robusto apuntando a +X
     const headShape = new THREE.Shape();
     headShape.moveTo(0, -0.5);
     headShape.lineTo(1, 0);
     headShape.lineTo(0, 0.5);
-    headShape.lineTo(0.2, 0);
+    headShape.lineTo(0.18, 0);
     headShape.closePath();
     const headGeo = new THREE.ShapeGeometry(headShape);
     headGeo.rotateX(-Math.PI / 2);
@@ -6124,13 +6132,13 @@ export class BoardRenderer {
   }
 
   /**
-   * Calcula límites de pan seguros para zoom 1.4x según el aspecto y elevación actuales
-   * para alcanzar completamente los bordes y esquinas del tablero sin mostrar vacío fuera de la mesa.
+   * Calcula límites de pan seguros para zoom ~1.2x según el aspecto y elevación actuales
+   * para alcanzar cómodamente los bordes y esquinas del tablero sin mostrar vacío fuera de la mesa.
    */
   _computeAimPanLimits() {
-    const zoomMax = 1.4;
-    const frameHalfX = BOARD_W_3D * 0.5 + 0.44;
-    const frameHalfZ = BOARD_H_3D * 0.5 + 0.44;
+    const zoomMax = 1.2;
+    const frameHalfX = BOARD_W_3D * 0.5 + 0.36;
+    const frameHalfZ = BOARD_H_3D * 0.5 + 0.36;
 
     const halfFovRad = THREE.MathUtils.degToRad((this.baseCamera.fov || 35) * 0.5);
     const aspect = this.baseCamera.aspect || 1.5;
@@ -6142,21 +6150,21 @@ export class BoardRenderer {
       const visHalfWorldX = visHalfScreenY / sinElev;
       const visHalfWorldZ = visHalfScreenX;
       return {
-        maxPanX: THREE.MathUtils.clamp(frameHalfX - visHalfWorldX + 0.14, 0.9, 2.2),
-        maxPanZ: THREE.MathUtils.clamp(frameHalfZ - visHalfWorldZ + 0.12, 0.65, 1.5)
+        maxPanX: THREE.MathUtils.clamp(frameHalfX - visHalfWorldX + 0.12, 0.55, 1.55),
+        maxPanZ: THREE.MathUtils.clamp(frameHalfZ - visHalfWorldZ + 0.1, 0.4, 1.05)
       };
     }
 
     const visHalfWorldX = visHalfScreenX;
     const visHalfWorldZ = visHalfScreenY / sinElev;
     return {
-      maxPanX: THREE.MathUtils.clamp(frameHalfX - visHalfWorldX + 0.12, 0.85, 2.15),
-      maxPanZ: THREE.MathUtils.clamp(frameHalfZ - visHalfWorldZ + 0.14, 0.9, 1.65)
+      maxPanX: THREE.MathUtils.clamp(frameHalfX - visHalfWorldX + 0.1, 0.55, 1.5),
+      maxPanZ: THREE.MathUtils.clamp(frameHalfZ - visHalfWorldZ + 0.12, 0.55, 1.15)
     };
   }
 
   /**
-   * Actualiza de forma suave e independiente de los FPS el zoom dinámico al apuntar (1.4x)
+   * Actualiza de forma suave e independiente de los FPS el zoom dinámico al apuntar (~1.2x)
    * y el encuadre direccional (look-ahead) hacia donde apunta el jugador en X y Z.
    */
   updateAimCamera(dt, target) {
@@ -6169,14 +6177,14 @@ export class BoardRenderer {
       const power = Number.isFinite(target.power) ? Math.max(0, Math.min(1, target.power)) : 0;
       let aimDirX = target.attackSignX === -1 ? -1 : 1;
       let aimDirZ = 0;
-      let lookAheadDist = 0.95;
+      let lookAheadDist = 0.75;
 
       if (power >= 0.03 && Number.isFinite(target.angle)) {
         const visAngle = physicsAngleToVisual(target.angle, this.flipPerspective);
         aimDirX = Math.cos(visAngle);
         aimDirZ = Math.sin(visAngle);
-        // Look-ahead generoso (2.10 -> 2.75 unidades de mundo) en la dirección real de apuntado
-        lookAheadDist = 2.1 + power * 0.65;
+        // Look-ahead equilibrado (1.65 -> 2.15 unidades de mundo) adaptado al zoom cómodo ~1.2x
+        lookAheadDist = 1.65 + power * 0.5;
       }
 
       const { maxPanX, maxPanZ } = this._computeAimPanLimits();
@@ -6225,10 +6233,10 @@ export class BoardRenderer {
     this.baseCamera.lookAt(baseTx, 0, baseTz);
     this.baseCamera.updateMatrixWorld();
 
-    // 2. Curva smoothstep sobre el progreso para un arranque progresivo sin golpe (1.0x -> 1.4x)
+    // 2. Curva smoothstep sobre el progreso para un arranque progresivo sin golpe (1.0x -> 1.2x)
     const rawP = this.aimZoomProgress > 0.001 ? Math.min(1, this.aimZoomProgress) : 0;
     const zp = rawP * rawP * (3 - 2 * rawP);
-    const targetZoom = zp > 0 ? 1 + 0.4 * zp : 1;
+    const targetZoom = zp > 0 ? 1 + 0.2 * zp : 1;
     if (Math.abs(targetZoom - this._lastAppliedZoom) > 1e-5) {
       this.camera.zoom = targetZoom;
       this.camera.updateProjectionMatrix();
@@ -6876,13 +6884,13 @@ export class BoardRenderer {
       return;
     }
 
-    // Flecha firme, ligeramente más ancha y con nacimiento difuminado limpio (sin corte negro brusco sobre la pelota)
-    const coreWidth = isBounce ? 0.165 : 0.212;
-    const borderPad = isBounce ? 0.022 : 0.028;
+    // Flecha firme, más chunky y ligeramente cónica (más ancha atrás, se afina antes de abrirse en la cabeza)
+    const coreWidth = isBounce ? 0.19 : 0.248;
+    const borderPad = isBounce ? 0.024 : 0.03;
     const shadowWidth = coreWidth + borderPad * 2.1;
 
-    const baseHeadLen = isBounce ? 0.3 : 0.37;
-    const baseHeadWidth = isBounce ? 0.38 : 0.47;
+    const baseHeadLen = isBounce ? 0.32 : 0.4;
+    const baseHeadWidth = isBounce ? 0.42 : 0.54;
     const headLen = Math.min(baseHeadLen, totalLen * 0.46);
     const headScale = headLen / baseHeadLen;
     const headWidth = baseHeadWidth * headScale;

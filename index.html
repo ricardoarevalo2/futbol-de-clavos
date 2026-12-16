@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,800;9..144,900&family=Fredoka:wght@600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="./styles.css?v=83" />
+  <link rel="stylesheet" href="./styles.css?v=84" />
   <script type="importmap">
     {
       "imports": {
@@ -109,9 +109,15 @@
           <span id="goal-banner-sub" class="goal-banner__sub">0 - 0</span>
         </div>
 
-        <!-- Indicador de Repetición estilo transmisión en esquina superior izquierda -->
+        <!-- Indicador de Repetición deportivo estilo arcade/TV en esquina superior izquierda -->
         <div id="replay-hud" class="replay-hud hidden" aria-live="polite">
-          <span class="replay-badge"><span class="replay-dot" aria-hidden="true"></span>REPETICIÓN</span>
+          <span class="replay-badge">
+            <span class="replay-live-pill" aria-hidden="true">
+              <span class="replay-dot"></span>
+              <span class="replay-play-icon">▶</span>
+            </span>
+            <span class="replay-label">REPETICIÓN</span>
+          </span>
           <span class="replay-skip-hint">Toca para saltar</span>
         </div>
 
@@ -240,7 +246,7 @@
           ⚽ ¡Jugar Contra la Máquina!
         </button>
       </div>
-      <span class="version-tag" aria-label="Versión del juego">v83</span>
+      <span class="version-tag" aria-label="Versión del juego">v84</span>
     </section>
 
     <!-- ==================== OVERLAY DE CONEXIÓN DIRECTA (?sala=CODIGO) ==================== -->
@@ -441,6 +447,6 @@
     </div>
   </div>
 
-  <script type="module" src="./js/main.js?v=83"></script>
+  <script type="module" src="./js/main.js?v=84"></script>
 </body>
 </html>

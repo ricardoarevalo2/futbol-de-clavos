@@ -1402,7 +1402,7 @@ body {
   }
 }
 
-/* Distintivo estilo transmisión en esquina superior izquierda (libera el centro) */
+/* Distintivo deportivo chunky estilo transmisión arcade en esquina superior izquierda (libera el centro) */
 .replay-hud {
   position: absolute;
   top: 10px;
@@ -1410,55 +1410,106 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  background: var(--color-cream);
-  border: 2px solid var(--color-border-dark);
-  border-left: 5px solid var(--color-amber);
-  border-radius: 12px;
-  padding: 5px 11px;
-  box-shadow: 0 3px 0 var(--color-border-dark);
+  background: linear-gradient(180deg, #ffe06d 0%, #f5a623 56%, #df8312 100%);
+  border: 2.5px solid var(--color-border-dark);
+  border-radius: 999px;
+  padding: 4px 7px 4px 5px;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 252, 232, 0.72),
+    0 4px 0 var(--color-border-dark),
+    0 8px 16px rgba(18, 8, 2, 0.42);
   pointer-events: none;
   z-index: 8;
   will-change: transform, opacity;
-  animation: replay-badge-in 0.2s ease-out both;
+  animation: replay-badge-in 0.32s cubic-bezier(0.22, 1.25, 0.36, 1) both;
 }
 
 .replay-badge {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  font-size: 0.72rem;
-  font-weight: 900;
-  letter-spacing: 0.1em;
-  color: var(--color-text-dark);
+  gap: 7px;
   white-space: nowrap;
 }
 
+.replay-live-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  background: linear-gradient(180deg, #ef4444 0%, #c81e1e 100%);
+  border: 2px solid var(--color-border-dark);
+  border-radius: 999px;
+  padding: 2px 7px 2px 6px;
+  box-shadow: inset 0 1.5px 0 rgba(255, 210, 210, 0.5);
+}
+
 .replay-dot {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  background: var(--color-red);
+  background: #fff7ed;
+  box-shadow: 0 0 0 2px rgba(255, 247, 237, 0.28);
   flex-shrink: 0;
-  animation: blink 1.05s ease-in-out infinite;
+  will-change: transform, opacity;
+  animation: replay-pulse 1.05s ease-in-out infinite;
+}
+
+.replay-play-icon {
+  font-size: 0.62rem;
+  line-height: 1;
+  color: #fffaf0;
+  transform: translateY(-0.5px);
+}
+
+.replay-label {
+  font-family: var(--font-goal, var(--font-display));
+  font-size: 0.84rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #fffdf8;
+  text-shadow:
+    0 1.5px 0 var(--color-border-dark),
+    0 -1px 0 var(--color-border-dark),
+    1px 0 0 var(--color-border-dark),
+    -1px 0 0 var(--color-border-dark);
+  padding-right: 2px;
 }
 
 .replay-skip-hint {
-  font-size: 0.65rem;
-  font-weight: 700;
-  color: var(--color-text-muted);
-  padding-left: 8px;
-  border-left: 1.5px solid rgba(74, 46, 26, 0.24);
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #fff5e1;
+  background: rgba(56, 30, 12, 0.88);
+  border: 1.5px solid rgba(56, 30, 12, 0.95);
+  border-radius: 999px;
+  padding: 3px 9px;
   white-space: nowrap;
 }
 
 @keyframes replay-badge-in {
-  from { opacity: 0; transform: translateY(-6px); }
-  to { opacity: 1; transform: translateY(0); }
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.84);
+  }
+  70% {
+    opacity: 1;
+    transform: translateY(1px) scale(1.04);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
 }
 
-@keyframes blink {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.24; }
+@keyframes replay-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.72);
+  }
 }
 
 .game-toast {
@@ -2433,12 +2484,22 @@ body {
     top: 7px;
     left: calc(10px + env(safe-area-inset-left));
     gap: 6px;
-    padding: 4px 9px;
+    padding: 3px 6px 3px 4px;
+    border-width: 2px;
+    box-shadow:
+      inset 0 1.5px 0 rgba(255, 252, 232, 0.7),
+      0 3px 0 var(--color-border-dark),
+      0 6px 12px rgba(18, 8, 2, 0.38);
   }
 
   .replay-badge {
-    font-size: 0.64rem;
     gap: 5px;
+  }
+
+  .replay-live-pill {
+    padding: 1.5px 5.5px 1.5px 5px;
+    gap: 3px;
+    border-width: 1.5px;
   }
 
   .replay-dot {
@@ -2446,9 +2507,17 @@ body {
     height: 6px;
   }
 
+  .replay-play-icon {
+    font-size: 0.54rem;
+  }
+
+  .replay-label {
+    font-size: 0.74rem;
+  }
+
   .replay-skip-hint {
     font-size: 0.58rem;
-    padding-left: 6px;
+    padding: 2px 7px;
   }
 }
 
