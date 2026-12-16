@@ -31,7 +31,7 @@ const STICK_WIDTH = 0.125;
 const STICK_THICK = 0.017;
 const STICK_BASE_Y = 0.024;
 const BALL_R = BOARD.BALL_RADIUS * S;
-const BALL_VIS_R = BALL_R * 1.58; // Malla visual +14% adicional sobre v80 (conservando intacto el radio físico)
+const BALL_VIS_R = BALL_R * 1.42; // Malla visual equilibrada (-10% respecto a v81, conservando intacto el radio físico)
 
 function mulberry32(seed) {
   let a = seed >>> 0;
