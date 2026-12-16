@@ -5907,7 +5907,10 @@ export class BoardRenderer {
     g.holdT = 0;
     if (this.goalExitMesh) this.goalExitMesh.visible = false;
     if (this.ballMesh) this.ballMesh.visible = true;
-    if (this.ballContactShadowMesh) this.ballContactShadowMesh.visible = true;
+    if (this.ballContactShadowMesh) {
+      this.ballContactShadowMesh.visible = true;
+      this.ballContactShadowMesh.scale.setScalar(1);
+    }
   }
 
   _startGoalExit(vxOverride = null, vyOverride = null, xOverride = null, yOverride = null) {
@@ -5916,7 +5919,7 @@ export class BoardRenderer {
     const vx = vxOverride !== null ? vxOverride : ball.vx;
     const vy = vyOverride !== null ? vyOverride : ball.vy;
     const speed = Math.hypot(vx, vy);
-    if (speed < 380) return; // goles suaves: comportamiento normal
+    if (speed < 5) return; // solo evita división por cero si la pelota estuviera detenida
     const bx = xOverride !== null ? xOverride : ball.x;
     const by = yOverride !== null ? yOverride : ball.y;
     const p0 = physicsToVisual(bx, by, this.flipPerspective);
@@ -5926,17 +5929,18 @@ export class BoardRenderer {
     const len = Math.hypot(dx, dz) || 1;
     dx /= len;
     dz /= len;
+    const speedFrac = Math.min(1, speed / 950);
     const g = this.goalExit;
     g.active = true;
     g.held = true;
     g.t = 0;
     g.holdT = 0;
-    g.dur = 1.0;
+    g.dur = 0.72 + speedFrac * 0.48;
     g.x0 = xOverride !== null ? toWorldX(p0.x) : this.ballMesh.position.x;
     g.z0 = yOverride !== null ? toWorldZ(p0.y) : this.ballMesh.position.z;
     g.dx = dx;
     g.dz = dz;
-    g.v0 = Math.min(speed, 1180) * S * 0.8;
+    g.v0 = Math.min(speed, 1180) * S;
     g.dist = 0;
     g.lastDist = 0;
     this.goalExitMesh.material = this.ballMesh.material;
@@ -5945,7 +5949,11 @@ export class BoardRenderer {
     this.goalExitMesh.position.set(g.x0, BALL_VIS_R, g.z0);
     this.goalExitMesh.visible = true;
     this.ballMesh.visible = false;
-    if (this.ballContactShadowMesh) this.ballContactShadowMesh.visible = false;
+    if (this.ballContactShadowMesh) {
+      this.ballContactShadowMesh.visible = true;
+      this.ballContactShadowMesh.scale.setScalar(1);
+      this.ballContactShadowMesh.position.set(g.x0, 0.0042, g.z0);
+    }
   }
 
   startReplayGoalExit(bx, by, vx, vy) {
@@ -5965,7 +5973,7 @@ export class BoardRenderer {
     if (!g.active) return;
     g.t += dt;
     const u = Math.min(1, g.t / g.dur);
-    const k = 3.2;
+    const k = 2.6;
     const dist = (g.v0 / k) * (1 - Math.exp(-k * g.t));
     const step = dist - g.lastDist;
     g.lastDist = dist;
@@ -5978,14 +5986,19 @@ export class BoardRenderer {
       m.quaternion.premultiply(this._rollQuat);
     }
     // Salida limpia: en el último tramo se encoge suavemente y se hunde
-    const fade = u < 0.55 ? 0 : (u - 0.55) / 0.45;
+    const fade = u < 0.65 ? 0 : (u - 0.65) / 0.35;
     const e = fade * fade * (3 - 2 * fade);
     const sc = Math.max(0.001, 1 - e);
     m.scale.setScalar(sc);
     m.position.y = BALL_VIS_R * sc;
+    if (this.ballContactShadowMesh) {
+      this.ballContactShadowMesh.position.set(m.position.x, 0.0042, m.position.z);
+      this.ballContactShadowMesh.scale.setScalar(sc);
+    }
     if (u >= 1) {
       g.active = false;
       m.visible = false; // la pelota real permanece oculta hasta la repetición / reinicio
+      if (this.ballContactShadowMesh) this.ballContactShadowMesh.visible = false;
     }
   }
 
@@ -6830,7 +6843,7 @@ export class BoardRenderer {
     const ballWorldX = toWorldX(ballVis.x);
     const ballWorldZ = toWorldZ(ballVis.y);
     this.ballMesh.position.set(ballWorldX, BALL_VIS_R, ballWorldZ);
-    if (this.ballContactShadowMesh) {
+    if (this.ballContactShadowMesh && !this.goalExit.held) {
       this.ballContactShadowMesh.position.set(ballWorldX, 0.0042, ballWorldZ);
     }
 
