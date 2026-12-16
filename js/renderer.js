@@ -205,6 +205,9 @@ export class BoardRenderer {
     this.ringPool = [];
     this.confettiPool = [];
     this.ballTrail = [];
+    // Salida visual desacoplada de la pelota en gol potente sobre tierra (solo render; no toca la física)
+    this.goalExit = { active: false, held: false, t: 0, dur: 1.0, holdT: 0, x0: 0, z0: 0, dx: 0, dz: 0, v0: 0, dist: 0, lastDist: 0 };
+    this.goalExitMesh = null;
     this.shakeTime = 0;
     this.shakeDuration = 0.36;
     this.shakeAmp = 0;
@@ -512,24 +515,25 @@ export class BoardRenderer {
 
     // Arandelas de equipo bien saturadas para máxima separación figura-fondo
     this.matTeamBlue = new THREE.MeshStandardMaterial({
-      color: 0x2563eb,
-      roughness: 0.32,
-      metalness: 0.14,
-      envMapIntensity: 0.98
+      color: 0x2a5fd0,
+      roughness: 0.5,
+      metalness: 0.06,
+      envMapIntensity: 0.68
     });
 
     this.matTeamRed = new THREE.MeshStandardMaterial({
-      color: 0xdc2626,
-      roughness: 0.32,
-      metalness: 0.14,
-      envMapIntensity: 0.98
+      color: 0xc82c2c,
+      roughness: 0.5,
+      metalness: 0.06,
+      envMapIntensity: 0.68
     });
 
     // Borde oscuro fino de contacto alrededor de cada arandela de equipo
+    // (sutil y translúcido: integra la arandela con la superficie en lugar de recortarla)
     this.matNailContactRing = new THREE.MeshBasicMaterial({
-      color: 0x110c08,
+      color: 0x1a120b,
       transparent: true,
-      opacity: 0.74,
+      opacity: 0.2,
       depthWrite: false
     });
 
@@ -4565,7 +4569,7 @@ export class BoardRenderer {
     const goalFrontPostGeo = new THREE.CylinderGeometry(0.048, 0.048, GOAL_BAR_Y, 16);
     const goalFrontJointGeo = new THREE.SphereGeometry(0.05, 14, 10);
     const ringGeo = new THREE.CylinderGeometry(0.098, 0.102, 0.016, 20);
-    const contactRingGeo = new THREE.RingGeometry(0.099, 0.116, 20);
+    const contactRingGeo = new THREE.RingGeometry(0.099, 0.111, 20);
     contactRingGeo.rotateX(-Math.PI / 2);
     const postWearGeo = new THREE.CircleGeometry(0.145, 16);
     postWearGeo.rotateX(-Math.PI / 2);
@@ -4964,7 +4968,7 @@ export class BoardRenderer {
     const headGeo = new THREE.CylinderGeometry(0.133, 0.136, 0.04, 22);
     const bevelCapGeo = new THREE.CylinderGeometry(0.108, 0.133, 0.02, 22);
     const ringGeo = new THREE.CylinderGeometry(0.14, 0.145, 0.032, 22);
-    const contactRingGeo = new THREE.RingGeometry(0.144, 0.166, 22);
+    const contactRingGeo = new THREE.RingGeometry(0.144, 0.158, 22);
     contactRingGeo.rotateX(-Math.PI / 2);
     const nailWearGeo = new THREE.CircleGeometry(0.205, 16);
     nailWearGeo.rotateX(-Math.PI / 2);
@@ -5182,6 +5186,12 @@ export class BoardRenderer {
     this.ballMesh.receiveShadow = true;
     this.scene.add(this.ballMesh);
     this.currentMarbleStyle = "classic-soccer";
+
+    // Pelota auxiliar (una sola vez) para la salida visual de gol potente en tierra
+    this.goalExitMesh = new THREE.Mesh(geo, this.marbleMaterials["classic-soccer"]);
+    this.goalExitMesh.castShadow = true;
+    this.goalExitMesh.visible = false;
+    this.scene.add(this.goalExitMesh);
 
     // Sombra de contacto circular natural bajo la pelota en TODAS las canchas para máxima separación del piso
     const contactGeo = new THREE.PlaneGeometry(BALL_VIS_R * 2.38, BALL_VIS_R * 2.38);
@@ -5780,6 +5790,7 @@ export class BoardRenderer {
 
   setFieldType(fieldType) {
     const next = FIELD_CONFIGS[fieldType] ? fieldType : "classic";
+    this._clearGoalExit();
     this.fieldType = next;
     const isClassic = next === "classic";
     const bundle = this._getOrCreatePitchBundle(next);
@@ -5888,7 +5899,89 @@ export class BoardRenderer {
     this.parquetCacheKey = null;
   }
 
+  _clearGoalExit() {
+    const g = this.goalExit;
+    if (!g || (!g.active && !g.held)) return;
+    g.active = false;
+    g.held = false;
+    g.holdT = 0;
+    if (this.goalExitMesh) this.goalExitMesh.visible = false;
+    if (this.ballMesh) this.ballMesh.visible = true;
+    if (this.ballContactShadowMesh) this.ballContactShadowMesh.visible = true;
+  }
+
+  _startGoalExit() {
+    const ball = this.world && this.world.ball;
+    if (!ball || !this.goalExitMesh || !this.ballMesh) return;
+    const speed = Math.hypot(ball.vx, ball.vy);
+    if (speed < 640) return; // goles suaves: comportamiento normal
+    const p0 = physicsToVisual(ball.x, ball.y, this.flipPerspective);
+    const p1 = physicsToVisual(ball.x + (ball.vx / speed) * 40, ball.y + (ball.vy / speed) * 40, this.flipPerspective);
+    let dx = toWorldX(p1.x) - toWorldX(p0.x);
+    let dz = toWorldZ(p1.y) - toWorldZ(p0.y);
+    const len = Math.hypot(dx, dz) || 1;
+    dx /= len;
+    dz /= len;
+    const g = this.goalExit;
+    g.active = true;
+    g.held = true;
+    g.t = 0;
+    g.holdT = 0;
+    g.dur = 1.0;
+    g.x0 = this.ballMesh.position.x;
+    g.z0 = this.ballMesh.position.z;
+    g.dx = dx;
+    g.dz = dz;
+    g.v0 = Math.min(speed, 1180) * S * 0.8;
+    g.dist = 0;
+    g.lastDist = 0;
+    this.goalExitMesh.material = this.ballMesh.material;
+    this.goalExitMesh.quaternion.copy(this.ballMesh.quaternion);
+    this.goalExitMesh.scale.setScalar(1);
+    this.goalExitMesh.position.set(g.x0, BALL_VIS_R, g.z0);
+    this.goalExitMesh.visible = true;
+    this.ballMesh.visible = false;
+    if (this.ballContactShadowMesh) this.ballContactShadowMesh.visible = false;
+  }
+
+  _updateGoalExit(dt) {
+    const g = this.goalExit;
+    if (!g.held) return;
+    // Seguro anti-colgado: nunca mantener la pelota real oculta más de 3.5 s
+    g.holdT += dt;
+    if (g.holdT > 3.5) {
+      this._clearGoalExit();
+      return;
+    }
+    if (!g.active) return;
+    g.t += dt;
+    const u = Math.min(1, g.t / g.dur);
+    const k = 3.2;
+    const dist = (g.v0 / k) * (1 - Math.exp(-k * g.t));
+    const step = dist - g.lastDist;
+    g.lastDist = dist;
+    const m = this.goalExitMesh;
+    m.position.x = g.x0 + g.dx * dist;
+    m.position.z = g.z0 + g.dz * dist;
+    if (step > 0.00001) {
+      this._rollAxis.set(g.dz, 0, -g.dx);
+      this._rollQuat.setFromAxisAngle(this._rollAxis, step / BALL_VIS_R);
+      m.quaternion.premultiply(this._rollQuat);
+    }
+    // Salida limpia: en el último tramo se encoge suavemente y se hunde
+    const fade = u < 0.55 ? 0 : (u - 0.55) / 0.45;
+    const e = fade * fade * (3 - 2 * fade);
+    const sc = Math.max(0.001, 1 - e);
+    m.scale.setScalar(sc);
+    m.position.y = BALL_VIS_R * sc;
+    if (u >= 1) {
+      g.active = false;
+      m.visible = false; // la pelota real permanece oculta hasta la repetición / reinicio
+    }
+  }
+
   clearConfetti() {
+    this._clearGoalExit();
     for (let i = 0; i < this.confettiPool.length; i++) {
       const c = this.confettiPool[i];
       c.active = false;
@@ -5898,6 +5991,7 @@ export class BoardRenderer {
   }
 
   clearEffects() {
+    this._clearGoalExit();
     this.ballTrail = [];
     for (const m of this.trailPool) m.visible = false;
 
@@ -6400,6 +6494,9 @@ export class BoardRenderer {
 
   triggerGoalCelebration(scoredBy, goalX, goalY, opts = {}) {
     const { shake = true, confetti = true } = opts;
+    if (shake && this.fieldType === "dirt") {
+      this._startGoalExit();
+    }
     if (shake) {
       this.shakeMode = "goal";
       this.shakeDuration = 0.38;
@@ -6490,6 +6587,8 @@ export class BoardRenderer {
 
     // Escala temporal de efectos (0.34x en cámara lenta durante la repetición de gol)
     const fxDt = dt * fxScale;
+
+    this._updateGoalExit(fxDt);
 
     // Chispas 3D (pool fijo reutilizable, sin allocaciones ni dispose)
     for (let i = 0; i < this.sparkPool.length; i++) {
