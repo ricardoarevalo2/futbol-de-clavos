@@ -21,7 +21,7 @@ import {
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=88";
+} from "./renderer.js?v=89";
 import { SoundEngine } from "./audio.js?v=73";
 import { HumanAI } from "./ai.js?v=73";
 import { OnlineMultiplayer } from "./multiplayer.js?v=73";
@@ -1892,6 +1892,20 @@ class GameApp {
       this.replayCursor += dt * 60 * REPLAY_SPEED;
 
       if (
+        !this.replayGoalMeta.exitTriggered &&
+        this.matchConfig.fieldType === "dirt" &&
+        this.replayCursor >= this.replayGoalMeta.crossIdx
+      ) {
+        this.replayGoalMeta.exitTriggered = true;
+        this.renderer.startReplayGoalExit(
+          this.replayGoalMeta.crossX,
+          this.replayGoalMeta.crossY,
+          this.replayGoalMeta.crossVx,
+          this.replayGoalMeta.crossVy
+        );
+      }
+
+      if (
         !this.replayGoalMeta.triggered &&
         this.replayGoalMeta.scoredBy !== 0 &&
         this.replayCursor >= this.replayGoalMeta.frameIdx
@@ -2086,6 +2100,12 @@ class GameApp {
       scoredBy,
       goalX,
       goalY,
+      crossX: this.world.ball.x,
+      crossY: this.world.ball.y,
+      crossVx: this.world.ball.vx,
+      crossVy: this.world.ball.vy,
+      crossIdx: 0,
+      exitTriggered: false,
       frameIdx: 0,
       triggered: false
     };
@@ -2165,6 +2185,7 @@ class GameApp {
     this._cancelPendingConfettiTimer();
     this.renderer.clearConfetti();
     this.replayGoalMeta.triggered = false;
+    this.replayGoalMeta.exitTriggered = false;
 
     // Detectar el frame en que la pelota cruza la línea de gol y aplicar el retraso realista
     // escalado al replay (dispara cuando la pelota ya impacta el fondo de la malla)
@@ -2181,6 +2202,12 @@ class GameApp {
     }
     if (crossIdx < 0) {
       crossIdx = Math.max(0, this.replayFrames.length - Math.round(GOAL_POST_RECORD_SECONDS * 60) - 2);
+    }
+    this.replayGoalMeta.crossIdx = crossIdx;
+    const crossFrame = this.replayFrames[crossIdx];
+    if (crossFrame) {
+      this.replayGoalMeta.crossX = crossFrame.bx;
+      this.replayGoalMeta.crossY = crossFrame.by;
     }
 
     const delayFrames = Math.round((GOAL_CONFETTI_DELAY_MS / 1000) * 60);

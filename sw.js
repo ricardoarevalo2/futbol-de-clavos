@@ -5,7 +5,7 @@
    - Imágenes y audio locales: cache-first con actualización en segundo plano
    ========================================================================== */
 
-const CACHE_NAME = "futbol-clavos-v88";
+const CACHE_NAME = "futbol-clavos-v89";
 
 const CORE_ASSETS = [
   "./",

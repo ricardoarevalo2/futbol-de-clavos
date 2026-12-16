@@ -5910,13 +5910,17 @@ export class BoardRenderer {
     if (this.ballContactShadowMesh) this.ballContactShadowMesh.visible = true;
   }
 
-  _startGoalExit() {
+  _startGoalExit(vxOverride = null, vyOverride = null, xOverride = null, yOverride = null) {
     const ball = this.world && this.world.ball;
     if (!ball || !this.goalExitMesh || !this.ballMesh) return;
-    const speed = Math.hypot(ball.vx, ball.vy);
-    if (speed < 640) return; // goles suaves: comportamiento normal
-    const p0 = physicsToVisual(ball.x, ball.y, this.flipPerspective);
-    const p1 = physicsToVisual(ball.x + (ball.vx / speed) * 40, ball.y + (ball.vy / speed) * 40, this.flipPerspective);
+    const vx = vxOverride !== null ? vxOverride : ball.vx;
+    const vy = vyOverride !== null ? vyOverride : ball.vy;
+    const speed = Math.hypot(vx, vy);
+    if (speed < 380) return; // goles suaves: comportamiento normal
+    const bx = xOverride !== null ? xOverride : ball.x;
+    const by = yOverride !== null ? yOverride : ball.y;
+    const p0 = physicsToVisual(bx, by, this.flipPerspective);
+    const p1 = physicsToVisual(bx + (vx / speed) * 40, by + (vy / speed) * 40, this.flipPerspective);
     let dx = toWorldX(p1.x) - toWorldX(p0.x);
     let dz = toWorldZ(p1.y) - toWorldZ(p0.y);
     const len = Math.hypot(dx, dz) || 1;
@@ -5928,8 +5932,8 @@ export class BoardRenderer {
     g.t = 0;
     g.holdT = 0;
     g.dur = 1.0;
-    g.x0 = this.ballMesh.position.x;
-    g.z0 = this.ballMesh.position.z;
+    g.x0 = xOverride !== null ? toWorldX(p0.x) : this.ballMesh.position.x;
+    g.z0 = yOverride !== null ? toWorldZ(p0.y) : this.ballMesh.position.z;
     g.dx = dx;
     g.dz = dz;
     g.v0 = Math.min(speed, 1180) * S * 0.8;
@@ -5942,6 +5946,11 @@ export class BoardRenderer {
     this.goalExitMesh.visible = true;
     this.ballMesh.visible = false;
     if (this.ballContactShadowMesh) this.ballContactShadowMesh.visible = false;
+  }
+
+  startReplayGoalExit(bx, by, vx, vy) {
+    if (this.fieldType !== "dirt") return;
+    this._startGoalExit(vx, vy, bx, by);
   }
 
   _updateGoalExit(dt) {
