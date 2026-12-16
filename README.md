@@ -1,22 +1,22 @@
-# Fútbol de Clavos
+# Futbolito de Clavos
 
-Versión web artesanal del clásico juego de mesa **Fútbol de Clavos**, construida con **HTML5 Canvas, CSS3 y JavaScript moderno (ES Modules)** sin frameworks ni pasos de compilación. Lista para publicar directamente en **GitHub Pages** y 100% adaptable a escritorio (mouse) y celulares (pantalla táctil en orientación horizontal y vertical).
+Versión web artesanal en 3D del clásico juego de mesa **Futbolito de Clavos**, construida con **Three.js (WebGL), HTML5, CSS3 y JavaScript moderno (ES Modules)** sin pasos de compilación, con soporte **PWA instalable y offline**. Lista para publicar directamente en **GitHub Pages** y adaptable a escritorio (mouse) y móviles (pantalla táctil en orientación vertical y horizontal).
 
 ---
 
 ## Características principales
 
-- **Estética artesanal:** Tablero de madera verde oliva pintado a mano, marco de madera con vetas, líneas irregulares estilo tiza, clavos metálicos con brillo y sombra proyectada, postes perimetrales con hilos elásticos que vibran físicamente en el punto exacto de cada rebote y arcos con malla artesanal.
-- **3 estilos de polca:** Vidrio azul translúcido, Acero cromado y Canica clásica con remolino interior.
-- **Sonido procedural (Web Audio API):** Sin archivos externos — golpe seco de paletita de madera, tintineo metálico de clavos, golpe de poste, vibración elástica de cuerda, red y celebración de gol, con botón de silencio.
-- **Física con sub-stepping adaptativo:** Evita que la polca atraviese clavos o hilos incluso en remates al 100%, con fricción realista sobre madera y restitución diferenciada (los hilos devuelven más energía que los postes).
-- **Paletita de madera interactiva:** Recorrido amplio hacia atrás, vibración sutil al tensar al máximo, animación de golpe al soltar, 3 niveles de guía de puntería (*Completa*, *Corta* y *Realista*) y botón **Acomodar 1 mm** si la polca queda encajada.
-- **Replay en cámara lenta:** Repetición automática de los últimos 2,5 segundos de cada gol antes de reanudar en el centro.
+- **Renderizado Three.js en 3D y 2D:** Alterna al instante entre vista perspectiva 3D y vista cenital 2D, con zoom dinámico ~1.2x con *look-ahead* al apuntar, clavos metálicos con micro-vibración y sombras de contacto, hilos elásticos vibrantes, arcos 3D y palito de madera artesanal.
+- **5 canchas con física y entorno propios:** `classic` (Cajón artesanal de madera), `dirt` (Cancha de tierra de barrio con neumáticos), `concrete` (Multicancha de cemento), `parquet` (Gimnasio techado con reflejos) y `turf` (Cancha sintética nocturna).
+- **4 estilos de pelota:** Fútbol clásica, Ojo de gato, Acero cromado y Vidrio azul.
+- **Audio híbrido (Web Audio + música):** Síntesis procedural de golpes, rodadura sobre cada superficie, red y silbato, junto con música de fondo (`audio/musica.mp3`) con controles independientes.
+- **Física determinista con sub-stepping:** Evita que la pelota atraviese clavos o hilos incluso en remates al 100%, con perfil físico determinista por superficie (`boardSeed` + `fieldType`).
+- **Puntería y repetición:** Flecha unificada de dirección/potencia, 3 niveles de guía (*Completa*, *Corta* y *Realista*), botón **1 mm** para despegar la pelota si queda trabada y **REPETICIÓN** en cámara lenta de cada gol.
 - **Modos de juego:**
-  - **Contra la Máquina (IA Humana):** 3 dificultades (*Fácil*, *Normal*, *Difícil*), error proporcional a la potencia del tiro, animación de pensamiento/corrección de la paletita y visión táctica realista.
+  - **Contra la Máquina:** 3 dificultades (*Fácil*, *Normal*, *Difícil*).
   - **2 Jugadores Local:** Turnos en el mismo dispositivo.
-  - **2 Jugadores en Línea:** Salas privadas con código corto (`CLAVO-XXXX`), enlace directo (`?sala=CODIGO`) e invitación por **WhatsApp** usando Firebase Realtime Database.
-- **Reglas, formaciones y estadísticas:** Partidos por **Meta de goles** (3, 5 o 7) o **Por tiempo** (3 minutos con **Gol de Oro** en caso de empate), 3 formaciones (*Clásica 1-4-3-3*, *Cerrada* y *Abierta*) y resumen final de estadísticas.
+  - **Jugar Online:** Salas privadas con código de 4 dígitos (almacenadas en `salas/CLAVO-XXXX`), enlace directo (`?sala=XXXX`) e invitación por **WhatsApp** o **Copiar enlace** usando Firebase Realtime Database.
+- **Soporte PWA instalable y offline:** `manifest.json` y `sw.js` cachean los recursos locales y Three.js para jugar **Contra la Máquina** y **2 Jugadores Local** incluso sin conexión.
 
 ---
 
@@ -24,17 +24,26 @@ Versión web artesanal del clásico juego de mesa **Fútbol de Clavos**, constru
 
 ```text
 futbol-de-clavos/
-├── index.html          # Estructura de menú, HUD, modales y Canvas
-├── styles.css          # Diseño artesanal responsive (desktop y móvil)
+├── index.html          # Menú, HUD, modales y escenario WebGL
+├── styles.css          # Diseño artesanal responsive (móvil vertical y escritorio)
+├── manifest.json       # Manifiesto PWA instalable
+├── sw.js               # Service Worker (caché offline local + Three.js)
 ├── firebase-config.js  # Credenciales de Firebase Realtime Database
 ├── README.md           # Esta guía
+├── img/
+│   ├── logo.png        # Logotipo principal
+│   ├── icon.png        # Ícono base (512x512)
+│   ├── icon-192.png    # Ícono PWA (192x192)
+│   └── icon-512.png    # Ícono PWA / Apple Touch (512x512)
+├── audio/
+│   └── musica.mp3      # Música de fondo
 └── js/
-    ├── main.js         # Controlador principal, turnos, replay, UI y controles
-    ├── physics.js      # Motor de física con sub-stepping y formaciones
-    ├── renderer.js     # Renderizado artesanal en Canvas y orientación responsive
-    ├── audio.js        # Síntesis procedural de sonidos (Web Audio API)
-    ├── ai.js           # IA humana con error proporcional y animación de pensamiento
-    └── multiplayer.js  # Salas privadas, WhatsApp y sincronización con Firebase
+    ├── main.js         # Controlador principal, turnos, repetición, UI y controles
+    ├── physics.js      # Motor de física determinista, canchas y formaciones
+    ├── renderer.js     # Renderizado 3D/2D en Three.js y efectos visuales
+    ├── audio.js        # Síntesis procedural (Web Audio) y mezcla de música
+    ├── ai.js           # IA con dificultad escalada y puntería realista
+    └── multiplayer.js  # Salas privadas, ?sala= y sincronización con Firebase
 ```
 
 ---
@@ -100,7 +109,7 @@ export const firebaseConfig = {
 };
 ```
 
-6. Guarda el archivo. Al elegir **2 Jugadores en Línea** en el juego, ya podrás crear salas privadas, copiar el enlace o invitar directamente por WhatsApp.
+6. Guarda el archivo. Al elegir **Jugar Online** en el juego, ya podrás crear salas privadas, invitar por WhatsApp o copiar el enlace.
 
 ---
 
@@ -114,7 +123,7 @@ export const firebaseConfig = {
 ```bash
 git init
 git add .
-git commit -m "Versión inicial de Fútbol de Clavos"
+git commit -m "Versión inicial de Futbolito de Clavos"
 git branch -M main
 git remote add origin https://github.com/TU_USUARIO/futbol-de-clavos.git
 git push -u origin main
@@ -134,4 +143,4 @@ git push -u origin main
 https://TU_USUARIO.github.io/futbol-de-clavos/
 ```
 
-¡Listo! Desde esa URL podrás jugar en computadora o celular y compartir enlaces de sala con `?sala=CLAVO-XXXX` directamente por WhatsApp.
+¡Listo! Desde esa URL podrás jugar en computadora o celular y compartir enlaces de sala con `?sala=XXXX` directamente por WhatsApp.

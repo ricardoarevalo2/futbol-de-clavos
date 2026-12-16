@@ -4955,6 +4955,11 @@ export class BoardRenderer {
 
   _buildNails() {
     if (this.nailsGroup) {
+      this.nailsGroup.traverse((child) => {
+        if (child.isMesh && child.geometry) {
+          child.geometry.dispose();
+        }
+      });
       this.scene.remove(this.nailsGroup);
     }
     this.nailsGroup = new THREE.Group();

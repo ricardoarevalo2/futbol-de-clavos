@@ -191,14 +191,6 @@ body {
   line-height: 1.1;
 }
 
-.floating-ribbon--brand {
-  border-radius: 24px 24px 16px 16px;
-  padding: 6px 20px;
-  font-size: 0.92rem;
-  margin-top: -26px;
-  margin-bottom: 4px;
-}
-
 .lobby-ribbon {
   display: inline-flex;
   align-items: center;
@@ -1719,26 +1711,6 @@ body {
   opacity: 0.58;
 }
 
-.summary-side__badge {
-  display: none;
-  padding: 2px 9px;
-  border-radius: 999px;
-  background: linear-gradient(180deg, var(--color-amber-top) 0%, var(--color-amber) 100%);
-  border: 1.5px solid var(--color-border-dark);
-  box-shadow: 0 2px 0 var(--color-amber-base);
-  font-size: 0.58rem;
-  font-weight: 900;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #ffffff;
-  text-shadow: 0 1px 0 var(--color-border-dark);
-  white-space: nowrap;
-}
-
-.summary-side.is-winner .summary-side__badge {
-  display: none;
-}
-
 .summary-ribbon {
   width: 100%;
   display: flex;
@@ -1873,12 +1845,6 @@ body {
     border-radius: 20px;
   }
 
-  .floating-ribbon--brand {
-    font-size: 0.78rem;
-    padding: 4px 14px;
-    margin-top: -22px;
-  }
-
   .mode-stack {
     gap: 5px;
   }
@@ -1932,10 +1898,6 @@ body {
 }
 
 /* ==================== AJUSTES MÓVIL VERTICAL (PORTRAIT JUGABLE) ==================== */
-.rotate-overlay {
-  display: none !important;
-}
-
 @media (max-width: 720px) and (orientation: portrait) {
   .canvas-stage {
     padding-bottom: calc(20px + env(safe-area-inset-bottom));
@@ -2054,18 +2016,6 @@ body {
     padding: 10px 10px 8px;
     gap: 5px;
     border-radius: 20px;
-  }
-
-  .floating-ribbon--brand {
-    font-size: 0.7rem;
-    padding: 3px 13px;
-    margin-top: -20px;
-    margin-bottom: 2px;
-    border-width: 2px;
-    box-shadow:
-      inset 0 1.5px 0 rgba(255, 252, 238, 0.42),
-      0 2px 0 var(--color-amber-base),
-      0 3.5px 0 var(--color-border-dark);
   }
 
   .mode-stack {
@@ -2561,12 +2511,6 @@ body {
     gap: 4px;
   }
 
-  .floating-ribbon--brand {
-    font-size: 0.64rem;
-    padding: 2px 11px;
-    margin-top: -17px;
-  }
-
   .mode-stack {
     gap: 3px;
   }
@@ -2606,8 +2550,7 @@ body {
   .menu-card,
   .chip-btn--menu,
   .modal,
-  .joining-overlay,
-  .rotate-overlay {
+  .joining-overlay {
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }

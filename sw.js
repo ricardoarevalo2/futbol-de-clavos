@@ -5,15 +5,15 @@
    - Imágenes y audio locales: cache-first con actualización en segundo plano
    ========================================================================== */
 
-const CACHE_NAME = "futbol-clavos-v91";
+const CACHE_NAME = "futbol-clavos-v92";
 
 const CORE_ASSETS = [
   "./",
   "./index.html",
   "./styles.css",
   "./manifest.json",
-  "./icon.svg",
-  "./img/icon.png",
+  "./img/icon-192.png",
+  "./img/icon-512.png",
   "./firebase-config.js",
   "./js/main.js",
   "./js/physics.js",
@@ -64,7 +64,24 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Nunca interceptar peticiones cross-origin (Firebase, Three.js CDN, Google Fonts, etc.)
+  // Cache-first únicamente para Three.js CDN (soporte offline para IA y 2 jugadores local)
+  if (url.href.startsWith("https://unpkg.com/three@0.160.0/")) {
+    event.respondWith(
+      caches.match(request).then((cached) => {
+        if (cached) return cached;
+        return fetch(request).then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy)).catch(() => {});
+          }
+          return res;
+        });
+      })
+    );
+    return;
+  }
+
+  // Nunca interceptar otras peticiones cross-origin (Firebase, Google Fonts, etc.)
   if (url.origin !== self.location.origin) return;
   if (BYPASS_URL_RE.test(url.href)) return;
 

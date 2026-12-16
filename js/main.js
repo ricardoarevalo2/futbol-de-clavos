@@ -21,7 +21,7 @@ import {
   physicsToVisual,
   visualToPhysics,
   visualAngleToPhysics
-} from "./renderer.js?v=91";
+} from "./renderer.js?v=92";
 import { SoundEngine } from "./audio.js?v=73";
 import { HumanAI } from "./ai.js?v=73";
 import { OnlineMultiplayer } from "./multiplayer.js?v=73";
@@ -302,11 +302,10 @@ class GameApp {
     this.disconnectGraceTimer = null;
     this.hasShownDisconnectNotice = false;
 
-    // Bucle principal (bajo demanda en menú para ahorrar GPU/batería) y control de orientación horizontal en móvil
+    // Bucle principal (bajo demanda en menú para ahorrar GPU/batería)
     this.lastFrameTs = 0;
     this.accumulator = 0;
     this.elapsedTime = 0;
-    this.isPortraitBlocked = false;
     this.rafId = null;
     this.menuDirty = true;
 
@@ -316,7 +315,6 @@ class GameApp {
     this._syncMuteUI();
     this._syncMusicUI();
     this._syncViewModeUI();
-    this._syncOrientationGate(true);
     this._resizeBoard();
     this._handleInitialUrlRoom();
     // Intentar iniciar música suavemente desde la pantalla del menú (con fallback al primer toque)
@@ -326,45 +324,14 @@ class GameApp {
   }
 
   _ensureLoopRunning() {
-    if (this.rafId !== null || this.isPortraitBlocked) return;
+    if (this.rafId !== null) return;
     this.rafId = requestAnimationFrame((ts) => this._loop(ts));
   }
 
   _requestMenuRender() {
     this.menuDirty = true;
-    if (this.phase === "menu" && !this.isPortraitBlocked) {
+    if (this.phase === "menu") {
       this._ensureLoopRunning();
-    }
-  }
-
-  _isPortraitBlocked() {
-    // Prueba jugable en vertical (portrait) habilitada en móviles
-    return false;
-  }
-
-  _syncOrientationGate(initial = false) {
-    const wasBlocked = this.isPortraitBlocked;
-    const blocked = this._isPortraitBlocked();
-    this.isPortraitBlocked = blocked;
-    if (this.el.app) {
-      this.el.app.classList.toggle("is-portrait-blocked", blocked);
-    }
-
-    if (blocked) {
-      if (this.aim.active) {
-        this._cancelAim();
-      }
-      this.audio.stopRollingSound(true);
-    } else if (wasBlocked && !initial) {
-      // Al girar a horizontal, reanudar limpio y recalcular el tamaño del canvas de inmediato
-      this.lastFrameTs = 0;
-      this._resizeBoard();
-      setTimeout(() => this._resizeBoard(), 140);
-      if (this.phase === "menu") {
-        this._requestMenuRender();
-      } else {
-        this._ensureLoopRunning();
-      }
     }
   }
 
@@ -621,7 +588,6 @@ class GameApp {
       if (window.scrollX !== 0 || window.scrollY !== 0) {
         window.scrollTo(0, 0);
       }
-      this._syncOrientationGate();
       this._resizeBoard();
     };
     window.addEventListener("resize", onResize);
@@ -637,7 +603,6 @@ class GameApp {
     if (window.matchMedia) {
       const portraitMql = window.matchMedia("(max-width: 900px) and (orientation: portrait)");
       const onOrientChange = () => {
-        this._syncOrientationGate();
         this._resizeBoard();
       };
       if (portraitMql.addEventListener) {
@@ -704,11 +669,7 @@ class GameApp {
     this.el.aiOptions.classList.toggle("hidden", this.prefs.mode !== "ai");
     this.el.onlinePanel.classList.toggle("hidden", this.prefs.mode !== "online");
     this.el.btnStartMatch.classList.toggle("hidden", this.prefs.mode === "online");
-    if (this.prefs.mode === "ai") {
-      this.el.btnStartMatch.textContent = "Jugar";
-    } else if (this.prefs.mode === "local") {
-      this.el.btnStartMatch.textContent = "Jugar";
-    }
+    this.el.btnStartMatch.textContent = "Jugar";
     this.el.goalLimitGroup.classList.toggle("hidden", this.prefs.matchType !== "goals");
     if (this.el.menuFieldStrip) {
       this.el.menuFieldStrip.classList.remove("hidden");
@@ -1365,7 +1326,6 @@ class GameApp {
 
     // Tocar en cualquier parte de la cancha durante la repetición permite saltarla
     this.el.canvasStage.addEventListener("pointerdown", (e) => {
-      if (this.isPortraitBlocked) return;
       if (this.phase === "replay") {
         e.preventDefault();
         this._finishReplay();
@@ -1375,7 +1335,6 @@ class GameApp {
     canvas.addEventListener(
       "pointerdown",
       (e) => {
-        if (this.isPortraitBlocked) return;
         if (e.button === 2) {
           if (this.aim.active) this._cancelAim();
           return;
@@ -1596,12 +1555,6 @@ class GameApp {
   /* ==================== BUCLE DE JUEGO Y SIMULACIÓN ==================== */
   _loop(ts) {
     this.rafId = null;
-
-    if (this.isPortraitBlocked) {
-      this.audio.stopRollingSound(true);
-      this.lastFrameTs = ts;
-      return;
-    }
 
     if (this.phase === "menu") {
       // Render bajo demanda en el menú: dibuja 1 frame solo cuando cambia cancha/formación/tamaño y pausa la GPU
