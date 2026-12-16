@@ -460,7 +460,7 @@ export class BoardRenderer {
       envMapIntensity: 1.2
     });
 
-    // Tubos 3D blancos sólidos para los arcos (+ variante metálica gris claro para cemento)
+    // Tubos 3D blancos sólidos para los arcos (+ metálico gris en cemento + tronco/palo rústico en tierra)
     this.matGoalTube = new THREE.MeshStandardMaterial({
       color: 0xf6f7f9,
       roughness: 0.34,
@@ -472,6 +472,15 @@ export class BoardRenderer {
       roughness: 0.3,
       metalness: 0.42,
       envMapIntensity: 1.1
+    });
+    this.matGoalWoodDirt = new THREE.MeshStandardMaterial({
+      color: 0x7b5636,
+      map: this.frameWoodBundle.map,
+      bumpMap: this.frameWoodBundle.bumpMap,
+      bumpScale: 0.022,
+      roughness: 0.88,
+      metalness: 0.02,
+      envMapIntensity: 0.28
     });
 
     // Materiales específicos de postes perimetrales según tipo de cancha (cero allocaciones al cambiar)
@@ -577,6 +586,17 @@ export class BoardRenderer {
       metalness: 0.04,
       emissive: 0x2b2822,
       emissiveIntensity: 0.18,
+      depthWrite: false
+    });
+    this.matNetDirt = new THREE.MeshStandardMaterial({
+      color: 0xd9cbb4,
+      map: this.texNet,
+      transparent: true,
+      alphaTest: 0.14,
+      opacity: 0.82,
+      side: THREE.DoubleSide,
+      roughness: 0.88,
+      metalness: 0.01,
       depthWrite: false
     });
 
@@ -1770,10 +1790,10 @@ export class BoardRenderer {
       const washerRgb = isBlue ? "37, 99, 235" : "220, 38, 38";
       paintParquetNailReflection(toTexX(vp.x), toTexY(vp.y), {
         washerRgb,
-        washerR: 11.4,
-        baseR: 5.2,
-        shaftW: 10.2,
-        visibleDropPx: 28,
+        washerR: 13.6,
+        baseR: 6.4,
+        shaftW: 12.2,
+        visibleDropPx: 30,
         washerAlpha: 0.38,
         steelAlpha: 0.38,
         luminousAlpha: 0.32
@@ -2271,7 +2291,7 @@ export class BoardRenderer {
 
     this._drawGoalInteriors(ctx, "rgba(44, 48, 52, 0.28)");
 
-    // Líneas secundarias deportivas naranjo-ladrillo (#D95D24) con contraste real sobre el hormigón
+    // Líneas secundarias deportivas de multicancha: vóleibol en azul deportivo (#2563EB) + básquetbol en naranjo (#D95D24)
     const linesC = document.createElement("canvas");
     linesC.width = pw;
     linesC.height = ph;
@@ -2287,9 +2307,10 @@ export class BoardRenderer {
     lctx.save();
     lctx.lineCap = "round";
     lctx.lineJoin = "round";
-    lctx.strokeStyle = "rgba(217, 93, 36, 0.74)";
     lctx.lineWidth = 4.4;
 
+    // Cancha interior de vóleibol en azul deportivo contrastado
+    lctx.strokeStyle = "rgba(37, 99, 235, 0.66)";
     const vMarginX = 94;
     const vMarginY = 58;
     lctx.strokeRect(fx + vMarginX, fy + vMarginY, fr - fx - vMarginX * 2, fb - fy - vMarginY * 2);
@@ -2300,6 +2321,8 @@ export class BoardRenderer {
     lctx.lineTo(cx + 118, fb - vMarginY);
     lctx.stroke();
 
+    // Llaves, tiros libres y arcos de triple de básquetbol en naranjo deportivo contrastado
+    lctx.strokeStyle = "rgba(217, 93, 36, 0.78)";
     const drawKey = (baseX, dir) => {
       lctx.beginPath();
       lctx.moveTo(baseX, cy - 86);
@@ -2361,8 +2384,8 @@ export class BoardRenderer {
     ]);
     ctx.drawImage(whiteC, 0, 0, BOARD.W, BOARD.H);
 
-    // Recorte limpio al paño de hormigón (deja visible alrededor la pista de atletismo en openSurroundMesh)
-    this._maskOpenPitchCanvas(ctx, { padX: 56, padY: 24, borderColor: "rgba(218, 220, 218, 0.65)" });
+    // Recorte limpio al paño de hormigón (deja amplio margen de pasto verde antes de la pista de atletismo)
+    this._maskOpenPitchCanvas(ctx, { padX: 52, padY: 20, borderColor: "rgba(226, 228, 226, 0.72)" });
 
     return {
       bumpMap: new THREE.CanvasTexture(bumpC),
@@ -3114,15 +3137,40 @@ export class BoardRenderer {
     tctx.putImageData(img, 0, 0);
     ctx.drawImage(tmp, 0, 0, w, h);
 
-    // Suave anillo de transición orgánica alrededor de la cancha de tierra interior
+    // Manchas orgánicas discretas de pasto seco/maleza rala en el terreno exterior de barrio
     const rand = mulberry32(884101);
+    for (let i = 0; i < 68; i++) {
+      const ang = rand() * Math.PI * 2;
+      const distX = w * (0.20 + rand() * 0.28);
+      const distY = h * (0.20 + rand() * 0.28);
+      const gx = w * 0.5 + Math.cos(ang) * distX;
+      const gy = h * 0.5 + Math.sin(ang) * distY;
+      const rx = 18 + rand() * 44;
+      const ry = 12 + rand() * 28;
+      const gg = ctx.createRadialGradient(gx, gy, 2, gx, gy, rx);
+      const olive = rand() > 0.45 ? "98, 110, 56" : "122, 112, 64";
+      gg.addColorStop(0, `rgba(${olive}, ${(0.16 + rand() * 0.14).toFixed(3)})`);
+      gg.addColorStop(0.6, `rgba(${olive}, ${(0.07 + rand() * 0.06).toFixed(3)})`);
+      gg.addColorStop(1, `rgba(${olive}, 0)`);
+      ctx.save();
+      ctx.translate(gx, gy);
+      ctx.rotate(rand() * Math.PI);
+      ctx.scale(1, ry / rx);
+      ctx.fillStyle = gg;
+      ctx.beginPath();
+      ctx.arc(0, 0, rx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Suave anillo de transición orgánica alrededor de la cancha de tierra interior
     for (let i = 0; i < 42; i++) {
       const ang = (i / 42) * Math.PI * 2;
       const rx = w * 0.5 + Math.cos(ang) * (w * 0.17 + (rand() - 0.5) * 32);
       const ry = h * 0.5 + Math.sin(ang) * (h * 0.15 + (rand() - 0.5) * 26);
       const rad = 28 + rand() * 52;
       const g = ctx.createRadialGradient(rx, ry, 2, rx, ry, rad);
-      g.addColorStop(0, "rgba(154, 112, 72, 0.16)");
+      g.addColorStop(0, "rgba(154, 112, 72, 0.18)");
       g.addColorStop(1, "rgba(154, 112, 72, 0)");
       ctx.fillStyle = g;
       ctx.beginPath();
@@ -3145,18 +3193,18 @@ export class BoardRenderer {
     const cy = wzToPx(0);
 
     // 1. Explanada exterior de hormigón oscuro / asfalto perimetral fuera de la pista
-    const outerBg = ctx.createRadialGradient(cx, cy, 120, cx, cy, w * 0.58);
-    outerBg.addColorStop(0, "#312d2c");
-    outerBg.addColorStop(0.65, "#1f1d1c");
+    const outerBg = ctx.createRadialGradient(cx, cy, 130, cx, cy, w * 0.58);
+    outerBg.addColorStop(0, "#2f2c2a");
+    outerBg.addColorStop(0.65, "#1e1c1b");
     outerBg.addColorStop(1, "#121111");
     ctx.fillStyle = outerBg;
     ctx.fillRect(0, 0, w, h);
 
-    // Helper para trazar un estadio (rectas laterales + semicírculos tras los arcos)
-    const traceStadium = (halfStraightWorld, radWorld) => {
-      const hs = halfStraightWorld * scaleX;
-      const rx = radWorld * scaleX;
-      const ry = radWorld * scaleZ;
+    // Helper de óvalo atlético con curvas elípticas suaves que garantizan CERO solape con las 4 esquinas del cemento
+    const traceTrackOval = (halfStraightW, rxW, ryW) => {
+      const hs = halfStraightW * scaleX;
+      const rx = rxW * scaleX;
+      const ry = ryW * scaleZ;
       ctx.beginPath();
       ctx.moveTo(cx - hs, cy - ry);
       ctx.lineTo(cx + hs, cy - ry);
@@ -3166,24 +3214,27 @@ export class BoardRenderer {
       ctx.closePath();
     };
 
-    const halfStraight = 3.1;
-    const innerR = 2.98;
-    const laneCount = 5;
-    const laneW = 0.42;
-    const outerR = innerR + laneCount * laneW;
+    // Geometría exacta: cancha de cemento ocupa ±5.20 x ±2.88; el margen de pasto interior llega hasta ±6.30 x ±3.30
+    const halfStraight = 4.75;
+    const innerRx = 1.55;
+    const innerRy = 3.3;
+    const laneCount = 4;
+    const laneW = 0.38;
+    const outerRx = innerRx + laneCount * laneW;
+    const outerRy = innerRy + laneCount * laneW;
 
-    // 2. Pista de atletismo terracota ~15% más oscura (#843B2E .. #57231A) para mayor contraste con la cancha
+    // 2. Pista de atletismo terracota con 4 carriles concéntricos continuos fuera del margen de pasto
     ctx.save();
-    traceStadium(halfStraight, outerR);
-    const trackGrad = ctx.createRadialGradient(cx, cy, innerR * scaleZ * 0.9, cx, cy, outerR * scaleX * 1.45);
-    trackGrad.addColorStop(0, "#853c2e");
-    trackGrad.addColorStop(0.55, "#703024");
-    trackGrad.addColorStop(1, "#572219");
+    traceTrackOval(halfStraight, outerRx, outerRy);
+    const trackGrad = ctx.createRadialGradient(cx, cy, innerRy * scaleZ * 0.9, cx, cy, (halfStraight + outerRx) * scaleX);
+    trackGrad.addColorStop(0, "#873d2f");
+    trackGrad.addColorStop(0.55, "#723125");
+    trackGrad.addColorStop(1, "#59241a");
     ctx.fillStyle = trackGrad;
     ctx.fill();
     ctx.clip();
 
-    // Textura granulada fina de tartán sobre la pista
+    // Textura granulada fina de tartán
     for (let i = 0; i < 2800; i++) {
       const px = rand() * w;
       const py = rand() * h;
@@ -3194,40 +3245,57 @@ export class BoardRenderer {
       ctx.fillRect(px, py, 1.5, 1.5);
     }
 
-    // 5 carriles concéntricos continuos en blanco (sin ninguna línea transversal que cruce la pista)
-    ctx.strokeStyle = "rgba(240, 236, 228, 0.72)";
+    // 4 carriles concéntricos continuos en blanco (sin ninguna línea cruzada)
+    ctx.strokeStyle = "rgba(244, 240, 234, 0.78)";
     ctx.lineWidth = 2.0;
     for (let l = 1; l <= laneCount; l++) {
-      traceStadium(halfStraight, innerR + l * laneW);
+      traceTrackOval(halfStraight, innerRx + l * laneW, innerRy + l * laneW);
       ctx.stroke();
     }
     ctx.restore();
 
-    // 3. Zona interior de hormigón oscuro alrededor de las cabeceras D-zone (bajo la multicancha)
+    // 3. Margen de PASTO VERDE natural rodeando completamente la cancha de cemento (laterales, esquinas y tras ambos arcos)
     ctx.save();
-    traceStadium(halfStraight, innerR);
-    ctx.fillStyle = "#5c6063";
+    traceTrackOval(halfStraight, innerRx, innerRy);
+    const grassGrad = ctx.createRadialGradient(cx, cy, 40, cx, cy, (halfStraight + innerRx) * scaleX);
+    grassGrad.addColorStop(0, "#3b7632");
+    grassGrad.addColorStop(0.62, "#32662a");
+    grassGrad.addColorStop(1, "#265220");
+    ctx.fillStyle = grassGrad;
     ctx.fill();
-    // Solera blanca interior de la pista de atletismo
-    ctx.strokeStyle = "rgba(226, 228, 226, 0.82)";
-    ctx.lineWidth = 3.0;
+    ctx.clip();
+
+    // Textura fina orgánica del pasto perimetral
+    for (let i = 0; i < 2200; i++) {
+      const px = rand() * w;
+      const py = rand() * h;
+      ctx.fillStyle = rand() > 0.48 ? "rgba(92, 152, 72, 0.16)" : "rgba(18, 40, 14, 0.2)";
+      ctx.fillRect(px, py, 1.8, 1.8);
+    }
+    ctx.restore();
+
+    // Solera blanca limpia separando el pasto interior de la pista de atletismo
+    ctx.save();
+    traceTrackOval(halfStraight, innerRx, innerRy);
+    ctx.strokeStyle = "rgba(236, 238, 236, 0.9)";
+    ctx.lineWidth = 3.2;
     ctx.stroke();
     ctx.restore();
 
-    // Sombra suave bajo el borde del paño principal de hormigón para darle asiento real
-    const cLeft = wxToPx(-5.26);
-    const cTop = wzToPx(-2.94);
-    const cW = wxToPx(5.26) - cLeft;
-    const cH = wzToPx(2.94) - cTop;
-    ctx.strokeStyle = "rgba(18, 20, 22, 0.42)";
-    ctx.lineWidth = 5;
+    // Sombra suave de contacto alrededor de la losa de hormigón sobre el pasto
+    const cLeft = wxToPx(-5.22);
+    const cTop = wzToPx(-2.9);
+    const cW = wxToPx(5.22) - cLeft;
+    const cH = wzToPx(2.9) - cTop;
+    ctx.strokeStyle = "rgba(14, 26, 12, 0.48)";
+    ctx.lineWidth = 6;
     ctx.strokeRect(cLeft - 1, cTop - 1, cW + 2, cH + 2);
 
     // 4. Viñeta suave en los bordes extremos para foco total en el juego
-    const vig = ctx.createRadialGradient(cx, cy, w * 0.2, cx, cy, w * 0.56);
+    const vig = ctx.createRadialGradient(cx, cy, w * 0.22, cx, cy, w * 0.56);
     vig.addColorStop(0, "rgba(14, 12, 12, 0)");
-    vig.addColorStop(0.68, "rgba(14, 12, 12, 0.22)");
-    vig.addColorStop(1, "rgba(10, 10, 12, 0.66)");
+    vig.addColorStop(0.7, "rgba(14, 12, 12, 0.22)");
+    vig.addColorStop(1, "rgba(10, 10, 12, 0.64)");
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, w, h);
   }
@@ -3237,58 +3305,89 @@ export class BoardRenderer {
     const cx = wxToPx(0);
     const cy = wzToPx(0);
 
-    // 1. Grada/piso exterior profundo de arena deportiva detrás de las vallas NBA
+    // 1. Grada/piso exterior oscuro de arena detrás de las vallas LED
     const outerBg = ctx.createRadialGradient(cx, cy, 120, cx, cy, w * 0.58);
-    outerBg.addColorStop(0, "#152231");
-    outerBg.addColorStop(0.58, "#0f1926");
-    outerBg.addColorStop(1, "#080e16");
+    outerBg.addColorStop(0, "#12213d");
+    outerBg.addColorStop(0.6, "#0b1426");
+    outerBg.addColorStop(1, "#060b16");
     ctx.fillStyle = outerBg;
     ctx.fillRect(0, 0, w, h);
 
-    // 2. Borde perimetral mate color azul petróleo (#243A50) exacto hasta las vallas perimetrales NBA
+    // 2. Borde exterior en AZUL REY VIBRANTE (#1D4ED8 / #1E40AF) estilo cancha NBA
     const apLeft = wxToPx(-6.18);
     const apTop = wzToPx(-3.72);
     const apW = wxToPx(6.18) - apLeft;
     const apH = wzToPx(3.72) - apTop;
 
-    const apronGrad = ctx.createRadialGradient(cx, cy, 60, cx, cy, apW * 0.72);
-    apronGrad.addColorStop(0, "#2b455f");
-    apronGrad.addColorStop(0.6, "#23394e");
-    apronGrad.addColorStop(1, "#1a2b3c");
+    const apronGrad = ctx.createRadialGradient(cx, cy, 60, cx, cy, apW * 0.74);
+    apronGrad.addColorStop(0, "#2563eb");
+    apronGrad.addColorStop(0.52, "#1d4ed8");
+    apronGrad.addColorStop(1, "#1e3a8a");
     ctx.fillStyle = apronGrad;
     ctx.fillRect(apLeft, apTop, apW, apH);
 
-    // Textura fina mate del borde de pista + línea dorada sutil de perímetro interior
+    // Textura sutil barnizada del borde azul rey
     ctx.save();
     ctx.beginPath();
     ctx.rect(apLeft, apTop, apW, apH);
     ctx.clip();
-    for (let i = 0; i < 1400; i++) {
+    for (let i = 0; i < 1100; i++) {
       const px = apLeft + rand() * apW;
       const py = apTop + rand() * apH;
-      ctx.fillStyle = rand() > 0.5 ? "rgba(160, 195, 224, 0.04)" : "rgba(10, 18, 28, 0.08)";
+      ctx.fillStyle = rand() > 0.5 ? "rgba(191, 219, 254, 0.06)" : "rgba(12, 26, 68, 0.08)";
       ctx.fillRect(px, py, 1.8, 1.8);
     }
+
+    // Rótulos y marcas blancas limpias estilo Arena NBA en ambos fondos (detrás de cada arco) y laterales
+    const cLeft = wxToPx(-5.24);
+    const cRight = wxToPx(5.24);
+    const cTop = wzToPx(-2.92);
+    const cBottom = wzToPx(2.92);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
+
+    // Fondos izquierdo y derecho (se ven arriba y abajo en móvil vertical, y a izquierda/derecha en escritorio)
+    const endCenterL = (apLeft + cLeft) * 0.5;
+    const endCenterR = (cRight + apLeft + apW) * 0.5;
+    ctx.save();
+    ctx.translate(endCenterL, cy);
+    ctx.rotate(-Math.PI * 0.5);
+    ctx.font = "900 18px 'Plus Jakarta Sans', system-ui, sans-serif";
+    ctx.fillText("F U T B O L I T O", 0, 0);
     ctx.restore();
 
-    // Sombra de contacto interior pegada a las vallas NBA + filete dorado fino rodeando el parquet
-    ctx.strokeStyle = "rgba(6, 10, 18, 0.55)";
-    ctx.lineWidth = 8;
-    ctx.strokeRect(apLeft + 2, apTop + 2, apW - 4, apH - 4);
+    ctx.save();
+    ctx.translate(endCenterR, cy);
+    ctx.rotate(Math.PI * 0.5);
+    ctx.font = "900 18px 'Plus Jakarta Sans', system-ui, sans-serif";
+    ctx.fillText("F U T B O L I T O", 0, 0);
+    ctx.restore();
 
-    const cLeft = wxToPx(-5.26);
-    const cTop = wzToPx(-2.94);
-    const cW = wxToPx(5.26) - cLeft;
-    const cH = wzToPx(2.94) - cTop;
-    ctx.strokeStyle = "rgba(245, 178, 52, 0.55)";
+    // Bandas laterales: rótulos limpios "ARENA"
+    const sideTopY = (apTop + cTop) * 0.5;
+    const sideBotY = (cBottom + apTop + apH) * 0.5;
+    ctx.fillStyle = "rgba(255, 255, 255, 0.78)";
+    ctx.font = "900 13px 'Plus Jakarta Sans', system-ui, sans-serif";
+    ctx.fillText("A R E N A   C L A V O S", cx, sideTopY);
+    ctx.fillText("A R E N A   C L A V O S", cx, sideBotY);
+    ctx.restore();
+
+    // Filete blanco + dorado nítido separando el parquet del borde azul rey
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.88)";
     ctx.lineWidth = 2.6;
-    ctx.strokeRect(cLeft - 3, cTop - 3, cW + 6, cH + 6);
+    ctx.strokeRect(cLeft - 2.5, cTop - 2.5, cRight - cLeft + 5, cBottom - cTop + 5);
+
+    // Sombra de contacto interior pegada a las vallas LED
+    ctx.strokeStyle = "rgba(6, 12, 28, 0.52)";
+    ctx.lineWidth = 7;
+    ctx.strokeRect(apLeft + 2, apTop + 2, apW - 4, apH - 4);
 
     // Viñeta suave de arena techada
     const vig = ctx.createRadialGradient(cx, cy, w * 0.22, cx, cy, w * 0.58);
-    vig.addColorStop(0, "rgba(8, 12, 20, 0)");
-    vig.addColorStop(0.7, "rgba(8, 12, 20, 0.2)");
-    vig.addColorStop(1, "rgba(5, 8, 14, 0.64)");
+    vig.addColorStop(0, "rgba(8, 12, 24, 0)");
+    vig.addColorStop(0.72, "rgba(8, 12, 24, 0.18)");
+    vig.addColorStop(1, "rgba(5, 8, 18, 0.58)");
     ctx.fillStyle = vig;
     ctx.fillRect(0, 0, w, h);
   }
@@ -3665,7 +3764,7 @@ export class BoardRenderer {
     this.envPropsGroup = new THREE.Group();
     this.scene.add(this.envPropsGroup);
 
-    // C1. Piedritas mates en tonos tierra/gris piedra (#8E7D6B, #A3927E — nunca negras) fuera de los hilos (Dirt)
+    // C1. Cancha de tierra de barrio: piedritas mate + neumáticos semienterrados irregulares + banca rústica
     this.dirtPropsGroup = new THREE.Group();
     const pebbleGeo = new THREE.DodecahedronGeometry(0.088, 0);
     const pebbleMat = new THREE.MeshStandardMaterial({
@@ -3703,40 +3802,130 @@ export class BoardRenderer {
     pebbleInst.castShadow = true;
     pebbleInst.receiveShadow = true;
     this.dirtPropsGroup.add(pebbleInst);
+
+    // Neumáticos semienterrados irregulares bordeando la cancha de barrio (1 solo InstancedMesh)
+    const tireGeo = new THREE.TorusGeometry(0.24, 0.09, 10, 18);
+    const tireMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      roughness: 0.92,
+      metalness: 0.04,
+      envMapIntensity: 0.28
+    });
+    const tireRand = mulberry32(44921);
+    const tireEntries = [];
+    // Laterales norte y sur (separación y ángulo orgánico irregular)
+    for (const sz of [-1, 1]) {
+      for (let x = -4.8; x <= 4.8; x += 1.48) {
+        if (tireRand() < 0.12) continue; // Huecos naturales de cancha de barrio
+        const jx = (tireRand() - 0.5) * 0.34;
+        const jz = (tireRand() - 0.5) * 0.24;
+        tireEntries.push({
+          x: x + jx,
+          y: 0.045 + tireRand() * 0.055,
+          z: sz * 3.44 + jz,
+          rx: (tireRand() - 0.5) * 0.22,
+          ry: (tireRand() - 0.5) * 0.42,
+          rz: (tireRand() - 0.5) * 0.18,
+          sc: 0.88 + tireRand() * 0.24
+        });
+      }
+    }
+    // Fondos tras los arcos (dejando respirar el sector del arco y siguiendo el perímetro exterior)
+    for (const sx of [-1, 1]) {
+      for (const zBase of [-2.45, -1.55, 1.55, 2.45]) {
+        const jx = (tireRand() - 0.5) * 0.24;
+        const jz = (tireRand() - 0.5) * 0.26;
+        tireEntries.push({
+          x: sx * 5.88 + jx,
+          y: 0.045 + tireRand() * 0.055,
+          z: zBase + jz,
+          rx: (tireRand() - 0.5) * 0.2,
+          ry: Math.PI * 0.5 + (tireRand() - 0.5) * 0.42,
+          rz: (tireRand() - 0.5) * 0.18,
+          sc: 0.88 + tireRand() * 0.22
+        });
+      }
+    }
+    // Dos neumáticos acostados sueltos cerca de una esquina exterior
+    tireEntries.push(
+      { x: 6.18, y: 0.075, z: -3.28, rx: Math.PI * 0.5, ry: 0.3, rz: 0.1, sc: 0.96 },
+      { x: -6.12, y: 0.075, z: 3.34, rx: Math.PI * 0.5, ry: -0.4, rz: 0.06, sc: 0.9 }
+    );
+
+    const tireInst = new THREE.InstancedMesh(tireGeo, tireMat, tireEntries.length);
+    // Caucho envejecido y empolvado (nunca negro plano) + algún neumático clásico pintado con cal gastada
+    const tirePalette = [0x3c3733, 0x48413b, 0x332f2c, 0x524940, 0x3f3a35, 0xb8afa0];
+    for (let i = 0; i < tireEntries.length; i++) {
+      const t = tireEntries[i];
+      dummy.position.set(t.x, t.y, t.z);
+      dummy.rotation.set(t.rx, t.ry, t.rz);
+      dummy.scale.setScalar(t.sc);
+      dummy.updateMatrix();
+      tireInst.setMatrixAt(i, dummy.matrix);
+      pColor.setHex(tirePalette[i % tirePalette.length]);
+      tireInst.setColorAt(i, pColor);
+    }
+    tireInst.instanceMatrix.needsUpdate = true;
+    if (tireInst.instanceColor) tireInst.instanceColor.needsUpdate = true;
+    tireInst.castShadow = true;
+    tireInst.receiveShadow = true;
+    this.dirtPropsGroup.add(tireInst);
+
+    // Banca rústica sencilla de tablón de madera en el exterior lateral (3 BoxGeometry)
+    const benchMat = new THREE.MeshStandardMaterial({
+      color: 0x7d5938,
+      roughness: 0.9,
+      metalness: 0.02,
+      envMapIntensity: 0.25
+    });
+    const benchPlank = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.06, 0.24), benchMat);
+    benchPlank.position.set(-1.35, 0.22, -4.18);
+    benchPlank.rotation.y = 0.04;
+    benchPlank.castShadow = true;
+    benchPlank.receiveShadow = true;
+    const legGeo = new THREE.BoxGeometry(0.11, 0.21, 0.2);
+    const legL = new THREE.Mesh(legGeo, benchMat);
+    legL.position.set(-1.92, 0.105, -4.16);
+    legL.castShadow = true;
+    const legR = new THREE.Mesh(legGeo, benchMat);
+    legR.position.set(-0.78, 0.105, -4.2);
+    legR.castShadow = true;
+    this.dirtPropsGroup.add(benchPlank, legL, legR);
+
     this.dirtPropsGroup.visible = this.fieldType === "dirt";
     this.envPropsGroup.add(this.dirtPropsGroup);
 
-    // Helper liviano (4 BoxGeometry) para rodear la cancha con vallas perimetrales bajas (NBA Arena / Estadio)
-    const buildPerimeterBoards = (theme, { halfX = 6.18, halfZ = 3.72, height = 0.34, thick = 0.14 }) => {
+    // Helper liviano (4 BoxGeometry) para rodear la cancha con vallas LED coloridas y luminosas (NBA / Estadio)
+    const buildPerimeterBoards = (theme, { halfX = 6.18, halfZ = 3.72, height = 0.36, thick = 0.14 }) => {
       const grp = new THREE.Group();
-      const longTex = this._createPerimeterBoardTexture(theme, 2.2);
+      const longTex = this._createPerimeterBoardTexture(theme, 2.0);
       const shortTex = longTex.clone();
-      shortTex.repeat.set(1.3, 1);
+      shortTex.repeat.set(1.2, 1);
       shortTex.needsUpdate = true;
 
       const isStadium = theme === "turf";
       const makeFaceMat = (tex) =>
         new THREE.MeshStandardMaterial({
           map: tex,
-          roughness: isStadium ? 0.42 : 0.46,
-          metalness: isStadium ? 0.18 : 0.12,
-          emissive: isStadium ? 0xffffff : 0x162233,
-          emissiveMap: isStadium ? tex : null,
-          emissiveIntensity: isStadium ? 0.32 : 0.14,
-          envMapIntensity: 0.45
+          roughness: 0.36,
+          metalness: 0.12,
+          emissive: 0xffffff,
+          emissiveMap: tex,
+          emissiveIntensity: isStadium ? 0.5 : 0.44,
+          envMapIntensity: 0.42
         });
 
       const longFaceMat = makeFaceMat(longTex);
       const shortFaceMat = makeFaceMat(shortTex);
       const topCapMat = new THREE.MeshStandardMaterial({
-        color: isStadium ? 0x1b222c : 0x172940,
-        roughness: 0.4,
+        color: isStadium ? 0x1e293b : 0x1e3a8a,
+        roughness: 0.38,
         metalness: 0.45,
-        envMapIntensity: 0.7
+        envMapIntensity: 0.72
       });
       const sideCapMat = new THREE.MeshStandardMaterial({
-        color: isStadium ? 0x10141a : 0x0e1a2b,
-        roughness: 0.72,
+        color: isStadium ? 0x0f172a : 0x0f1d3a,
+        roughness: 0.7,
         metalness: 0.2
       });
 
@@ -3773,13 +3962,29 @@ export class BoardRenderer {
       return grp;
     };
 
-    // C2. Vallas perimetrales bajas estilo Arena NBA rodeando el parquet
-    this.parquetPropsGroup = buildPerimeterBoards("parquet", { halfX: 6.18, halfZ: 3.72, height: 0.34, thick: 0.14 });
+    // C2. Vallas LED luminosas y coloridas estilo Arena NBA rodeando el parquet
+    this.parquetPropsGroup = buildPerimeterBoards("parquet", { halfX: 6.18, halfZ: 3.72, height: 0.36, thick: 0.14 });
     this.parquetPropsGroup.visible = isParquet;
     this.envPropsGroup.add(this.parquetPropsGroup);
 
-    // C3. Vallas publicitarias bajas estilo estadio nocturno rodeando el pasto sintético
-    this.turfPropsGroup = buildPerimeterBoards("turf", { halfX: 6.18, halfZ: 3.72, height: 0.34, thick: 0.14 });
+    // C3. Vallas LED luminosas + reja alta translúcida de cerramiento (Fútbol 7 Nocturno)
+    this.turfPropsGroup = new THREE.Group();
+    const turfBoards = buildPerimeterBoards("turf", { halfX: 6.18, halfZ: 3.72, height: 0.36, thick: 0.14 });
+    this.turfPropsGroup.add(turfBoards);
+
+    // Reja alta perimetral modular (4 lados independientes para ocultar siempre el lado cercano a la cámara)
+    this.turfFenceSides = this._buildTurfPerimeterFence({
+      halfX: 6.26,
+      halfZ: 3.8,
+      baseY: 0.34,
+      height: 1.28
+    });
+    this.turfPropsGroup.add(
+      this.turfFenceSides.north,
+      this.turfFenceSides.south,
+      this.turfFenceSides.east,
+      this.turfFenceSides.west
+    );
     this.turfPropsGroup.visible = this.fieldType === "turf";
     this.envPropsGroup.add(this.turfPropsGroup);
 
@@ -3819,8 +4024,114 @@ export class BoardRenderer {
   }
 
   /**
-   * Genera la textura procedural cacheada de las vallas perimetrales bajas
-   * ("parquet" = estética Arena NBA azul marino/dorado/blanco; "turf" = LED estadio nocturno grafito/neón).
+   * Genera una textura liviana de reja/malla romboidal translúcida para el cerramiento alto de Fútbol 7.
+   */
+  _createChainLinkTexture() {
+    const s = 64;
+    const c = document.createElement("canvas");
+    c.width = s;
+    c.height = s;
+    const ctx = c.getContext("2d");
+    ctx.clearRect(0, 0, s, s);
+
+    ctx.strokeStyle = "rgba(186, 204, 218, 0.82)";
+    ctx.lineWidth = 2.2;
+    const step = 16;
+    for (let i = -s; i <= s * 2; i += step) {
+      ctx.beginPath();
+      ctx.moveTo(i, 0);
+      ctx.lineTo(i + s, s);
+      ctx.moveTo(i, s);
+      ctx.lineTo(i + s, 0);
+      ctx.stroke();
+    }
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    if (this.maxAniso) tex.anisotropy = this.maxAniso;
+    return tex;
+  }
+
+  /**
+   * Construye los 4 paños de reja alta de cerramiento (postes metálicos + malla romboidal translúcida)
+   * con mínimo costo de GPU. `_updateEnvPropsForOrientation()` oculta el paño frontal a la cámara.
+   */
+  _buildTurfPerimeterFence({ halfX = 6.26, halfZ = 3.8, baseY = 0.34, height = 1.28 }) {
+    const baseTex = this._createChainLinkTexture();
+    const longTex = baseTex.clone();
+    longTex.repeat.set(34, 4.2);
+    longTex.needsUpdate = true;
+    const shortTex = baseTex.clone();
+    shortTex.repeat.set(21, 4.2);
+    shortTex.needsUpdate = true;
+
+    const makeMeshMat = (tex) =>
+      new THREE.MeshBasicMaterial({
+        map: tex,
+        color: 0xdbeafe,
+        transparent: true,
+        opacity: 0.34,
+        side: THREE.DoubleSide,
+        depthWrite: false
+      });
+
+    const longMat = makeMeshMat(longTex);
+    const shortMat = makeMeshMat(shortTex);
+    const postMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      metalness: 0.65,
+      roughness: 0.42,
+      envMapIntensity: 0.8
+    });
+
+    const totalH = baseY + height;
+    const postGeo = new THREE.CylinderGeometry(0.026, 0.028, totalH, 6);
+    const buildSide = (len, isAlongZ, posX, posZ, postCount, mat) => {
+      const grp = new THREE.Group();
+      const panel = new THREE.Mesh(new THREE.PlaneGeometry(len, height), mat);
+      panel.position.set(posX, baseY + height * 0.5, posZ);
+      if (isAlongZ) panel.rotation.y = Math.PI * 0.5;
+      panel.renderOrder = 1;
+      grp.add(panel);
+
+      // Baranda superior y media muy finas
+      const railGeo = isAlongZ
+        ? new THREE.BoxGeometry(0.036, 0.036, len)
+        : new THREE.BoxGeometry(len, 0.036, 0.036);
+      const topRail = new THREE.Mesh(railGeo, postMat);
+      topRail.position.set(posX, totalH, posZ);
+      grp.add(topRail);
+
+      // Postes verticales en 1 InstancedMesh por paño
+      const inst = new THREE.InstancedMesh(postGeo, postMat, postCount);
+      const d = new THREE.Object3D();
+      for (let i = 0; i < postCount; i++) {
+        const u = postCount === 1 ? 0 : i / (postCount - 1) - 0.5;
+        const off = u * len;
+        d.position.set(isAlongZ ? posX : off, totalH * 0.5, isAlongZ ? off : posZ);
+        d.updateMatrix();
+        inst.setMatrixAt(i, d.matrix);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      grp.add(inst);
+      return grp;
+    };
+
+    const longLen = halfX * 2;
+    const shortLen = halfZ * 2;
+    return {
+      north: buildSide(longLen, false, 0, -halfZ, 8, longMat),
+      south: buildSide(longLen, false, 0, halfZ, 8, longMat),
+      east: buildSide(shortLen, true, halfX, 0, 5, shortMat),
+      west: buildSide(shortLen, true, -halfX, 0, 5, shortMat)
+    };
+  }
+
+  /**
+   * Genera la textura procedural cacheada de las vallas LED luminosas y coloridas
+   * ("parquet" = Arena NBA vibrante; "turf" = Estadio Nocturno Fútbol 7 colorido).
    */
   _createPerimeterBoardTexture(theme, repeatX = 2.0) {
     const w = 1024;
@@ -3830,113 +4141,65 @@ export class BoardRenderer {
     c.height = h;
     const ctx = c.getContext("2d");
 
-    if (theme === "parquet") {
-      // Arena NBA: azul marino profundo con franjas doradas/blancas y rótulos deportivos limpios
-      const bg = ctx.createLinearGradient(0, 0, 0, h);
-      bg.addColorStop(0, "#152b47");
-      bg.addColorStop(0.5, "#0f2036");
-      bg.addColorStop(1, "#0a1524");
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, w, h);
+    const blocks =
+      theme === "parquet"
+        ? [
+            { bg: "#2563eb", hi: "#60a5fa", fg: "#ffffff", label: "ARENA" },
+            { bg: "#f97316", hi: "#fdba74", fg: "#ffffff", label: "FUTBOLITO" },
+            { bg: "#facc15", hi: "#fef08a", fg: "#1e1b4b", label: "ALL-STAR" },
+            { bg: "#06b6d4", hi: "#67e8f9", fg: "#082f49", label: "PRO COURT" },
+            { bg: "#ef4444", hi: "#fca5a5", fg: "#ffffff", label: "CLAVOS" }
+          ]
+        : [
+            { bg: "#16a34a", hi: "#86efac", fg: "#ffffff", label: "FÚTBOL 7" },
+            { bg: "#0284c7", hi: "#7dd3fc", fg: "#ffffff", label: "FUTBOLITO" },
+            { bg: "#facc15", hi: "#fef08a", fg: "#111827", label: "COPA NOCHE" },
+            { bg: "#e11d48", hi: "#fda4af", fg: "#ffffff", label: "ESTADIO" },
+            { bg: "#f8fafc", hi: "#ffffff", fg: "#0f172a", label: "PRO LEAGUE" }
+          ];
 
-      // Franjas diagonales tenues de ritmo deportivo
-      ctx.fillStyle = "rgba(255, 255, 255, 0.045)";
-      for (let x = -60; x < w + 60; x += 64) {
-        ctx.beginPath();
-        ctx.moveTo(x, 0);
-        ctx.lineTo(x + 28, 0);
-        ctx.lineTo(x - 12, h);
-        ctx.lineTo(x - 40, h);
-        ctx.closePath();
-        ctx.fill();
-      }
+    const segW = w / blocks.length;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
 
-      // Franjas superior e inferior doradas y blancas
-      ctx.fillStyle = "#f59e0b";
-      ctx.fillRect(0, 0, w, 14);
-      ctx.fillStyle = "#fef3c7";
-      ctx.fillRect(0, 14, w, 4);
-      ctx.fillStyle = "#f59e0b";
-      ctx.fillRect(0, h - 10, w, 10);
+    for (let i = 0; i < blocks.length; i++) {
+      const b = blocks[i];
+      const sx = i * segW;
 
-      // Módulos limpios con rótulos de arena
-      const labels = ["ARENA", "FUTBOLITO", "PRO COURT", "CLAVOS"];
-      const segW = w / labels.length;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      for (let i = 0; i < labels.length; i++) {
-        const sx = i * segW;
-        // Separador vertical dorado/blanco
-        ctx.fillStyle = "#fbbf24";
-        ctx.fillRect(sx, 22, 6, h - 36);
-        ctx.fillStyle = "rgba(255,255,255,0.22)";
-        ctx.fillRect(sx + 8, 22, 2, h - 36);
+      // Bloque LED con brillo vertical limpio
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, b.hi);
+      grad.addColorStop(0.22, b.bg);
+      grad.addColorStop(0.84, b.bg);
+      grad.addColorStop(1, "#0f172a");
+      ctx.fillStyle = grad;
+      ctx.fillRect(sx, 0, segW, h);
 
-        // Insignia geométrica lateral
-        ctx.fillStyle = i % 2 === 0 ? "#fbbf24" : "#38bdf8";
-        ctx.beginPath();
-        ctx.moveTo(sx + 28, h * 0.52 - 14);
-        ctx.lineTo(sx + 42, h * 0.52);
-        ctx.lineTo(sx + 28, h * 0.52 + 14);
-        ctx.lineTo(sx + 20, h * 0.52 + 14);
-        ctx.lineTo(sx + 34, h * 0.52);
-        ctx.lineTo(sx + 20, h * 0.52 - 14);
-        ctx.closePath();
-        ctx.fill();
+      // Franja diagonal luminosa de acento gráfico
+      ctx.fillStyle = "rgba(255, 255, 255, 0.16)";
+      ctx.beginPath();
+      ctx.moveTo(sx + 10, 0);
+      ctx.lineTo(sx + 38, 0);
+      ctx.lineTo(sx + 14, h);
+      ctx.lineTo(sx - 10, h);
+      ctx.closePath();
+      ctx.fill();
 
-        ctx.font = "900 34px 'Plus Jakarta Sans', system-ui, sans-serif";
-        ctx.fillStyle = i % 2 === 0 ? "#ffffff" : "#fde68a";
-        ctx.fillText(labels[i], sx + segW * 0.54, h * 0.53);
-      }
-    } else {
-      // Estadio nocturno (turf): grafito/negro LED con acentos verde neón, blanco y celeste
-      const bg = ctx.createLinearGradient(0, 0, 0, h);
-      bg.addColorStop(0, "#141920");
-      bg.addColorStop(0.5, "#0d1117");
-      bg.addColorStop(1, "#090c10");
-      ctx.fillStyle = bg;
-      ctx.fillRect(0, 0, w, h);
+      // Separador oscuro nítido entre paneles LED
+      ctx.fillStyle = "#0b1120";
+      ctx.fillRect(sx, 0, 5, h);
 
-      // Barras LED superior e inferior vibrantes
-      const topBar = ctx.createLinearGradient(0, 0, w, 0);
-      topBar.addColorStop(0, "#22c55e");
-      topBar.addColorStop(0.35, "#38bdf8");
-      topBar.addColorStop(0.7, "#4ade80");
-      topBar.addColorStop(1, "#22c55e");
-      ctx.fillStyle = topBar;
-      ctx.fillRect(0, 0, w, 12);
-      ctx.fillRect(0, h - 8, w, 8);
-
-      // Módulos LED deportivos modernos
-      const labels = ["STADIUM", "FUTBOLITO", "NIGHT CUP", "PRO LEAGUE"];
-      const accents = ["#4ade80", "#38bdf8", "#f8fafc", "#22c55e"];
-      const segW = w / labels.length;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      for (let i = 0; i < labels.length; i++) {
-        const sx = i * segW;
-        const acc = accents[i % accents.length];
-
-        // Trama oblicua de velocidad
-        ctx.fillStyle = acc;
-        ctx.globalAlpha = 0.22;
-        ctx.beginPath();
-        ctx.moveTo(sx + 10, 14);
-        ctx.lineTo(sx + 36, 14);
-        ctx.lineTo(sx + 16, h - 10);
-        ctx.lineTo(sx - 10, h - 10);
-        ctx.closePath();
-        ctx.fill();
-        ctx.globalAlpha = 1;
-
-        ctx.fillStyle = acc;
-        ctx.fillRect(sx, 16, 5, h - 28);
-
-        ctx.font = "900 32px 'Plus Jakarta Sans', system-ui, sans-serif";
-        ctx.fillStyle = i % 2 === 0 ? "#f8fafc" : acc;
-        ctx.fillText(labels[i], sx + segW * 0.53, h * 0.53);
-      }
+      // Tipografía deportiva clara y legible
+      ctx.font = "900 30px 'Plus Jakarta Sans', system-ui, sans-serif";
+      ctx.fillStyle = b.fg;
+      ctx.fillText(b.label, sx + segW * 0.52, h * 0.54);
     }
+
+    // Marco superior e inferior LED brillante
+    ctx.fillStyle = "rgba(255, 255, 255, 0.72)";
+    ctx.fillRect(0, 0, w, 6);
+    ctx.fillStyle = "#0b1120";
+    ctx.fillRect(0, h - 8, w, 8);
 
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -3948,13 +4211,21 @@ export class BoardRenderer {
   }
 
   _updateEnvPropsForOrientation() {
-    // Las vallas perimetrales bajas (NBA Arena / Estadio) rodean los 4 lados en 3D y 2D sin obstruir la cámara
     const is2D = this.viewMode === "2d";
+    const isPortrait = this.orientation === "portrait";
     if (this.parquetPropsGroup) {
       this.parquetPropsGroup.visible = this.fieldType === "parquet" && !is2D;
     }
     if (this.turfPropsGroup) {
       this.turfPropsGroup.visible = this.fieldType === "turf" && !is2D;
+    }
+    // En la reja alta de Fútbol 7, ocultar siempre el paño cercano a la cámara para visibilidad 100% limpia
+    if (this.turfFenceSides) {
+      const showFence = this.fieldType === "turf" && !is2D;
+      this.turfFenceSides.north.visible = showFence;
+      this.turfFenceSides.east.visible = showFence;
+      this.turfFenceSides.south.visible = showFence && isPortrait;
+      this.turfFenceSides.west.visible = showFence && !isPortrait;
     }
   }
 
@@ -4180,11 +4451,26 @@ export class BoardRenderer {
     else if (fieldType === "concrete") strMat = this.matStringDark;
     else if (fieldType === "parquet") strMat = this.matStringParquet;
 
-    const goalMat = fieldType === "concrete" ? this.matGoalTubeConcrete : this.matGoalTube;
+    let goalMat = this.matGoalTube;
+    if (fieldType === "concrete") goalMat = this.matGoalTubeConcrete;
+    else if (fieldType === "dirt") goalMat = this.matGoalWoodDirt;
+
+    const netMat = fieldType === "dirt" ? this.matNetDirt : this.matNetMesh;
 
     if (this.goalFrameMeshes) {
       for (const m of this.goalFrameMeshes) {
         m.material = goalMat;
+      }
+    }
+    if (this.netWalls) {
+      for (const entry of this.netWalls) {
+        entry.mesh.material = netMat;
+        entry.topCord.mesh.material = fieldType === "dirt" ? this.matString : this.matStringWhite;
+      }
+    }
+    if (this.goalRoofNets) {
+      for (const m of this.goalRoofNets) {
+        m.material = netMat;
       }
     }
     if (this.stringMeshes) {
@@ -4331,16 +4617,16 @@ export class BoardRenderer {
     this.nailRingEntries = [];
     this.nailEntriesById = new Map();
 
-    // Clavos 3D aún más "chunky" y táctiles (estética juguete robusto sin tocar física):
-    // vástago grueso (r ~0.052), cabeza ancha biselada (r ~0.099) y arandela prominente (r ~0.112)
-    const shaftGeo = new THREE.CylinderGeometry(0.05, 0.054, NAIL_HEIGHT, 16);
-    const neckGeo = new THREE.CylinderGeometry(0.08, 0.05, 0.03, 18);
-    const headGeo = new THREE.CylinderGeometry(0.099, 0.101, 0.028, 22);
-    const bevelCapGeo = new THREE.CylinderGeometry(0.082, 0.099, 0.014, 22);
-    const ringGeo = new THREE.CylinderGeometry(0.11, 0.115, 0.024, 22);
-    const contactRingGeo = new THREE.RingGeometry(0.113, 0.132, 22);
+    // Clavos 3D estilo "chunky" / juguete robusto (sin tocar física):
+    // vástago sólido (r ~0.064), cabeza ancha biselada (r ~0.121) y arandela prominente (r ~0.135)
+    const shaftGeo = new THREE.CylinderGeometry(0.062, 0.066, NAIL_HEIGHT, 16);
+    const neckGeo = new THREE.CylinderGeometry(0.098, 0.062, 0.036, 18);
+    const headGeo = new THREE.CylinderGeometry(0.121, 0.124, 0.036, 22);
+    const bevelCapGeo = new THREE.CylinderGeometry(0.098, 0.121, 0.018, 22);
+    const ringGeo = new THREE.CylinderGeometry(0.133, 0.138, 0.03, 22);
+    const contactRingGeo = new THREE.RingGeometry(0.136, 0.158, 22);
     contactRingGeo.rotateX(-Math.PI / 2);
-    const nailWearGeo = new THREE.CircleGeometry(0.172, 16);
+    const nailWearGeo = new THREE.CircleGeometry(0.195, 16);
     nailWearGeo.rotateX(-Math.PI / 2);
 
     const nailRand = mulberry32(90210);
@@ -4367,14 +4653,14 @@ export class BoardRenderer {
 
       // Arandela de equipo saturada (#2563EB Azul / #DC2626 Rojo) gruesa y táctil
       const ring = new THREE.Mesh(ringGeo, this._teamMaterial(n.team));
-      ring.position.y = 0.012;
+      ring.position.y = 0.015;
       ring.receiveShadow = true;
       grp.add(ring);
 
       // Vástago metálico robusto con micro-inclinación artesanal y soporte para micro-vibración al impacto
       const stem = new THREE.Group();
-      const baseRx = (nailRand() - 0.5) * 0.024;
-      const baseRz = (nailRand() - 0.5) * 0.024;
+      const baseRx = (nailRand() - 0.5) * 0.022;
+      const baseRz = (nailRand() - 0.5) * 0.022;
       stem.rotation.x = baseRx;
       stem.rotation.z = baseRz;
 
@@ -4386,23 +4672,23 @@ export class BoardRenderer {
 
       // Cuello cónico sólido bajo la cabeza del clavo
       const neck = new THREE.Mesh(neckGeo, shaftMat);
-      neck.position.y = NAIL_HEIGHT - 0.016;
+      neck.position.y = NAIL_HEIGHT - 0.018;
       neck.castShadow = true;
       stem.add(neck);
 
-      // Cabeza metálica "chunky" con grosor y bisel superior marcado que captura brillo limpio
+      // Cabeza metálica "chunky" con grosor y bisel superior limpio que captura brillo metálico claro
       const headRotY = nailRand() * Math.PI * 2;
-      const headTiltX = (nailRand() - 0.5) * 0.03;
-      const headTiltZ = (nailRand() - 0.5) * 0.03;
+      const headTiltX = (nailRand() - 0.5) * 0.028;
+      const headTiltZ = (nailRand() - 0.5) * 0.028;
 
       const head = new THREE.Mesh(headGeo, nailMat);
-      head.position.y = NAIL_HEIGHT + 0.004;
+      head.position.y = NAIL_HEIGHT + 0.006;
       head.rotation.set(headTiltX, headRotY, headTiltZ);
       head.castShadow = true;
       stem.add(head);
 
       const bevelCap = new THREE.Mesh(bevelCapGeo, nailMat);
-      bevelCap.position.y = NAIL_HEIGHT + 0.024;
+      bevelCap.position.y = NAIL_HEIGHT + 0.032;
       bevelCap.rotation.set(headTiltX, headRotY, headTiltZ);
       stem.add(bevelCap);
 
@@ -6148,13 +6434,13 @@ export class BoardRenderer {
       return;
     }
 
-    // Flecha firme, más ancha y nítida con degradado longitudinal vibrante (sin temblor)
-    const coreWidth = isBounce ? 0.132 : 0.168;
-    const borderPad = isBounce ? 0.022 : 0.028;
+    // Flecha firme, gruesa y con bordes limpios + degradado longitudinal vibrante (sin temblor)
+    const coreWidth = isBounce ? 0.14 : 0.178;
+    const borderPad = isBounce ? 0.024 : 0.03;
     const shadowWidth = coreWidth + borderPad * 2.2;
 
-    const baseHeadLen = isBounce ? 0.27 : 0.34;
-    const baseHeadWidth = isBounce ? 0.32 : 0.4;
+    const baseHeadLen = isBounce ? 0.28 : 0.35;
+    const baseHeadWidth = isBounce ? 0.34 : 0.42;
     const headLen = Math.min(baseHeadLen, totalLen * 0.46);
     const headScale = headLen / baseHeadLen;
     const headWidth = baseHeadWidth * headScale;
@@ -6217,9 +6503,9 @@ export class BoardRenderer {
       rig.glowHeadMat.opacity = redT * 0.4 * pulse * alphaMult;
     }
 
-    const coreBaseAlpha = isBounce ? 0.56 : 0.9;
-    const headBaseAlpha = isBounce ? 0.62 : 0.95;
-    const shadowBaseAlpha = isBounce ? 0.26 : 0.44;
+    const coreBaseAlpha = isBounce ? 0.6 : 0.94;
+    const headBaseAlpha = isBounce ? 0.66 : 0.98;
+    const shadowBaseAlpha = isBounce ? 0.28 : 0.48;
 
     rig.coreShaftMat.opacity = coreBaseAlpha * alphaMult;
     rig.coreHeadMat.opacity = headBaseAlpha * alphaMult;
